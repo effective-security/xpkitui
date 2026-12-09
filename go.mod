@@ -14,7 +14,7 @@ require (
 	github.com/effective-security/xlog v1.0.71
 	github.com/stretchr/testify v1.12.1
 	go.yaml.in/yaml/v3 v3.0.6
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
