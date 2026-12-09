@@ -22,6 +22,9 @@ type review struct {
 	missing map[string]bool
 	writes  []string
 	exists  map[string]bool
+	// labels has, by the key of a choice, the text of the option that
+	// was chosen.
+	labels map[string]string
 	// done is set when the form reported its values.
 	done bool
 }
@@ -33,6 +36,7 @@ type reviewMsg struct {
 	missing map[string]bool
 	writes  []string
 	exists  map[string]bool
+	labels  map[string]string
 }
 
 // The words of the review page.
@@ -57,9 +61,18 @@ func (m Model) check(values Values) tea.Cmd {
 			seq:     seq,
 			missing: map[string]bool{},
 			exists:  map[string]bool{},
+			labels:  map[string]string{},
 		}
 		for _, page := range spec.Pages {
 			for _, field := range page.Fields {
+				if field.Kind == Choice && field.Options != nil {
+					// the options may take time: they are asked for here
+					for _, option := range field.Options(values) {
+						if option.Value == values[field.Key] && option.Label != "" {
+							msg.labels[field.Key] = option.Label
+						}
+					}
+				}
 				path := values[field.Key]
 				if path == "" || (field.Kind != File && field.Kind != Folder) {
 					continue
@@ -161,6 +174,10 @@ func (m Model) reviewValue(field Field, value string, width int) string {
 			state = m.theme.Muted.Render(folderThere)
 		}
 		return kit.FitPath(value, max(width-len(fileMissing)-2, 1)) + "  " + state
+	}
+	if label := m.review.labels[field.Key]; label != "" {
+		// a choice, as the list showed it
+		return kit.SanitizeLine(label)
 	}
 	if value == "" {
 		return m.theme.Muted.Render(pathNone)

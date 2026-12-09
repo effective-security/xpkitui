@@ -136,6 +136,9 @@ type Model struct {
 	// or the one that was looked at last. Every file is picked from it,
 	// until the browser of a selection was left in another folder.
 	base string
+	// told is the number of times the working folder was told to the
+	// other workspaces (kit.WorkDirMsg).
+	told int
 	// visited has, by the index of a selection, the folder the browser of
 	// the selection was left in during this run.
 	visited []string
@@ -240,14 +243,18 @@ func (m Model) Update(msg tea.Msg) (kit.Workspace, tea.Cmd) {
 		if m.picking == lookAt {
 			var ok bool
 			if kind, ok = lookKinds[filekind.Kind(msg.Info.ID)]; !ok {
-				return m, m.save
+				var told tea.Cmd
+				m, told = m.workDir()
+				return m, tea.Batch(m.save, told)
 			}
 			m.cursor = slices.IndexFunc(selections, func(s selection) bool { return s.kind == kind })
 		}
 		m.store.Select(kind, msg.Path)
 		m.store.SetFolder(kind, m.browser.Dir())
 		m = m.visit(m.cursor, m.browser.Dir())
-		return m, tea.Batch(m.save, m.check)
+		var told tea.Cmd
+		m, told = m.workDir()
+		return m, tea.Batch(m.save, m.check, told)
 
 	case kit.BrowserClosedMsg:
 		if msg.ID != browserID || !m.browsing {
@@ -255,7 +262,9 @@ func (m Model) Update(msg tea.Msg) (kit.Workspace, tea.Cmd) {
 		}
 		m.browsing = false
 		m, _ = m.left()
-		return m, m.save
+		var told tea.Cmd
+		m, told = m.workDir()
+		return m, tea.Batch(m.save, told)
 	}
 
 	if m.browsing {
@@ -300,6 +309,18 @@ func (m Model) left() (Model, state.Kind) {
 	kind := selections[m.picking].kind
 	m.store.SetFolder(kind, dir)
 	return m.visit(m.picking, dir), kind
+}
+
+// workDir tells the other workspaces the folder the run works in, when a
+// folder was looked at: their browsers start there too. The change gets
+// the next number here, in the order of the keys, so that the root model
+// knows the last one when the commands return in another order.
+func (m Model) workDir() (Model, tea.Cmd) {
+	if m.picking != lookAt || m.base == "" {
+		return m, nil
+	}
+	m.told++
+	return m, kit.SetWorkDir(m.base, m.told)
 }
 
 // visit notes the folder the browser of a selection was left in.

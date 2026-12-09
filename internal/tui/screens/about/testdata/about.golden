@@ -4,6 +4,7 @@
    Version     v0.1.2
    Go          go1.27.4
    Platform    linux/amd64
+   Providers   PKCS#11, AWS KMS, GCP KMS, in memory
 
  Settings
 

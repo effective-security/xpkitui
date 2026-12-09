@@ -23,15 +23,26 @@ jobs:
         run: git fetch --prune --unshallow
 
       - name: set-tag
+        # The tag is data: it reaches the script in the environment and is
+        # never part of the text of the script. It is written to GITHUB_ENV
+        # only when it is the name of a tag, so it cannot hold a line feed
+        # that would set another variable.
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
-          if [ -z "${{ github.event.inputs.tag }}" ]; then
-            echo "No tag provided, using default"         
-            VERSION=$(cat .VERSION).$(git rev-list --count HEAD)
-            echo "VERSION: ${VERSION}"
-            echo "DIST_VERSION=${VERSION}" >> $GITHUB_ENV
+          if [ -z "${INPUT_TAG}" ]; then
+            echo "No tag provided, using default"
+            VERSION="$(cat .VERSION).$(git rev-list --count HEAD)"
           else
-            echo "DIST_VERSION=${{ github.event.inputs.tag }}" >> $GITHUB_ENV
+            VERSION="${INPUT_TAG}"
           fi
+          if ! [[ "${VERSION}" =~ ^[A-Za-z0-9][A-Za-z0-9._+/-]*$ ]] ||
+             ! git check-ref-format "refs/tags/${VERSION}"; then
+            echo "::error::not the name of a tag"
+            exit 1
+          fi
+          echo "VERSION: ${VERSION}"
+          printf 'DIST_VERSION=%s\n' "${VERSION}" >> "${GITHUB_ENV}"
 
       - name: Create Tag
         uses: actions/github-script@v9

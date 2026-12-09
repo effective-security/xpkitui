@@ -86,15 +86,30 @@ jobs:
       - name: Lint
         run: make lint
 
-      # The reduced builds (make test-tags) and the SoftHSM and local-kms
-      # fixtures (make hsmconfig start-local-kms) come with the providers:
-      # PLAN.md, M2.2 and M2.7.
+      # The fixtures of the gated tests (internal/testenv). hsmconfig copies
+      # SoftHSM with the post-quantum algorithms out of the image of the
+      # softhsm service in docker-compose.yml and creates the token, so the
+      # runner installs no SoftHSM of its own. The binaries need x86-64 and
+      # glibc 2.38 or newer, which ubuntu-latest has.
       - name: Prepare
-        run: make vars generate build
+        run: make vars generate build hsmconfig start-local-kms
 
+      # XPKI_INTEGRATION=required: a test that needs a fixture fails without
+      # it and is not skipped. The emulator does not check the credentials.
       - name: UnitTest
+        env:
+          XPKI_INTEGRATION: required
+          AWS_ACCESS_KEY_ID: notusedbyemulator
+          AWS_SECRET_ACCESS_KEY: notusedbyemulator
+          AWS_DEFAULT_REGION: us-west-2
         run: |
           make covtest
+
+      # The builds that leave a provider out: vet and test with each tag
+      # of xpki, with the three together, and without cgo. They need no
+      # fixture.
+      - name: Reduced builds
+        run: make test-tags
 
       - name: Checkout unchanged by the build
         run: git diff --exit-code

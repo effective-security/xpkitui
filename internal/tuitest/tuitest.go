@@ -100,24 +100,29 @@ func Text(s string) []tea.Msg {
 	return msgs
 }
 
-// Drive gives the messages to the model one after the other, and after each
-// runs the commands it returns and gives their messages back to it, until
-// the model is at rest. It is what the program loop does, without a
-// terminal and without waiting: a command that does not return at once is a
-// timer and is dropped. A quit ends the drive.
+// Drive gives the messages to the model one after the other. After each it
+// runs the commands the model returns and gives their messages back to it,
+// until the model is at rest, and only then gives the next: a key is typed
+// when the one before has had its effect, as a person types. It is what the
+// program loop does, without a terminal and without waiting: a command that
+// does not return at once is a timer and is dropped. A quit ends the drive:
+// nothing after it is given.
 func Drive(t testing.TB, m tea.Model, msgs ...tea.Msg) tea.Model {
 	t.Helper()
-	queue := append([]tea.Msg(nil), msgs...)
-	for steps := 0; len(queue) > 0; steps++ {
-		require.Less(t, steps, maxSteps, "the model does not come to rest")
-		msg := queue[0]
-		queue = queue[1:]
-		if _, ok := msg.(tea.QuitMsg); ok {
-			return m
+	steps := 0
+	for _, first := range msgs {
+		queue := []tea.Msg{first}
+		for ; len(queue) > 0; steps++ {
+			require.Less(t, steps, maxSteps, "the model does not come to rest")
+			msg := queue[0]
+			queue = queue[1:]
+			if _, ok := msg.(tea.QuitMsg); ok {
+				return m
+			}
+			var cmd tea.Cmd
+			m, cmd = m.Update(msg)
+			queue = append(queue, Run(cmd)...)
 		}
-		var cmd tea.Cmd
-		m, cmd = m.Update(msg)
-		queue = append(queue, Run(cmd)...)
 	}
 	return m
 }

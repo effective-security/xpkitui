@@ -4,6 +4,7 @@
    Version     v0.1.2
    Go          go1.27.4
    Platform    linux/amd64
+   Providers   PKCS#11, AWS KMS, GCP KMS, in memory
 
  Settings
 
@@ -13,8 +14,6 @@
  Remembered state
 
    File        /config/state.yaml
-
- The state has paths and choices only: no PIN and no content of a file.
 
  Delete the remembered state? Press y to delete it, any other key to keep it.
 

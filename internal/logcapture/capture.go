@@ -15,7 +15,8 @@ import (
 // DefaultLines is the number of lines a Capture keeps in memory.
 const DefaultLines = 2000
 
-// maxLine is the length at which a line that has no end is cut.
+// maxLine is the length at which a line that has no end is cut, and the
+// most a stored line has: a longer one is stored in pieces.
 const maxLine = 1 << 20
 
 // The fields of a record of the xlog JSON formatter that have a place of
@@ -62,10 +63,14 @@ type Entry struct {
 type Capture struct {
 	redactor *Redactor
 
-	mu      sync.Mutex
-	out     io.Writer
-	err     error
+	mu  sync.Mutex
+	out io.Writer
+	err error
+	// partial is the line that has no end yet. Its first stored bytes
+	// were stored already, in a piece of a line that was too long: they
+	// stay only so that a secret that started in them is found.
 	partial []byte
+	stored  int
 	// ring has the last lines; first is the index of the oldest.
 	ring  []Entry
 	first int
@@ -98,16 +103,29 @@ func (c *Capture) Write(p []byte) (int, error) {
 	before := c.seq
 	c.partial = append(c.partial, p...)
 	for {
-		end := bytes.IndexByte(c.partial, '\n')
-		if end < 0 && len(c.partial) < maxLine {
+		// the bytes that were stored are of a line without an end
+		if end := bytes.IndexByte(c.partial[c.stored:], '\n'); end >= 0 {
+			end += c.stored
+			c.line(c.partial[:end], c.stored, end)
+			c.partial, c.stored = c.partial[end+1:], 0
+			continue
+		}
+		// A line without an end is stored in pieces when it is too long.
+		// A piece ends where the bytes after it show whether a secret
+		// crosses the place, and the last bytes of the piece stay: a
+		// secret that started in them is found with the piece after.
+		// So no piece has a part of a secret, wherever the line is cut.
+		hold := c.redactor.hold()
+		if len(c.partial)-c.stored < maxLine+hold {
 			break
 		}
-		if end < 0 || end >= maxLine {
-			// a line without an end, or a longer one, is cut
-			end = maxLine - 1
-		}
-		c.line(bytes.TrimSuffix(c.partial[:end+1], []byte("\n")))
-		c.partial = c.partial[end+1:]
+		cut := c.stored + maxLine
+		// no secret of the piece reaches further than hold after it:
+		// the rest of a write that is much longer is not read again
+		// for every piece
+		c.line(c.partial[:cut+hold], c.stored, cut)
+		keep := max(cut-hold, 0)
+		c.partial, c.stored = c.partial[keep:], cut-keep
 	}
 	if len(c.partial) == 0 {
 		// do not keep the memory of a long line
@@ -120,9 +138,23 @@ func (c *Capture) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// line stores one line. The caller holds the lock.
-func (c *Capture) line(line []byte) {
-	line = c.redactor.Redact(line)
+// line takes the bytes of data from from up to to, a line or a piece of
+// one: the secrets in it are replaced, and it is stored, in pieces when it
+// is too long. The secrets are looked for in all of data and replaced
+// before anything is cut, so no piece has a part of a secret. The caller
+// holds the lock.
+func (c *Capture) line(data []byte, from, to int) {
+	line := c.redactor.redact(data, from, to)
+	for len(line) > maxLine {
+		c.store(line[:maxLine])
+		line = line[maxLine:]
+	}
+	c.store(line)
+}
+
+// store writes a line that was redacted to the file and keeps it in
+// memory. The caller holds the lock.
+func (c *Capture) store(line []byte) {
 	if c.out != nil {
 		if _, err := c.out.Write(append(slices.Clone(line), '\n')); err != nil && c.err == nil {
 			c.err = errors.WithMessage(err, "write the log")

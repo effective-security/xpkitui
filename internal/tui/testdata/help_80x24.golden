@@ -1,18 +1,18 @@
  xpkitui v0.1.2   no provider
-  Home   [Keys]   About
+  1 Home   [2 Keys]   3 About
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │                                                                              │
 │ Keys of Keys                                                                 │
 │                                                                              │
-│   n             notice                                                       │
+│   n                notice                                                    │
 │                                                                              │
 │ Everywhere                                                                   │
 │                                                                              │
-│   f2-f4         workspaces: Home, Keys, About                                │
-│   ? or f1       this list; f1 while a field is typed in                      │
-│   ctrl+c        quit                                                         │
-│                                                                              │
-│                                                                              │
+│   tab, shift+tab   the next and the previous workspace                       │
+│   1-3              the workspace at that place on the bar                    │
+│   alt+1-3, f2-f4   the same; they also work in a form and a typed line       │
+│   ? or f1          this list; f1 while a field is typed in                   │
+│   ctrl+c           quit                                                      │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -21,4 +21,4 @@
 │                                                                              │
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
- any key back  ? help  f2-f4 workspaces  ctrl+c quit
+ any key back  ? help  tab next workspace  ctrl+c quit

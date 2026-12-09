@@ -51,6 +51,12 @@ func (f fake) Update(msg tea.Msg) (kit.Workspace, tea.Cmd) {
 		f.got = append(f.got, "loaded "+string(msg))
 	case pingMsg:
 		f.got = append(f.got, "ping")
+	case kit.ShownMsg:
+		f.got = append(f.got, "shown")
+	case kit.ProviderMsg:
+		f.got = append(f.got, "provider "+msg.Text)
+	case kit.WorkDirMsg:
+		f.got = append(f.got, "folder "+msg.Dir)
 	case opMsg:
 		f.got = append(f.got, fmt.Sprintf("op %s: %v", msg.name, msg.err))
 	}
@@ -101,13 +107,17 @@ func TestRouting(t *testing.T) {
 	// a function key opens a workspace and is not given to it
 	m = tuitest.Drive(t, m, tuitest.Key("f4"), tuitest.Key("b"))
 	assert.Equal(t, 2, m.(Model).active)
-	assert.Equal(t, []string{"size 78x19", "key b"}, got(m, 2))
+	assert.Equal(t, []string{"size 78x19", "shown", "key b"}, got(m, 2), "the workspace is told that it is shown")
 	assert.Len(t, got(m, 0), 2)
 
 	// a function key without a workspace goes to the open workspace
 	m = tuitest.Drive(t, m, tuitest.Key("f9"))
 	assert.Equal(t, 2, m.(Model).active)
-	assert.Equal(t, []string{"size 78x19", "key b", "key f9"}, got(m, 2))
+	assert.Equal(t, []string{"size 78x19", "shown", "key b", "key f9"}, got(m, 2))
+
+	// the key of the open workspace does nothing
+	m = tuitest.Drive(t, m, tuitest.Key("f4"))
+	assert.Len(t, got(m, 2), 4)
 
 	m = tuitest.Drive(t, m, tuitest.Key("f2"), pingMsg{})
 	assert.Equal(t, 0, m.(Model).active)
@@ -145,7 +155,7 @@ func TestNotice(t *testing.T) {
 
 	// the next key press takes it away
 	m = tuitest.Drive(t, m, tuitest.Key("a"))
-	assert.Equal(t, " n notice  ? help  f2-f3 workspaces  ctrl+c quit", footer(m))
+	assert.Equal(t, " n notice  ? help  tab next workspace  ctrl+c quit", footer(m))
 
 	// a notice is text from outside: it cannot draw
 	m = tuitest.Drive(t, m, kit.NoticeMsg{Text: "bad\x1b[2J\nline", Error: true})
@@ -188,7 +198,7 @@ func TestNoWorkspaces(t *testing.T) {
 	text := tuitest.Plain(m.View().Content)
 	assert.Contains(t, text, "Everywhere")
 	assert.NotContains(t, text, "Keys of")
-	assert.NotContains(t, text, "workspaces:")
+	assert.NotContains(t, text, "workspace")
 }
 
 func TestHelp(t *testing.T) {
@@ -201,16 +211,18 @@ func TestHelp(t *testing.T) {
 	text := tuitest.Plain(m.View().Content)
 	tuitest.Golden(t, "help_80x24", m.View().Content)
 	assert.Contains(t, text, " Keys of Keys")
-	assert.Contains(t, text, "   n             notice")
-	assert.Contains(t, text, "   f2-f4         workspaces: Home, Keys, About")
-	assert.Contains(t, text, "   ? or f1       this list; f1 while a field is typed in")
-	assert.Contains(t, text, "   ctrl+c        quit")
-	assert.Equal(t, " any key back  ? help  f2-f4 workspaces  ctrl+c quit", footer(m))
-	assert.Contains(t, text, "[Keys]", "the bar still says which workspace is open")
+	assert.Contains(t, text, "   n                notice")
+	assert.Contains(t, text, "   tab, shift+tab   the next and the previous workspace")
+	assert.Contains(t, text, "   1-3              the workspace at that place on the bar")
+	assert.Contains(t, text, "   alt+1-3, f2-f4   the same; they also work in a form and a typed line")
+	assert.Contains(t, text, "   ? or f1          this list; f1 while a field is typed in")
+	assert.Contains(t, text, "   ctrl+c           quit")
+	assert.Equal(t, " any key back  ? help  tab next workspace  ctrl+c quit", footer(m))
+	assert.Contains(t, text, "[2 Keys]", "the bar still says which workspace is open")
 
 	// any key closes the list and is not given to the workspace, a
 	// function key of a workspace included
-	for _, name := range []string{"n", "esc", "f2", "?"} {
+	for _, name := range []string{"n", "esc", "f2", "tab", "shift+tab", "1", "alt+1", "?"} {
 		closed := tuitest.Drive(t, m, tuitest.Key(name))
 		assert.Equal(t, before, tuitest.Plain(closed.View().Content), name)
 	}
@@ -225,6 +237,186 @@ func TestHelp(t *testing.T) {
 	_, cmd := m.Update(tuitest.Key("ctrl+c"))
 	require.NotNil(t, cmd)
 	assert.IsType(t, tea.QuitMsg{}, cmd())
+}
+
+// TestWorkspaceKeys checks the keys that move along the bar: the terminal
+// may take the function keys for itself, so tab, shift+tab, a digit and alt
+// with a digit open a workspace too.
+func TestWorkspaceKeys(t *testing.T) {
+	t.Parallel()
+	start := tuitest.Drive(t, newModel("one", "two", "three"), tuitest.Small)
+	active := func(m tea.Model) int { return m.(Model).active }
+
+	// tab goes on and round, shift+tab goes back and round
+	m := start
+	for _, want := range []int{1, 2, 0, 1} {
+		m = tuitest.Drive(t, m, tuitest.Key("tab"))
+		assert.Equal(t, want, active(m))
+	}
+	assert.Equal(t, []string{"size 78x19", "shown", "shown"}, got(m, 1), "the key is not given to the workspace, which is told that it is shown")
+	for _, want := range []int{0, 2, 1} {
+		m = tuitest.Drive(t, m, tuitest.Key("shift+tab"))
+		assert.Equal(t, want, active(m))
+	}
+
+	// a digit and alt with it open the workspace at that place
+	for name, want := range map[string]int{"1": 0, "2": 1, "3": 2, "alt+1": 0, "alt+2": 1, "alt+3": 2, "f2": 0, "f3": 1, "f4": 2} {
+		for _, from := range []string{"f2", "f3", "f4"} {
+			m = tuitest.Drive(t, start, tuitest.Key(from), tuitest.Key(name))
+			assert.Equal(t, want, active(m), "%s after %s", name, from)
+		}
+	}
+
+	// a key without a workspace is a key of the open one
+	for _, name := range []string{"4", "9", "0", "alt+4", "alt+0", "f5"} {
+		m = tuitest.Drive(t, start, tuitest.Key(name))
+		assert.Equal(t, 0, active(m), name)
+		assert.Equal(t, []string{"size 78x19", "key " + name}, got(m, 0), name)
+	}
+
+	// the bar and the footer say the keys
+	lines := strings.Split(tuitest.Plain(start.View().Content), "\n")
+	assert.Equal(t, " [1 one]   2 two    3 three", lines[1])
+	assert.Equal(t, " n notice  ? help  tab next workspace  ctrl+c quit", footer(start))
+
+	// one workspace: its keys are its own
+	alone := tuitest.Drive(t, newModel("one"), tuitest.Small)
+	for _, name := range []string{"tab", "shift+tab", "1", "2"} {
+		m = tuitest.Drive(t, alone, tuitest.Key(name))
+		assert.Equal(t, []string{"size 78x19", "key " + name}, got(m, 0), name)
+	}
+	assert.Equal(t, " n notice  ? help  ctrl+c quit", footer(alone))
+	// alt with the digit and the function key are never given to it
+	m = tuitest.Drive(t, alone, tuitest.Key("alt+1"), tuitest.Key("f2"))
+	assert.Equal(t, []string{"size 78x19"}, got(m, 0))
+}
+
+// keeper is a workspace that shows a form or asks a question: the keys
+// that move along the bar are its own.
+type keeper struct {
+	fake
+	modal bool
+}
+
+func (w keeper) Modal() bool { return w.modal }
+
+func (w keeper) Update(msg tea.Msg) (kit.Workspace, tea.Cmd) {
+	updated, cmd := w.fake.Update(msg)
+	w.fake = updated.(fake)
+	return w, cmd
+}
+
+// TestWorkspaceKeysKept checks that tab, shift+tab and a digit are keys of
+// the open workspace while it types or shows a form, and that alt with a
+// digit and a function key leave it also then.
+func TestWorkspaceKeysKept(t *testing.T) {
+	t.Parallel()
+	for name, first := range map[string]kit.Workspace{
+		"a field is typed in": typist{fake{name: "Form"}},
+		"a form is shown":     keeper{fake: fake{name: "Form"}, modal: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			opts := Options{
+				Version:    "v0.1.2",
+				Theme:      kit.NewTheme(false),
+				Workspaces: []kit.Workspace{first, fake{name: "Logs"}},
+			}
+			start := tuitest.Drive(t, New(opts), tuitest.Small)
+			record := func(m tea.Model) []string {
+				switch w := m.(Model).workspaces[0].(type) {
+				case typist:
+					return w.got
+				case keeper:
+					return w.got
+				}
+				return nil
+			}
+
+			m := tuitest.Drive(t, start, tuitest.Key("tab"), tuitest.Key("shift+tab"), tuitest.Key("2"))
+			assert.Equal(t, 0, m.(Model).active)
+			assert.Equal(t, []string{"size 78x19", "key tab", "key shift+tab", "key 2"}, record(m))
+			assert.Equal(t, " n notice  ? help  alt+1-2 workspaces  ctrl+c quit", footer(m), "the footer has the key that works here")
+
+			for _, key := range []string{"alt+2", "f3"} {
+				m = tuitest.Drive(t, start, tuitest.Key(key))
+				assert.Equal(t, 1, m.(Model).active, key)
+				assert.Equal(t, []string{"size 78x19"}, record(m), key)
+				// the other workspace keeps nothing: the way back is free
+				assert.Equal(t, " n notice  ? help  tab next workspace  ctrl+c quit", footer(m), key)
+				m = tuitest.Drive(t, m, tuitest.Key("tab"))
+				assert.Equal(t, 0, m.(Model).active, key)
+			}
+		})
+	}
+
+	// a workspace that is modal in one state only
+	opts := Options{
+		Version:    "v0.1.2",
+		Theme:      kit.NewTheme(false),
+		Workspaces: []kit.Workspace{keeper{fake: fake{name: "List"}}, fake{name: "Logs"}},
+	}
+	m := tuitest.Drive(t, New(opts), tuitest.Small, tuitest.Key("2"))
+	assert.Equal(t, 1, m.(Model).active)
+}
+
+// TestProviderMsg checks that every workspace learns that the providers
+// have changed, and that the header keeps the last change, not the last
+// message: the commands of two changes return in any order.
+func TestProviderMsg(t *testing.T) {
+	t.Parallel()
+	m := tuitest.Drive(t, newModel("one", "two"), tuitest.Small)
+	assert.Contains(t, header(m), "no provider")
+
+	m = tuitest.Drive(t, m, tuitest.Run(kit.SetProvider("SoftHSM/ceremony (pkcs11, local)", 2))...)
+	assert.Contains(t, header(m), "SoftHSM/ceremony (pkcs11, local)")
+	for i := range 2 {
+		assert.Equal(t, []string{"size 78x19", "provider SoftHSM/ceremony (pkcs11, local)"}, got(m, i))
+	}
+
+	// the message of the change before arrives late
+	m = tuitest.Drive(t, m, tuitest.Run(kit.SetProvider("inmem (inmem, local)", 1))...)
+	assert.Contains(t, header(m), "SoftHSM/ceremony (pkcs11, local)")
+	assert.Len(t, got(m, 0), 3, "a workspace reads the providers again all the same")
+
+	// no provider is open; text from a token cannot draw
+	m = tuitest.Drive(t, m, tuitest.Run(kit.SetProvider("", 3))...)
+	assert.Contains(t, header(m), "no provider")
+	m = tuitest.Drive(t, m, tuitest.Run(kit.SetProvider("evil\x1b[2J", 4))...)
+	assert.Contains(t, header(m), `evil\x1b[2J`)
+
+	// the level of the log is kept the same way
+	m = tuitest.Drive(t, m, tuitest.Run(kit.SetLogLevel("debug", 5))...)
+	m = tuitest.Drive(t, m, tuitest.Run(kit.SetLogLevel("error", 4))...)
+	assert.Contains(t, header(m), "DEBUG")
+	assert.NotContains(t, header(m), "ERROR")
+}
+
+// TestWorkDirMsg checks that every workspace is told the folder the run
+// works in, and that the folder of an older change, whose command returns
+// late, does not replace the one of a newer change.
+func TestWorkDirMsg(t *testing.T) {
+	t.Parallel()
+	const size = "size 78x19"
+	m := tuitest.Drive(t, newModel("one", "two"), tuitest.Small)
+
+	m = tuitest.Drive(t, m, tuitest.Run(kit.SetWorkDir("/work/first", 1))...)
+	for i := range 2 {
+		assert.Equal(t, []string{size, "folder /work/first"}, got(m, i))
+	}
+
+	// the commands of two changes return in the other order
+	m = tuitest.Drive(t, m, tuitest.Run(kit.SetWorkDir("/work/third", 3))...)
+	m = tuitest.Drive(t, m, tuitest.Run(kit.SetWorkDir("/work/second", 2))...)
+	for i := range 2 {
+		assert.Equal(t, []string{size, "folder /work/first", "folder /work/third"}, got(m, i), "the late one is not given on")
+	}
+
+	// the next change is told
+	m = tuitest.Drive(t, m, tuitest.Run(kit.SetWorkDir("/work/fourth", 4))...)
+	for i := range 2 {
+		assert.Equal(t, "folder /work/fourth", got(m, i)[3])
+	}
 }
 
 // typist is a workspace in which keys are text.
@@ -255,7 +447,7 @@ func TestHelpWhileTyping(t *testing.T) {
 	m = tuitest.Drive(t, m, tuitest.Key("f1"))
 	text = tuitest.Plain(m.View().Content)
 	assert.Contains(t, text, " Keys of Form")
-	assert.NotContains(t, text, "workspaces:", "one workspace has no keys to switch")
+	assert.NotContains(t, text, "workspace", "one workspace has no keys to switch")
 }
 
 // waiting returns an operation that ends when its context does or when
@@ -453,7 +645,7 @@ func TestHeaderStatus(t *testing.T) {
 	assert.True(t, strings.HasSuffix(line, "INFO  04:04Z"), line)
 	assert.NotNil(t, m.(Model).tick(), "the clock is read again when the minute ends")
 
-	m = tuitest.Drive(t, m, tuitest.Run(kit.SetLogLevel("debug\x1b[2J"))...)
+	m = tuitest.Drive(t, m, tuitest.Run(kit.SetLogLevel("debug\x1b[2J", 1))...)
 	assert.True(t, strings.HasSuffix(header(m), `DEBUG\X1B[2J  04:04Z`), header(m))
 
 	// a running operation and the status share the line
@@ -531,7 +723,7 @@ func TestFormInAWorkspace(t *testing.T) {
 
 	// f1 is the help while a line is typed
 	m = tuitest.Drive(t, m, tuitest.Key("f1"))
-	assert.Contains(t, tuitest.Plain(m.View().Content), "   esc           leave")
+	assert.Contains(t, tuitest.Plain(m.View().Content), "   esc              leave")
 	m = tuitest.Drive(t, m, tuitest.Key("x"))
 	assert.Contains(t, tuitest.Plain(m.View().Content), "> a?b", "the key that closed the list was not typed")
 

@@ -1,0 +1,12 @@
+
+ Destroy this key?
+
+   ID          <id>--------------------------------
+   Label       ca_issuing
+   Type        ECDSA 256
+   Provider    SoftHSM/ceremony
+
+ A key that is destroyed cannot be brought back, and nothing it signed can be signed again. Type the label of the key to destroy
+ it.
+
+ > _

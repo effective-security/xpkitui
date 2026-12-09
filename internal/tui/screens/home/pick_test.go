@@ -3,6 +3,7 @@ package home
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,10 +48,11 @@ func workFolder(t *testing.T) string {
 
 // host is a program around the workspace, without a frame: the text of a
 // test has no path that a border cuts. It keeps the notices the workspace
-// sends.
+// sends, and the working folders it tells the other workspaces.
 type host struct {
 	w       kit.Workspace
 	notices []kit.NoticeMsg
+	told    []kit.WorkDirMsg
 }
 
 func (h host) Init() tea.Cmd { return h.w.Init() }
@@ -58,6 +60,11 @@ func (h host) Init() tea.Cmd { return h.w.Init() }
 func (h host) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if notice, ok := msg.(kit.NoticeMsg); ok {
 		h.notices = append(h.notices, notice)
+		return h, nil
+	}
+	if dir, ok := msg.(kit.WorkDirMsg); ok {
+		// a copy: the host of the step before keeps its own
+		h.told = append(slices.Clone(h.told), dir)
 		return h, nil
 	}
 	var cmd tea.Cmd
@@ -350,6 +357,21 @@ func TestWorkingFolder(t *testing.T) {
 	assert.Equal(t, profiles, browserDir(t, m))
 	m = press(t, m, "esc", "down", "enter")
 	assert.Equal(t, profiles, browserDir(t, m))
+	m = press(t, m, "esc")
+
+	// The other workspaces are told the folder when a look ends, and
+	// not when a file was picked for one selection. Each change has the
+	// next number: the root model knows the last one by it.
+	assert.Equal(t, []kit.WorkDirMsg{
+		{Dir: dir, Seq: 1},
+		{Dir: profiles, Seq: 2},
+	}, m.(host).told)
+	// a look that ends with a pick tells it too
+	// (the cursor is on the folder that was left)
+	m = press(t, m, "o", "left", "down", "enter")
+	require.Equal(t, filepath.Join(dir, "ca-config.yaml"), store.Selected(state.KindCAConfig))
+	assert.Equal(t, kit.WorkDirMsg{Dir: dir, Seq: 3}, m.(host).told[2])
+	require.Len(t, m.(host).told, 3)
 }
 
 // TestStartFolder checks where a browser starts when the program was not
@@ -428,22 +450,22 @@ func TestInTheFrame(t *testing.T) {
 		lines := strings.Split(tuitest.Plain(m.View().Content), "\n")
 		return lines[len(lines)-1]
 	}
-	assert.Equal(t, " enter pick  o browse  x clear  ? help  f2-f3 workspaces  ctrl+c quit", last())
+	assert.Equal(t, " enter pick  o browse  x clear  ? help  tab next workspace  ctrl+c quit", last())
 	// the border of the small screen cuts no sentence
 	assert.Contains(t, tuitest.Plain(m.View().Content), "or o to browse a folder. ")
 
 	m = press(t, m, "down", "down", "down", "down", "enter")
 	assert.Contains(t, tuitest.Plain(m.View().Content), "Pick the folder for the files that are written")
-	assert.Equal(t, " s pick folder  g go to  enter open  ? help  f2-f3 workspaces  ctrl+c quit", last())
+	assert.Equal(t, " s pick folder  g go to  enter open  ? help  tab next workspace  ctrl+c quit", last())
 
 	// the list of the keys has the ones the footer has no room for
 	m = press(t, m, "?")
 	text := tuitest.Plain(m.View().Content)
 	assert.Contains(t, text, "Keys of Home")
-	for _, line := range []string{"s             pick folder", "g             go to", "esc           close", "left          parent", "/             filter", ".             hidden"} {
+	for _, line := range []string{"s                pick folder", "g                go to", "esc              close", "left             parent", "/                filter", ".                hidden"} {
 		assert.Contains(t, text, "   "+line)
 	}
-	assert.Equal(t, " any key back  ? help  f2-f3 workspaces  ctrl+c quit", last())
+	assert.Equal(t, " any key back  ? help  tab next workspace  ctrl+c quit", last())
 	m = press(t, m, "esc")
 	assert.Contains(t, tuitest.Plain(m.View().Content), "Pick the folder for the files that are written", "the key that closed the list did nothing else")
 
@@ -455,11 +477,39 @@ func TestInTheFrame(t *testing.T) {
 	m = press(t, m, "f1")
 	text = tuitest.Plain(m.View().Content)
 	assert.Contains(t, text, "Keys of Home")
-	assert.Contains(t, text, "   tab           complete")
+	assert.Contains(t, text, "   tab              complete")
 	m = press(t, m, "x")
 	assert.Contains(t, tuitest.Plain(m.View().Content), "Go to: ?", "the key that closed the list was not typed")
 
-	// and so it is in the filter
-	m = press(t, m, "esc", "/", "?")
-	assert.Contains(t, tuitest.Plain(m.View().Content), "filter: ?_")
+	// tab completes what is typed there: it is not a key of the bar
+	bar := func() string {
+		return strings.TrimRight(strings.Split(tuitest.Plain(m.View().Content), "\n")[1], " ")
+	}
+	m = press(t, m, "tab")
+	assert.Equal(t, " [1 Home]   2 Home", bar())
+
+	// and so it is in the filter, where a digit is text too
+	m = press(t, m, "esc", "/", "?", "2", "tab", "shift+tab")
+	assert.Contains(t, tuitest.Plain(m.View().Content), "filter: ?2_")
+	assert.Equal(t, " [1 Home]   2 Home", bar())
+	assert.Contains(t, last(), "  ? help  alt+1-2 workspaces  ctrl+c quit", "the footer has the key that opens a workspace from here")
+
+	// alt with the digit opens the other workspace also then, and the
+	// filter is as it was left
+	m = press(t, m, "alt+2")
+	assert.Equal(t, "  1 Home   [2 Home]", bar())
+	assert.NotContains(t, tuitest.Plain(m.View().Content), "filter:")
+	m = press(t, m, "shift+tab")
+	assert.Equal(t, " [1 Home]   2 Home", bar())
+	assert.Contains(t, tuitest.Plain(m.View().Content), "filter: ?2_")
+
+	// in the list of the browser, tab and a digit are keys of the bar
+	m = press(t, m, "esc")
+	assert.Contains(t, tuitest.Plain(m.View().Content), "Pick the folder for the files that are written")
+	assert.Contains(t, last(), "  ? help  tab next workspace  ctrl+c quit")
+	m = press(t, m, "tab")
+	assert.Equal(t, "  1 Home   [2 Home]", bar())
+	m = press(t, m, "1")
+	assert.Equal(t, " [1 Home]   2 Home", bar())
+	assert.Contains(t, tuitest.Plain(m.View().Content), "Pick the folder for the files that are written", "the browser stayed open")
 }

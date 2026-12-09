@@ -89,12 +89,19 @@ Do not start by grepping the tree.
 - A message of a command carries what tells a late result from a current
   one (the ID of its component, a sequence number), and `Update` drops the
   late one.
+- Commands return in any order: each runs on a goroutine of its own. What a
+  key changes is changed in `Update`, in the order of the keys; a command
+  only saves or reports what the model has by then.
 - A call that may wait for a device or the network is a `kit.Operation`,
   started with `kit.StartOperation`: the root model runs one at a time and
   can cancel it. A workspace does not start such a call as a command of its
   own.
 - A workspace lists its keys with the most important first: the footer
   shows the ones that fit.
+- `tab`, `shift+tab` and the digits move between workspaces. A workspace
+  that needs them says when: it is a `kit.Typist` while keys are text and a
+  `kit.Modal` while it shows a form or a question. Do not bind them in a
+  list, and do not bind `alt` with a digit or a function key at all.
 - A source file has no invisible characters and no characters that change
   the direction of text. Spell them with the escapes of Go (`"\U0000202e"`).
 
@@ -127,6 +134,9 @@ Do not start by grepping the tree.
   the text, so that no border cuts it.
 - A test types a key when the result of the one before has arrived, as a
   person does. A key typed ahead of a listing is dropped by design.
+- A workspace that starts operations is driven with `screentest.Drive`,
+  which runs an operation to its end; a provider with tokens and a PIN, and
+  no module to load, is in `internal/provider/providertest`.
 - A test reads and writes nothing in the folders of the user: it gives the
   program the path of its state file and the folder of its logs.
 - A test does not redirect its own standard streams. The test binary runs
@@ -139,6 +149,13 @@ Do not start by grepping the tree.
 - Unit tests use no network, no HSM and no KMS. A test that needs a
   fixture is gated with `internal/testenv` and is skipped without it,
   unless `XPKI_INTEGRATION=required`.
+- The SoftHSM token of the fixture is shared with other tests and with
+  `xpki`. A test that creates keys on it gives them a label of its run and
+  destroys them at its end. Do not run `make hsmconfig` to repair a test:
+  it erases the token.
+- A file that needs a provider has the build constraint of that provider
+  (`//go:build cgo && !xpki_without_pkcs11`, `//go:build !xpki_without_aws`),
+  so that `make test-tags` builds without it.
 - Run `make test RACE=true` before proposing a change to shared state.
 
 ### Tools
@@ -152,9 +169,16 @@ Do not start by grepping the tree.
 - `make lint`: `fmt-check`, go vet, govulncheck, `check-imports`,
   golangci-lint. It never modifies the checkout
 - `make covtest`: the coverage run; `make coverage` shows the report
+- `make test-tags`: vet and test the builds that leave a provider out (each
+  of `xpki_without_aws`, `xpki_without_gcp`, `xpki_without_pkcs11`, the
+  three together, and `CGO_ENABLED=0`)
+- `make hsmconfig`: SoftHSM with a new token under `~/.xpki`, for the gated
+  tests. It erases the token that was there
+- `make start-local-kms`: the local-kms containers of the gated tests
 
-CI (`.github/workflows/unittest.yml`) runs `make lint`, `make build` and
-`make covtest`, checks that the build left the checkout unchanged
+CI (`.github/workflows/unittest.yml`) runs `make lint`, `make build`, the
+two fixture targets, `make covtest` with `XPKI_INTEGRATION=required` and
+`make test-tags`, checks that the build left the checkout unchanged
 (`git diff --exit-code`), and requires more than **50%** total coverage
 (`MIN_TESTCOV`). The gate is low because a part of a screen program cannot
 be tested without a terminal; code that decides something (`internal/state`

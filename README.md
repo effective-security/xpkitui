@@ -13,7 +13,9 @@ does not run `hsm-tool` or `xpki-tool`.
 The design is accepted and the implementation has started. What works now:
 
 - The program starts on the controlling terminal, draws its frame and
-  three workspaces (Home, Logs and About), and quits with `ctrl+c`.
+  five workspaces (Home, Providers, Keys, Logs and About), and quits with
+  `ctrl+c`. `tab` and `shift+tab` go from one workspace to the next, and
+  the digit a workspace has on the bar opens it.
 - Home shows the files in use: crypto configuration, CA configuration, CSR
   profile folder, ceremony plan, output folder. Each is picked in a file
   browser that says what every file is by its content (configuration,
@@ -23,12 +25,22 @@ The design is accepted and the implementation has started. What works now:
   `g` takes a typed or pasted location.
 - What was picked is remembered in the state file and shown at the next
   start. About can delete it.
+- Providers opens a crypto configuration, the configuration of one token
+  (PKCS#11, AWS KMS, Google Cloud KMS), or the provider that keeps keys in
+  memory. Before a PKCS#11 module is loaded, its file is shown with owner,
+  mode and SHA-256 and has to be confirmed. A PIN the configuration does
+  not have is typed; it is tried once and kept nowhere.
+- Keys does what `hsm-tool hsm key` does: it lists the keys of a token page
+  by page with a filter, describes a key, generates one (RSA, ECDSA,
+  ML-DSA) and destroys one after its label was typed.
 - Logs shows what the libraries logged in this run. The same lines are in
   `xpkitui/logs/<time>-<pid>/xpki.log` under the cache directory of the
   user (`~/.cache` on Linux), next to what was written to the standard
   streams while the screen was on. The files of the last ten runs are kept.
+- About shows the version, which kinds of providers the build has, and the
+  settings.
 
-Nothing that touches a key, a provider or a certificate is implemented yet.
+No certificate is requested or signed yet, and there is no ceremony.
 [PLAN.md](PLAN.md) has the order of work and what is finished.
 
 ## Design
@@ -51,7 +63,24 @@ make build    # bin/xpkitui
 make test
 make lint
 make covtest
+make test-tags        # the builds that leave a provider out, and no cgo
 ```
+
+Some tests need a fixture and are skipped without it: a SoftHSM token and
+two local-kms containers, the fixtures of `xpki`. Both need Docker.
+
+```sh
+make hsmconfig        # SoftHSM with a new token under ~/.xpki
+make start-local-kms  # the local-kms containers
+```
+
+`make hsmconfig` erases the token that was there. With
+`XPKI_INTEGRATION=required`, as in CI, a test fails without its fixture.
+
+A build can leave a provider out with a tag of `xpki`
+(`make build BUILD_FLAGS="-tags xpki_without_gcp"`; also
+`xpki_without_aws`, `xpki_without_pkcs11`), and a build with
+`CGO_ENABLED=0` has no PKCS#11 provider. About says what a build has.
 
 ## Run
 
@@ -68,29 +97,50 @@ folders are picked in the program and remembered in
 (`~/.config` on Linux). The state has paths and choices only. A remembered
 file is shown at the next start and is not opened until it is asked for.
 
-| Where      | Key                  | Action                                                                                        |
-| ---------- | -------------------- | --------------------------------------------------------------------------------------------- |
-| Everywhere | `f2` to `f10`        | Open a workspace                                                                              |
-| Everywhere | `?`, `f1`            | The list of the keys of the screen; `f1` while a field is typed in                            |
-| Everywhere | `ctrl+c`             | Quit. While an operation runs it asks first; the second press cancels the operation and quits |
-| Home       | `up`, `down`         | Move between the files in use                                                                 |
-| Home       | `enter`              | Pick the file or folder                                                                       |
-| Home       | `o`                  | Browse a folder                                                                               |
-| Home       | `x`                  | Clear the selection                                                                           |
-| Browser    | `enter`              | Open the folder, or pick the entry with `*`                                                   |
-| Browser    | `left`, `backspace`  | Parent folder                                                                                 |
-| Browser    | `g`                  | Go to: type or paste a location; `tab` completes                                              |
-| Browser    | `/`                  | Filter by name                                                                                |
-| Browser    | `.`                  | Show hidden files                                                                             |
-| Browser    | `s`                  | Pick this folder, when a folder is asked for                                                  |
-| Browser    | `esc`                | Close                                                                                         |
-| Logs       | `up`, `down`, `home` | Move; the newest line is no longer followed                                                   |
-| Logs       | `end`                | Follow the newest line                                                                        |
-| Logs       | `l`                  | Level: all, info and above, warnings and errors, errors                                       |
-| Logs       | `enter`              | The whole record of the line                                                                  |
-| About      | `l`                  | The level of the log: error, warning, info, debug. It is remembered                           |
-| About      | `b`                  | Borders: box drawing or ASCII, from the next start                                            |
-| About      | `f`                  | Forget: delete the remembered state                                                           |
+A terminal, or a program the terminal runs in, may take some keys for
+itself: function keys and `alt` with a digit often. That is why a workspace
+is opened by several keys. `?` lists the keys of the screen.
+
+| Where      | Key                               | Action                                                                                                      |
+| ---------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Everywhere | `tab`, `shift+tab`                | The next and the previous workspace                                                                         |
+| Everywhere | `1` to `9`                        | The workspace with that digit on the bar                                                                    |
+| Everywhere | `alt+1` to `alt+9`, `f2` to `f10` | The same. They also work in a form and while a line is typed, where `tab` and the digits belong to the form |
+| Everywhere | `?`, `f1`                         | The list of the keys of the screen; `f1` while a field is typed in                                          |
+| Everywhere | `ctrl+c`                          | Quit. While an operation runs it asks first; the second press cancels the operation and quits               |
+| Home       | `up`, `down`                      | Move between the files in use                                                                               |
+| Home       | `enter`                           | Pick the file or folder                                                                                     |
+| Home       | `o`                               | Browse a folder                                                                                             |
+| Home       | `x`                               | Clear the selection                                                                                         |
+| Browser    | `enter`                           | Open the folder, or pick the entry with `*`                                                                 |
+| Browser    | `left`, `backspace`               | Parent folder                                                                                               |
+| Browser    | `g`                               | Go to: type or paste a location; `tab` completes                                                            |
+| Browser    | `/`                               | Filter by name                                                                                              |
+| Browser    | `.`                               | Show hidden files                                                                                           |
+| Browser    | `s`                               | Pick this folder, when a folder is asked for                                                                |
+| Browser    | `esc`                             | Close                                                                                                       |
+| Providers  | `enter`                           | Open the configuration that is shown                                                                        |
+| Providers  | `o`                               | Pick a crypto configuration, or the configuration of one token                                              |
+| Providers  | `m`                               | Open the provider that keeps keys in memory                                                                 |
+| Providers  | `a`, `x`                          | Add the configuration of another token to open with the first; remove the added ones                        |
+| Providers  | `y`                               | Load the PKCS#11 module that is shown; `esc` or `n` does not                                                |
+| Providers  | `r`                               | List the tokens again                                                                                       |
+| Providers  | `d`                               | Disconnect                                                                                                  |
+| Keys       | `enter`                           | Describe the key; there `p` reads the public key and `t` the tags                                           |
+| Keys       | `/`                               | List the keys whose label starts with what is typed                                                         |
+| Keys       | `f`                               | The form with every filter: label, types, usage, states, tags, page size, token                             |
+| Keys       | `n`, `b`                          | The next page, the page before                                                                              |
+| Keys       | `g`                               | Generate a key: a form, a review page, the result                                                           |
+| Keys       | `d`                               | Destroy the key, after its label was typed                                                                  |
+| Keys       | `r`                               | Read the page again                                                                                         |
+| Keys       | `s`                               | The keys of the next provider, when several are open                                                        |
+| Logs       | `up`, `down`, `home`              | Move; the newest line is no longer followed                                                                 |
+| Logs       | `end`                             | Follow the newest line                                                                                      |
+| Logs       | `l`                               | Level: all, info and above, warnings and errors, errors                                                     |
+| Logs       | `enter`                           | The whole record of the line                                                                                |
+| About      | `l`                               | The level of the log: error, warning, info, debug. It is remembered                                         |
+| About      | `b`                               | Borders: box drawing or ASCII, from the next start                                                          |
+| About      | `f`                               | Forget: delete the remembered state                                                                         |
 
 ## License
 

@@ -1,0 +1,16 @@
+
+ Providers
+
+   Configuration   <dir>/ceremony.yaml
+
+   Provider                                           Type     Region          Key list  Tokens
+ > SoftHSM/ceremony                          default  pkcs11   local           yes       1
+
+   Read from       <dir>/ceremony.yaml
+   Module          <dir>/libtoken.so
+   SHA-256         145485fdff8da7bcc4b30a18b2b7884de4db0cd52367626bc8b5dadadd89f063
+
+ Tokens of the module (1)
+
+   Slot         Token                                     Serial              Model
+   1            ceremony                                  0001                ceremony        in use

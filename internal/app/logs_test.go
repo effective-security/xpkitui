@@ -20,10 +20,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The keys of the workspaces, as a terminal sends them.
+// The keys of the workspaces, as a terminal sends them. The bar is Home,
+// Providers, Keys, Logs, About. A workspace has several keys, because a
+// terminal may keep some of them for itself, and the tests use them all.
 const (
-	keyLogs  = "\x1bOR" // f3
-	keyAbout = "\x1bOS" // f4
+	keyLogs         = "4"        // the digit of its place on the bar
+	keyLogsAlt      = "\x1b4"    // alt+4
+	keyLogsFunction = "\x1b[15~" // f5
+	keyAbout        = "5"        // the digit of its place on the bar
+	keyNext         = "\t"       // tab: About comes after Logs
+	keyBefore       = "\x1b[Z"   // shift+tab: before Home, the first, comes About, the last
 )
 
 // shows returns the condition of a step that waits for a text on the
@@ -47,15 +53,16 @@ func runDir(t *testing.T, base string) string {
 func TestRunLog(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), state.FileName)
 	res := startWith(t, func() error { return nil }, statePath, []step{
-		{keys: keyLogs},
-		{until: shows("status=started"), keys: keyAbout},
+		{until: drawn, keys: keyLogs},
+		{until: shows("status=started"), keys: keyNext},
 		{until: shows("Remembered state"), keys: "\x03"},
 	})
 	require.Equal(t, exitOK, res.code, res.errOut)
 	screen := tuitest.Plain(res.screen)
-	assert.Contains(t, screen, "[Logs]")
+	assert.Contains(t, screen, "[4 Logs]")
+	assert.Contains(t, screen, "[5 About]")
 	assert.Contains(t, screen, "status=started platform=")
-	assert.Contains(t, screen, "f2-f4 workspaces")
+	assert.Contains(t, screen, "tab next workspace")
 
 	dir := runDir(t, res.logs)
 	stat, err := os.Stat(dir)
@@ -93,7 +100,7 @@ func TestRunLog(t *testing.T) {
 	// what went wrong at the start is in the log too
 	require.NoError(t, os.WriteFile(statePath, []byte("version: 99\n"), 0o600))
 	res = startWith(t, func() error { return nil }, statePath, []step{
-		{keys: keyLogs},
+		{until: drawn, keys: keyLogsFunction},
 		{until: shows("The remembered state was not loaded"), keys: "\x03"},
 	})
 	require.Equal(t, exitOK, res.code, res.errOut)
@@ -112,7 +119,7 @@ func TestLogInMemory(t *testing.T) {
 	var out, errOut bytes.Buffer
 	var screen screenBuffer
 	input := &operator{screen: &screen, steps: []step{
-		{until: shows("The log is kept in memory only"), keys: keyLogs},
+		{until: shows("The log is kept in memory only"), keys: keyLogsAlt},
 		{until: shows("status=started"), keys: "\x03"},
 	}}
 	code := run(config{
@@ -172,7 +179,7 @@ func TestLogLevelSetting(t *testing.T) {
 	// the first step waits for the level in the header: no other text of
 	// the first screen has it
 	res := startWith(t, func() error { return nil }, statePath, []step{
-		{until: shows("INFO"), keys: keyAbout},
+		{until: shows("INFO"), keys: keyBefore},
 		{until: shows("Log level   INFO"), keys: "l"},
 		{until: shows("The level of the log is DEBUG."), keys: "\x03"},
 	})

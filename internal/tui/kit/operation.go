@@ -56,9 +56,54 @@ func CancelOperation() tea.Cmd {
 type LogLevelMsg struct {
 	// Level is the name of the level.
 	Level string
+	// Seq is the number of the change. Commands return in any order: the
+	// root model keeps the level with the highest number.
+	Seq int
 }
 
-// SetLogLevel returns the command that shows level in the header.
-func SetLogLevel(level string) tea.Cmd {
-	return func() tea.Msg { return LogLevelMsg{Level: level} }
+// SetLogLevel returns the command that shows level in the header. seq is
+// the number of the change, which grows with every one.
+func SetLogLevel(level string, seq int) tea.Cmd {
+	return func() tea.Msg { return LogLevelMsg{Level: level, Seq: seq} }
 }
+
+// ProviderMsg tells that the providers in use have changed. The root model
+// shows Text in the header and gives the message to every workspace, so
+// that one that shows keys or tokens reads them again.
+type ProviderMsg struct {
+	// Text names the default provider; empty when no provider is open. It
+	// is sanitized when it is drawn.
+	Text string
+	// Seq is the number of the change. Commands return in any order: the
+	// root model keeps the text with the highest number.
+	Seq int
+}
+
+// SetProvider returns the command that tells which provider is in use.
+// seq is the number of the change, which grows with every one.
+func SetProvider(text string, seq int) tea.Cmd {
+	return func() tea.Msg { return ProviderMsg{Text: text, Seq: seq} }
+}
+
+// WorkDirMsg tells every workspace the folder the run works in, from which
+// files are picked: the one that was looked at last in Home. The root
+// model gives it to every workspace, unless a newer one was given before.
+type WorkDirMsg struct {
+	// Dir is the folder.
+	Dir string
+	// Seq is the number of the change. Commands return in any order: the
+	// root model does not give the workspaces a folder with a lower
+	// number than the one they have.
+	Seq int
+}
+
+// SetWorkDir returns the command that tells the folder the run works in.
+// seq is the number of the change, which grows with every one.
+func SetWorkDir(dir string, seq int) tea.Cmd {
+	return func() tea.Msg { return WorkDirMsg{Dir: dir, Seq: seq} }
+}
+
+// ShownMsg is given to a workspace when it becomes the open one. A
+// workspace that shows what a provider has reads it then, and not before
+// the operator looks at it.
+type ShownMsg struct{}

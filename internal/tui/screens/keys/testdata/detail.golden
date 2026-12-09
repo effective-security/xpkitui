@@ -1,0 +1,15 @@
+
+ Key ca_root
+
+   ID          <id>--------------------------------
+   Label       ca_root
+   Type        ECDSA 256
+   Usage       sign
+   State       enabled
+   Created     <time>
+   Token       ceremony (serial 0001)
+   URI         pkcs11:manufacturer=SoftHSM;model=ceremony;token=ceremony;id=<id>--------------------------------;type=private
+   Tags        not read: t reads them
+   Public key  not read: p reads it
+
+
