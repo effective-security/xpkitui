@@ -8,7 +8,8 @@
    State       enabled
    Created     <time>
    Token       ceremony (serial 0001)
-   URI         pkcs11:manufacturer=SoftHSM;model=ceremony;token=ceremony;id=<id>--------------------------------;type=private
+   URI         pkcs11:manufacturer=SoftHSM;model=ceremony;serial=0001;token=ceremony;id=<id>--------------------------------;type
+               =private
    Tags        not read: t reads them
    Public key  not read: p reads it
 

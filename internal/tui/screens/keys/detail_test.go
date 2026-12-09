@@ -368,7 +368,7 @@ func TestGenerateOnToken(t *testing.T) {
 	view := tuitest.Plain(w.View(viewWidth, 60))
 	assert.Contains(t, view, "Label       issuing_20261208120405_")
 	assert.Contains(t, view, "Kept in     SoftHSM/ceremony")
-	assert.Contains(t, view, "URI         pkcs11:manufacturer=SoftHSM;model=ceremony;token=ceremony;id=")
+	assert.Contains(t, view, "URI         pkcs11:manufacturer=SoftHSM;model=ceremony;serial=0001;token=ceremony;id=")
 	assert.NotContains(t, view, "Written")
 	assert.Contains(t, view, "-----END PUBLIC KEY-----")
 

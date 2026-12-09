@@ -1,0 +1,24 @@
+
+ The root was created
+
+ The key of this CA is in a file in plain: no token protects it.
+
+ The certificate
+   Subject      C=US, O=example.org, CN=Test Root CA
+   Issuer       C=US, O=example.org, CN=Test Root CA
+   Serial       <serial>
+   Validity     <time> to <time>
+   CA           yes, with 1 CA below it
+   Key ID       <hex>
+   Written      <dir>/root.pem
+
+ The key
+   Label        root
+   Kept in      a file, in plain: no token has the key
+   Written      <dir>/root.key
+                the private key, in plain; only the owner of the file reads it
+
+ The request
+   Written      <dir>/root.csr
+
+

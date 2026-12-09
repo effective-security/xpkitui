@@ -1,0 +1,31 @@
+
+ Approve: sign a certificate
+
+ The key of the CA is in a file in plain: no token protects it.
+
+ What is signed: a certificate
+   Subject      C=US, O=example.org, CN=localhost
+   Names        www.example.org, 10.0.0.1
+   Public key   ECDSA 256
+   Request      SHA-256 <hex>
+   Profile      server: a TLS server
+   Usages       signing, server auth
+   CA           no
+   Validity     <time> to <time>, when signed now
+   CA cert at   http://ca.example.org/<hex>.crt
+   CRL at       http://ca.example.org/crl
+   Approval ID  <hex>
+
+ The key that signs
+   Kept in      a file, in plain: no token has the key
+   Key file     <dir>/root.key
+   CA           C=US, O=example.org, CN=Test Root CA
+   CA key ID    <hex>
+   CA valid     <time> to <time>
+
+ Files that are written
+   <dir>/server.pem
+
+
+ Type approve to sign with this key:
+ > _

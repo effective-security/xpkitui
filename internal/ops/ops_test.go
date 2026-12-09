@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"crypto"
 	"os"
@@ -80,6 +81,12 @@ type hsm struct {
 	identifyErr error
 	exportErr   error
 	destroyErr  error
+	// current is the serial number of the token the provider is logged
+	// in to; the first one when it is empty.
+	current string
+	// onExport, when set, runs when the reference of a key is read: after
+	// the key was made, and before a file is written.
+	onExport func()
 	// deferred makes a destroyed key stay, pending deletion.
 	deferred  bool
 	destroyed []string
@@ -104,11 +111,15 @@ func (h *hsm) ListTokens(context.Context) ([]cryptoprov.TokenInfo, error) {
 	if h.listErr != nil {
 		return nil, h.listErr
 	}
-	return []cryptoprov.TokenInfo{
-		{SlotID: 1, Label: "first", Serial: "s1", Current: true},
+	tokens := []cryptoprov.TokenInfo{
+		{SlotID: 1, Label: "first", Serial: "s1"},
 		{SlotID: 2, Label: "second", Serial: "s2"},
 		{SlotID: 3, Label: "second", Serial: "s3"},
-	}, nil
+	}
+	for i := range tokens {
+		tokens[i].Current = tokens[i].Serial == cmp.Or(h.current, "s1")
+	}
+	return tokens, nil
 }
 
 func (h *hsm) ListKeys(ctx context.Context, req *cryptoprov.ListKeysRequest) (*cryptoprov.ListKeysResponse, error) {
@@ -134,11 +145,19 @@ func (h *hsm) IdentifyKey(ctx context.Context, key crypto.PrivateKey) (string, s
 }
 
 func (h *hsm) ExportKey(_ context.Context, keyID string) (string, []byte, error) {
+	if h.onExport != nil {
+		h.onExport()
+	}
 	if h.exportErr != nil {
 		return "", nil, h.exportErr
 	}
-	uri := "pkcs11:manufacturer=Acme;model=hsm;id=" + keyID + ";type=private"
+	uri := hsmURI(keyID)
 	return uri, []byte(uri), nil
+}
+
+// hsmURI is the URI of a key of the first token of an hsm.
+func hsmURI(keyID string) string {
+	return "pkcs11:manufacturer=Acme;model=hsm;serial=s1;token=first;id=" + keyID + ";type=private"
 }
 
 func (h *hsm) KeyInfo(ctx context.Context, keyID string, fields cryptoprov.KeyFields) (*cryptoprov.KeyInfo, error) {
@@ -419,7 +438,7 @@ func TestKeyInfo(t *testing.T) {
 
 		res, err := r.KeyInfo(ctx, &KeyInfoRequest{ID: made.KeyID})
 		require.NoError(t, err)
-		assert.Equal(t, "pkcs11:manufacturer=Acme;model=hsm;id="+made.KeyID+";type=private", res.URI)
+		assert.Equal(t, hsmURI(made.KeyID), res.URI)
 		assert.Equal(t, uint(1), res.Token.SlotID)
 
 		h.exportErr = errors.New("token is gone")
@@ -555,7 +574,7 @@ func TestGenerateKeyInAProvider(t *testing.T) {
 	res, err := r.GenerateKey(ctx, req)
 	require.NoError(t, err)
 	assert.Regexp(t, stamped, res.Label)
-	assert.Equal(t, "pkcs11:manufacturer=Acme;model=hsm;id="+res.KeyID+";type=private", res.URI)
+	assert.Equal(t, hsmURI(res.KeyID), res.URI)
 	assert.False(t, res.Plain)
 	assert.Empty(t, res.Output)
 	assert.Contains(t, res.Public, publicPEM)

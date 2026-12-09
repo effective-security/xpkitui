@@ -1,0 +1,26 @@
+
+ Approve: create a root certificate
+
+ What is signed: a request, and the certificate of the key itself
+   Subject      C=US, O=example.org, CN=Test Root CA
+   Issuer       the subject: the certificate signs itself
+   Profile      root: the root of the test hierarchy
+   Usages       cert sign, crl sign
+   CA           yes, with 1 CA below it
+   Validity     <time> to <time>, when signed now
+   Approval ID  <hex>
+
+ The key that signs: a new key
+   Kept in      SoftHSM/ceremony
+   Token        ceremony, serial number 0001
+   Label        root
+   Type         ECDSA 256
+
+ Files that are written
+   <dir>/root.key
+   <dir>/root.csr
+   <dir>/root.pem
+
+
+ Type approve to create the key and sign its own certificate with it:
+ > _

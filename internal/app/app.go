@@ -21,6 +21,7 @@ import (
 	"github.com/effective-security/xpkitui/internal/tui"
 	"github.com/effective-security/xpkitui/internal/tui/kit"
 	"github.com/effective-security/xpkitui/internal/tui/screens/about"
+	"github.com/effective-security/xpkitui/internal/tui/screens/certs"
 	"github.com/effective-security/xpkitui/internal/tui/screens/home"
 	"github.com/effective-security/xpkitui/internal/tui/screens/keys"
 	"github.com/effective-security/xpkitui/internal/tui/screens/logs"
@@ -186,6 +187,8 @@ func run(cfg config) int {
 	manager := provider.New(provider.Options{
 		Redact: func(secret string) { log.redactor.Add(secret) },
 	})
+	// one runner for the workspaces: its operations share the session
+	runner := ops.New(manager, ops.Options{})
 	model := tui.New(tui.Options{
 		Version:  current.Build,
 		Theme:    theme,
@@ -204,7 +207,13 @@ func run(cfg config) int {
 			keys.New(theme, keys.Options{
 				Store:   store,
 				Manager: manager,
-				Runner:  ops.New(manager, ops.Options{}),
+				Runner:  runner,
+				Dir:     lookDir,
+			}),
+			certs.New(theme, certs.Options{
+				Store:   store,
+				Manager: manager,
+				Runner:  runner,
 				Dir:     lookDir,
 			}),
 			logs.New(theme, logs.Options{

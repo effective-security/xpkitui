@@ -1,0 +1,18 @@
+
+ The certificate was signed
+
+ The certificate was signed with the key of a CA that is in a file in plain.
+
+ The certificate
+   Subject      C=US, O=example.org, CN=localhost
+   Issuer       C=US, O=example.org, CN=Test Root CA
+   Serial       <serial>
+   Validity     <time> to <time>
+   CA           no
+   Names        www.example.org, 10.0.0.1
+   Key ID       <hex>
+   CA key ID    <hex>
+   Written      <dir>/server.pem
+
+
+

@@ -38,6 +38,9 @@ var fieldRoots = map[string]reflect.Type{
 	"KeyInfoRequest":     reflect.TypeFor[KeyInfoRequest](),
 	"GenerateKeyRequest": reflect.TypeFor[GenerateKeyRequest](),
 	"DestroyKeyRequest":  reflect.TypeFor[DestroyKeyRequest](),
+	"CreateCSRRequest":   reflect.TypeFor[CreateCSRRequest](),
+	"CreateRootRequest":  reflect.TypeFor[CreateRootRequest](),
+	"SignCSRRequest":     reflect.TypeFor[SignCSRRequest](),
 	"provider.Source":    reflect.TypeFor[provider.Source](),
 	"state.Settings":     reflect.TypeFor[state.Settings](),
 }
@@ -109,7 +112,7 @@ func resolve(field string) error {
 // compare returns what differs between the command line of a tool and the
 // table of this package: a flag or command without an entry, an entry
 // without a flag, an entry that names no field.
-func compare(app *kong.Application, table []Mapping, commands map[string]string, pending []string) []string {
+func compare(app *kong.Application, table []Mapping, commands map[string][]string, pending []string) []string {
 	flags, leaves := surface(app)
 	var problems []string
 	say := func(format string, args ...any) {
@@ -125,14 +128,16 @@ func compare(app *kong.Application, table []Mapping, commands map[string]string,
 		}
 	}
 	for _, command := range leaves {
-		operation, ok := commands[command]
+		operations := commands[command]
 		switch {
 		case slices.Contains(pending, command):
-		case !ok:
+		case len(operations) == 0:
 			say("command %q has no operation", command)
 		default:
-			if _, ok := reflect.TypeFor[*Runner]().MethodByName(operation); !ok {
-				say("command %q: Runner has no method %s", command, operation)
+			for _, operation := range operations {
+				if _, ok := reflect.TypeFor[*Runner]().MethodByName(operation); !ok {
+					say("command %q: Runner has no method %s", command, operation)
+				}
 			}
 		}
 	}
@@ -179,11 +184,12 @@ func compare(app *kong.Application, table []Mapping, commands map[string]string,
 }
 
 // Every command, flag and argument of hsm-tool has a place in the
-// operations, or its command is pending.
+// operations, and no command is pending.
 func TestHSMToolParity(t *testing.T) {
 	t.Parallel()
 	app := model(t, &hsmTool{})
 	assert.Empty(t, compare(app, HSMTool, HSMToolCommands, Pending))
+	assert.Empty(t, Pending, "every command of hsm-tool has its operation")
 
 	flags, leaves := surface(app)
 	assert.ElementsMatch(t, []string{
@@ -230,10 +236,15 @@ func TestParityFindsADifference(t *testing.T) {
 		`operation of "hsm key remove": not a command of the tool`,
 	}, compare(model(t, &updatedTool{}), HSMTool, HSMToolCommands, Pending))
 
+	// a command that is pending has no operation and no entry
 	app := model(t, &hsmTool{})
-	table := append(slices.Clone(HSMTool),
+	pending := []string{"csr gen-cert", "csr revoke"}
+	table := slices.DeleteFunc(slices.Clone(HSMTool), func(m Mapping) bool {
+		return m.Command == "csr gen-cert"
+	})
+	table = append(table,
 		Mapping{Command: "hsm key list", Flag: "--all", Field: "ListKeysRequest.AllTypes"},
-		Mapping{Command: "csr sign", Flag: "--san", Field: "ListKeysRequest.Label"},
+		Mapping{Command: "csr gen-cert", Flag: "--san", Field: "ListKeysRequest.Label"},
 	)
 	table[0] = Mapping{Flag: "--help"}
 	table[1] = Mapping{Flag: "--version", Field: "ListKeysRequest.Version"}
@@ -242,22 +253,26 @@ func TestParityFindsADifference(t *testing.T) {
 	table[4] = Mapping{Flag: "--plain-key", Field: "provider.Source.Config.Path"}
 	assert.Equal(t, []string{
 		`"hsm key list" --all has 2 entries`,
-		`command "csr create" is pending and has an operation`,
+		`command "csr create": Runner has no method Review`,
+		`command "csr gen-cert" is pending and has an operation`,
+		`command "csr sign" has no operation`,
 		`command "hsm key info": Runner has no method Describe`,
 		`entry "" --cfg: Source.Config: no such request`,
 		`entry "" --crypto: one of Field and Reason is expected`,
 		`entry "" --help: one of Field and Reason is expected`,
 		`entry "" --plain-key: provider.Source.Config.Path: string is not a struct`,
 		`entry "" --version: ListKeysRequest.Version: ops.ListKeysRequest has no field Version`,
-		`entry "csr sign" --san: the command is pending`,
+		`entry "csr gen-cert" --san: the command is pending`,
 		`pending command "csr revoke" is not a command of the tool`,
-	}, compare(app, table, map[string]string{
-		"hsm key list":     "ListKeys",
-		"hsm key info":     "Describe",
-		"hsm key generate": "GenerateKey",
-		"hsm key remove":   "DestroyKey",
-		"csr create":       "ListKeys",
-	}, append(slices.Clone(Pending), "csr revoke")))
+	}, compare(app, table, map[string][]string{
+		"hsm key list":     {"ListKeys"},
+		"hsm key info":     {"Describe"},
+		"hsm key generate": {"GenerateKey"},
+		"hsm key remove":   {"DestroyKey"},
+		"csr create":       {"CreateCSR", "Review"},
+		"csr gen-cert":     {"CreateRoot"},
+		"csr sign":         {},
+	}, pending))
 }
 
 // The struct of this test that stands for the command line of hsm-tool has

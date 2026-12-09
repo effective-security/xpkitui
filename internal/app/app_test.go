@@ -224,7 +224,7 @@ func TestRunAndQuit(t *testing.T) {
 
 	screen := tuitest.Plain(res.screen)
 	assert.Contains(t, screen, "xpkitui "+version.Current().Build)
-	assert.Contains(t, screen, " [1 Home]   2 Providers    3 Keys    4 Logs    5 About", "the bar has the workspaces and their digits")
+	assert.Contains(t, screen, " [1 Home]   2 Providers    3 Keys    4 Certificates    5 Logs    6 About", "the bar has the workspaces and their digits")
 	assert.Contains(t, screen, "/etc/pki/crypto-of-the-test.yaml", "the state of the last run is shown")
 	assert.Contains(t, screen, "┌")
 

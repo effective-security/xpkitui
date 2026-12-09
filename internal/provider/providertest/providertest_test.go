@@ -57,7 +57,7 @@ func TestHSM(t *testing.T) {
 	require.NoError(t, err)
 	uri, exported, err := p.ExportKey(ctx, id)
 	require.NoError(t, err)
-	assert.Equal(t, "pkcs11:manufacturer=SoftHSM;model=token;token=token;id="+id+";type=private", uri)
+	assert.Equal(t, "pkcs11:manufacturer=SoftHSM;model=token;serial=0001;token=token;id="+id+";type=private", uri)
 	assert.Equal(t, uri, string(exported))
 	_, _, err = p.ExportKey(ctx, "nokey")
 	assert.ErrorIs(t, err, cryptoprov.ErrKeyNotFound)

@@ -1,0 +1,18 @@
+
+ New request: review
+
+   CSR profile           <dir>/server_profile.yaml  is read
+   Key label             server
+   Key store             in inmem
+   Output folder         <dir>  is there
+   Name of the files     server
+   A file that exists    is kept: nothing is created
+
+ Files that are written
+
+   <dir>/server.key  new
+   <dir>/server.csr  new
+
+ Nothing was done yet.
+ Press enter to read the files and see what is signed, or esc to go back to the form.
+

@@ -13,8 +13,8 @@ does not run `hsm-tool` or `xpki-tool`.
 The design is accepted and the implementation has started. What works now:
 
 - The program starts on the controlling terminal, draws its frame and
-  five workspaces (Home, Providers, Keys, Logs and About), and quits with
-  `ctrl+c`. `tab` and `shift+tab` go from one workspace to the next, and
+  six workspaces (Home, Providers, Keys, Certificates, Logs and About), and
+  quits with `ctrl+c`. `tab` and `shift+tab` go from one workspace to the next, and
   the digit a workspace has on the bar opens it.
 - Home shows the files in use: crypto configuration, CA configuration, CSR
   profile folder, ceremony plan, output folder. Each is picked in a file
@@ -33,6 +33,20 @@ The design is accepted and the implementation has started. What works now:
 - Keys does what `hsm-tool hsm key` does: it lists the keys of a token page
   by page with a filter, describes a key, generates one (RSA, ECDSA,
   ML-DSA) and destroys one after its label was typed.
+- Certificates does what `hsm-tool csr` does: New request creates a key
+  and the certificate request the key signs, Sign a request signs it with
+  the key of a CA, and Issue does both in a row or creates a root that
+  signs itself. The files are picked in the browser. Before a key signs,
+  the program shows what is signed and by which key, and the operator
+  types `approve`; nothing else starts a signature. A key of a CA that is
+  in a file in plain is called out before and after. A file that exists
+  is replaced only when the form says so, and a file the operation reads
+  is never replaced: a new key is not written over the key of its CA.
+  What is shown is worked out from the profile and the request, so two
+  things are refused for now: a CA configuration with values from other
+  places (`file://`, `secret://`), and a certificate profile that sets
+  the usages, the constraints, the names or the addresses of the CA as
+  the bytes of an extension.
 - Logs shows what the libraries logged in this run. The same lines are in
   `xpkitui/logs/<time>-<pid>/xpki.log` under the cache directory of the
   user (`~/.cache` on Linux), next to what was written to the standard
@@ -40,8 +54,9 @@ The design is accepted and the implementation has started. What works now:
 - About shows the version, which kinds of providers the build has, and the
   settings.
 
-No certificate is requested or signed yet, and there is no ceremony.
-[PLAN.md](PLAN.md) has the order of work and what is finished.
+There is no ceremony yet, and no view of a certificate, a request, a CRL
+or an OCSP response. [PLAN.md](PLAN.md) has the order of work and what is
+finished.
 
 ## Design
 

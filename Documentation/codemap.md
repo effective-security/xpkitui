@@ -19,123 +19,138 @@ The map describes what exists. What is planned is in the
 `github.com/effective-security/xpkitui`, one program and its internal
 packages.
 
-| Path                                                                        | Purpose                                                                                                                            | Imports Bubble Tea |
-| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| `cmd/xpkitui/`                                                              | `main`: calls `app.Main`, exits with its code                                                                                      | no                 |
-| `internal/app/`                                                             | Command line, state, core file limit, terminal, the program                                                                        | yes                |
-| `internal/tui/`                                                             | Root model: frame, workspace bar, global keys, routing                                                                             | yes                |
-| `internal/tui/kit/`                                                         | Theme, key map, frame, `Workspace`, notices, `Sanitize`, `FitPath`, the file browser, the table, lines of names and values         | yes                |
-| `internal/tui/form/`                                                        | Forms from a declaration: pages, validation, dependent options, files picked in the browser, review page. The only importer of huh | yes                |
-| `internal/tui/screens/home/`                                                | Home workspace: files in use, files used last, picking and browsing                                                                | yes                |
-| `internal/tui/screens/providers/`                                           | Providers workspace: open a configuration, the confirmation of a module, the PINs, the providers and their tokens, disconnect      | yes                |
-| `internal/tui/screens/keys/`                                                | Keys workspace: the keys of a token by page, filters, the description of a key, Generate, Destroy                                  | yes                |
-| `internal/tui/screens/about/`                                               | About workspace: version, the providers of the build, settings (log level, borders), state file, Forget                            | yes                |
-| `internal/tui/screens/logs/`                                                | Logs workspace: the lines logged in this run, level, follow, one record                                                            | yes                |
-| `internal/tuitest/`                                                         | Test helpers: keys, command pump, golden files                                                                                     | yes                |
-| `internal/tui/screentest/`                                                  | Test helper: one workspace driven as the root model drives it, with its operations run to their end                                | yes                |
-| `internal/state/`                                                           | The state file: selections, recent files, folders, choices, settings                                                               | no                 |
-| `internal/filekind/`                                                        | What a file is, by its content, and one line about it                                                                              | no                 |
-| `internal/provider/`                                                        | The provider session: `Inspect`, `Open` with the PINs and the confirmed modules, tokens, `Close`; which providers the build has    | no                 |
-| `internal/provider/providertest/`                                           | Test helper: a provider that stands for a PKCS#11 module, with tokens and a PIN and no module to load                              | no                 |
-| `internal/ops/`                                                             | One typed operation for each command of `hsm-tool hsm key`; where every flag of the tool is in the program                         | no                 |
-| `internal/logcapture/`                                                      | The capture of the `xlog` log, redaction, the log files of a run, redirection of the standard streams                              | no                 |
-| `internal/version/`                                                         | Build version                                                                                                                      | no                 |
-| `internal/testenv/`                                                         | Gate for tests that need an external fixture                                                                                       | no                 |
-| `scripts/check-imports.sh`                                                  | The import rules, run by `make lint`                                                                                               |                    |
-| `scripts/config-softhsm.sh`, `scripts/fixture-lib.sh`, `docker-compose.yml` | The fixtures of the gated tests: SoftHSM with a token, two local-kms containers                                                    |                    |
+| Path                                                                        | Purpose                                                                                                                                                      | Imports Bubble Tea |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------ |
+| `cmd/xpkitui/`                                                              | `main`: calls `app.Main`, exits with its code                                                                                                                | no                 |
+| `internal/app/`                                                             | Command line, state, core file limit, terminal, the program                                                                                                  | yes                |
+| `internal/tui/`                                                             | Root model: frame, workspace bar, global keys, routing                                                                                                       | yes                |
+| `internal/tui/kit/`                                                         | Theme, key map, frame, `Workspace`, notices, `Sanitize`, `FitPath`, the file browser, the table, lines of names and values, the line an approval is typed in | yes                |
+| `internal/tui/form/`                                                        | Forms from a declaration: pages, validation, dependent options, files picked in the browser, review page. The only importer of huh                           | yes                |
+| `internal/tui/screens/home/`                                                | Home workspace: files in use, files used last, picking and browsing                                                                                          | yes                |
+| `internal/tui/screens/providers/`                                           | Providers workspace: open a configuration, the confirmation of a module, the PINs, the providers and their tokens, disconnect                                | yes                |
+| `internal/tui/screens/keys/`                                                | Keys workspace: the keys of a token by page, filters, the description of a key, Generate, Destroy                                                            | yes                |
+| `internal/tui/screens/certs/`                                               | Certificates workspace: New request, Sign a request, Issue; the review of what is signed, the typed approval, the result                                     | yes                |
+| `internal/tui/screens/about/`                                               | About workspace: version, the providers of the build, settings (log level, borders), state file, Forget                                                      | yes                |
+| `internal/tui/screens/logs/`                                                | Logs workspace: the lines logged in this run, level, follow, one record                                                                                      | yes                |
+| `internal/tuitest/`                                                         | Test helpers: keys, command pump, golden files                                                                                                               | yes                |
+| `internal/tui/screentest/`                                                  | Test helper: one workspace driven as the root model drives it, with its operations run to their end                                                          | yes                |
+| `internal/state/`                                                           | The state file: selections, recent files, folders, choices, settings                                                                                         | no                 |
+| `internal/filekind/`                                                        | What a file is, by its content, and one line about it                                                                                                        | no                 |
+| `internal/provider/`                                                        | The provider session: `Inspect`, `Open` with the PINs and the confirmed modules, tokens, `Close`; which providers the build has                              | no                 |
+| `internal/provider/providertest/`                                           | Test helper: a provider that stands for a PKCS#11 module, with tokens and a PIN and no module to load                                                        | no                 |
+| `internal/ops/`                                                             | One typed operation for each command of `hsm-tool hsm key` and `hsm-tool csr`; the approval of a signature; where every flag of the tool is in the program   | no                 |
+| `internal/logcapture/`                                                      | The capture of the `xlog` log, redaction, the log files of a run, redirection of the standard streams                                                        | no                 |
+| `internal/version/`                                                         | Build version                                                                                                                                                | no                 |
+| `internal/testenv/`                                                         | Gate for tests that need an external fixture                                                                                                                 | no                 |
+| `scripts/check-imports.sh`                                                  | The import rules, run by `make lint`                                                                                                                         |                    |
+| `scripts/config-softhsm.sh`, `scripts/fixture-lib.sh`, `docker-compose.yml` | The fixtures of the gated tests: SoftHSM with a token, two local-kms containers                                                                              |                    |
 
 Dependency direction: `cmd/xpkitui` → `app` → `tui`, `screens/*`, `form` →
-`kit`; `screens/providers`, `screens/keys` → `form`, `ops`, `provider`;
+`kit`; `screens/providers`, `screens/keys`, `screens/certs` → `form`, `ops`,
+`provider`; `screens/certs` → `filekind`;
 `ops` → `provider` → `xpki`; `app`, `screens/*` → `state`; `screens/home` →
 `filekind`; `app`, `screens/logs` → `logcapture`. `kit` imports no package
 of the module: what it shows about a file is given to it by the screen.
 `state`, `filekind`, `logcapture`, `provider`, `ops`, `version` and
 `testenv` import no screen package. `app`, `tui` and `logcapture` import
-`xlog`. `provider`, `ops`, `providertest` and the two workspaces that draw
-their results import `xpki`; no package imports `xpki/v2/cmd/...`, except
+`xlog`. `provider`, `ops`, `providertest` and the workspaces Providers and
+Keys, which draw their results, import `xpki`; Certificates imports it in
+its tests only; no package imports `xpki/v2/cmd/...`, except
 the parity test of `ops`, a `_test.go` file.
 
 ## Concept index
 
-| Concept                                                   | File                                                          | Entry point                                                                                                                    |
-| --------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Command line (`[path]`, `--version`, `--ascii`)           | `internal/app/app.go`                                         | `cli`, `run`, `locate`                                                                                                         |
-| Exit codes                                                | `internal/app/app.go`                                         | `exitOK`, `exitError`; kong gives 80 for usage                                                                                 |
-| Controlling terminal                                      | `internal/app/app.go`                                         | `controllingTerminal`, `terminal`                                                                                              |
-| Core files disabled                                       | `internal/app/harden_unix.go`                                 | `disableCoreDumps`                                                                                                             |
-| Loading the state at start                                | `internal/app/app.go`                                         | `openState`                                                                                                                    |
-| Where the log goes at start and end                       | `internal/app/logs.go`                                        | `startLog`, `runLog`, `parseLevel`, `logger`                                                                                   |
-| The log of `xlog`: file, memory, waiting for lines        | `internal/logcapture/capture.go`                              | `Capture`, `Entry`, `Capture.Next`                                                                                             |
-| Removing a secret from the log                            | `internal/logcapture/redact.go`                               | `Redactor.Add`, `Redactor.Redact`, `Redactor.cover`, `Mark`, `MinSecret`                                                       |
-| A secret where a line that is too long is cut             | `internal/logcapture/capture.go`, `redact.go`                 | `Capture.Write`, `Capture.stored`, `Capture.line`; `Redactor.redact`, `Redactor.hold`                                          |
-| Log files of a run, and how many runs are kept            | `internal/logcapture/run.go`                                  | `OpenRun`, `Prune`, `DefaultBase`, `KeepRuns`                                                                                  |
-| Keeping library output off the screen                     | `internal/logcapture/redirect_unix.go`                        | `Redirect`                                                                                                                     |
-| Logs workspace                                            | `internal/tui/screens/logs/logs.go`                           | `New`, `Options`, `Source`, `Model.wait`                                                                                       |
-| Which workspaces exist, and their order                   | `internal/app/app.go`                                         | `run` (the `Workspaces` list)                                                                                                  |
-| Root model                                                | `internal/tui/model.go`                                       | `New`, `Options`, `Model`                                                                                                      |
-| Routing of keys and messages                              | `internal/tui/model.go`                                       | `Model.Update`, `Model.broadcast`                                                                                              |
-| A form: declaration, stages, messages                     | `internal/tui/form/form.go`                                   | `Spec`, `Field`, `Kind`, `New`, `SubmittedMsg`, `CancelledMsg`                                                                 |
-| A file or folder field of a form                          | `internal/tui/form/path.go`                                   | `pathField`, `browseMsg`; `Model.browse`                                                                                       |
-| Review page: what is read and written                     | `internal/tui/form/review.go`                                 | `Model.check`, `reviewMsg`, `Model.ready`                                                                                      |
-| A PIN in a form                                           | `internal/tui/form/form.go`                                   | `Secret`, `Spec.Redact`, `SubmittedMsg`, `CancelledMsg`, `pasteKey` in `theme.go`                                              |
-| Options that depend on other fields                       | `internal/tui/form/values.go`                                 | `store`, `accessor`, `Field.Options`                                                                                           |
-| Text that is typed or pasted                              | `internal/tui/kit/sanitize.go`                                | `Typed`                                                                                                                        |
-| Work that takes time: one operation, cancel               | `internal/tui/kit/operation.go`, `internal/tui/model.go`      | `kit.Operation`, `kit.StartOperation`, `kit.CancelOperation`, `kit.ErrBusy`; `Model.start`, `run`, `Model.finish`              |
-| Header: provider, operation, log level, time              | `internal/tui/model.go`, `internal/tui/kit/operation.go`      | `Model.context`, `Model.status`, `Model.tick`; `kit.ProviderMsg`, `kit.LogLevelMsg`, each with `Seq`                           |
-| Settings: log level, borders                              | `internal/tui/screens/about/about.go`, `internal/app/logs.go` | `about.Options`, `Model.press`, `Model.save`, `savedMsg`; `logLevels`, `setLevel`, `levelName`                                 |
-| The list of the keys (`?`, `f1`)                          | `internal/tui/model.go`                                       | `Model.helpView`, `Model.typing`, `KeyMap.Help`                                                                                |
-| Keys that are text while a field is typed in              | `internal/tui/kit/workspace.go`                               | `Typist`; `Browser.Typing`, `form.Model.Typing`, `Typing` of a workspace                                                       |
-| Keys a form or a question keeps from the bar              | `internal/tui/kit/workspace.go`, `internal/tui/model.go`      | `Modal`; `Model.kept`; `Modal` of About, Providers, Keys                                                                       |
-| Moving between workspaces                                 | `internal/tui/model.go`, `internal/tui/kit/keys.go`           | `Model.asked`, `Model.workspaceKeys`, `Model.span`; `KeyMap.Next`, `Prev`, `Places`, `AltPlaces`, `Functions`, `MaxWorkspaces` |
-| The digit of a workspace on the bar                       | `internal/tui/kit/frame.go`                                   | `Frame.tabs`                                                                                                                   |
-| Telling a workspace that it is shown                      | `internal/tui/kit/operation.go`, `internal/tui/model.go`      | `kit.ShownMsg`                                                                                                                 |
-| The folder the run works in, for every workspace          | `internal/tui/kit/operation.go`, `internal/tui/model.go`      | `kit.WorkDirMsg`, `kit.SetWorkDir`; `Model.workDirSeq`; `Model.workDir` of Home                                                |
-| What a workspace is                                       | `internal/tui/kit/workspace.go`                               | `Workspace`                                                                                                                    |
-| Layout of the screen, minimum size                        | `internal/tui/kit/frame.go`                                   | `Frame`, `BodySize`, `TooSmall`, `MinWidth`                                                                                    |
-| Keys that mean the same on every screen                   | `internal/tui/kit/keys.go`                                    | `DefaultKeyMap`, `KeyMap`                                                                                                      |
-| Colors, ASCII borders                                     | `internal/tui/kit/theme.go`                                   | `NewTheme`, `Theme`                                                                                                            |
-| One-line message in the footer                            | `internal/tui/kit/notice.go`                                  | `NoticeMsg`, `Notify`, `NotifyError`                                                                                           |
-| Making outside text safe to draw                          | `internal/tui/kit/sanitize.go`                                | `Sanitize`, `SanitizeLine`                                                                                                     |
-| Drawing a path that may not fit                           | `internal/tui/kit/frame.go`                                   | `FitPath`                                                                                                                      |
-| A table with a head and a cursor                          | `internal/tui/kit/table.go`                                   | `Table`, `Column`, `Table.PageSize`                                                                                            |
-| A name and its value, cut or whole; scrolling a text      | `internal/tui/kit/text.go`                                    | `Theme.ValueLine`, `Theme.ValueLines`, `Theme.HintLines`, `Scroll`                                                             |
-| Which key hints the footer shows                          | `internal/tui/kit/frame.go`                                   | `Frame.footer`, `Frame.Keys`, `Frame.GlobalKeys`                                                                               |
-| File and folder browser                                   | `internal/tui/kit/browser.go`                                 | `NewBrowser`, `BrowserOptions`, `PickedMsg`                                                                                    |
-| What a file is (kind and summary)                         | `internal/filekind/filekind.go`                               | `Describe`, `DescribeContent`, `Kind`                                                                                          |
-| Which kinds a selection accepts                           | `internal/tui/screens/home/home.go`                           | `selections`, `lookKinds`, `describer`                                                                                         |
-| Picking a selection, saving the state                     | `internal/tui/screens/home/home.go`                           | `Model.browse`, `Model.Look`, `Model.save`                                                                                     |
-| Where a browser starts (working folder)                   | `internal/tui/screens/home/home.go`                           | `Model.startDir`, `Model.base`, `Model.left`                                                                                   |
-| Typing a location in the browser                          | `internal/tui/kit/browser.go`                                 | `startGo`, `goTo`, `completePath`, `resolvePath`                                                                               |
-| State file: location, format, permissions                 | `internal/state/state.go`                                     | `DefaultPath`, `Load`, `Store.Save` (no file when nothing is remembered)                                                       |
-| What can be remembered                                    | `internal/state/state.go`                                     | `Kind*`, `Choice*`, `Settings`                                                                                                 |
-| Forgetting the state                                      | `internal/state/state.go`                                     | `Store.Clear` (memory), `Store.Forget` (memory and file); key `f` in `screens/about`                                           |
-| Remembered file that is gone                              | `internal/tui/screens/home/home.go`                           | `Model.check`, `checkedMsg`                                                                                                    |
-| Keys as test messages                                     | `internal/tuitest/tuitest.go`                                 | `Key`, `Text`                                                                                                                  |
-| Running the commands of a model in a test                 | `internal/tuitest/tuitest.go`                                 | `Drive`, `Run`                                                                                                                 |
-| Driving one workspace with its operations                 | `internal/tui/screentest/screentest.go`                       | `Drive`, `Keys`, `Notices`, `Provider`                                                                                         |
-| Showing that a model does not keep a secret               | `internal/tui/screentest/holds.go`                            | `Holds`                                                                                                                        |
-| Golden files                                              | `internal/tuitest/tuitest.go`                                 | `Golden`, `Plain`, the `-update` flag                                                                                          |
-| Build version                                             | `internal/version/current.go`                                 | `Current`; set by `LDFLAGS` in the `Makefile`                                                                                  |
-| Import rules                                              | `scripts/check-imports.sh`                                    | `make check-imports`, a part of `make lint`                                                                                    |
-| Reading a configuration before anything is loaded         | `internal/provider/plan.go`                                   | `Manager.Inspect`, `Source`, `Plan`, `Token`, `Plan.Modules`                                                                   |
-| The file of a PKCS#11 module: owner, mode, digest         | `internal/provider/module.go`                                 | `Module`, `describeModule`, `Module.OthersCanWrite`; owner in `module_unix.go`                                                 |
-| Opening the providers: PINs, confirmed modules, one login | `internal/provider/session.go`                                | `Manager.Open`, `Answers`, `Plan.Confirm`, `Manager.load`, `pinned`                                                            |
-| The providers that are open                               | `internal/provider/session.go`                                | `Manager.Session`, `Session`, `Info`, `Ref`, `Session.Tokens`, `Session.Close`                                                 |
-| Which loader a provider type has                          | `internal/provider/session.go`                                | `New` (the `loaders` map), `Options.Loaders` for tests                                                                         |
-| Which providers the build has                             | `internal/provider/built.go`, `built_*.go`                    | `Built`, `Compiled`, `ExcludedByTag`, `ExcludedNoCGO`                                                                          |
-| A token without a module, for tests                       | `internal/provider/providertest/providertest.go`              | `HSM`, `HSM.Loaders`, `WriteConfig`, `WriteModule`, `ErrPIN`                                                                   |
-| The runner of the operations, the token of a request      | `internal/ops/ops.go`                                         | `New`, `Runner`, `Providers`, `TokenRef`, `Runner.store`                                                                       |
-| Listing keys: filters, pages, pages without a key         | `internal/ops/keys.go`                                        | `ListKeysRequest`, `Runner.ListKeys`, `ListKeysRequest.Summary`, `KeyTypes`, `DefaultPageSize`                                 |
-| Describing a key                                          | `internal/ops/keys.go`                                        | `KeyInfoRequest`, `Runner.KeyInfo`                                                                                             |
-| Destroying a key only when its label was typed            | `internal/ops/keys.go`                                        | `DestroyKeyRequest`, `Runner.DestroyKey`, `Confirmation`, `ErrNotConfirmed`                                                    |
-| Generating a key; the label of a series; sizes            | `internal/ops/generate.go`                                    | `GenerateKeyRequest`, `Runner.GenerateKey`, `KeyLabel`, `KeySizes`, `ParsePurpose`, `NeedsOutput`                              |
-| Writing a file with a secret                              | `internal/ops/files.go`                                       | `writeSecret`, `checkOutput`, `ErrOutputExists`                                                                                |
-| Where every flag of `hsm-tool` is in the program          | `internal/ops/commands.go`, `parity_test.go`                  | `HSMTool`, `HSMToolCommands`, `Pending`, `Mapping`; `TestHSMToolParity`                                                        |
-| Providers workspace                                       | `internal/tui/screens/providers/providers.go`                 | `New`, `Options`, the stages `stageList`, `stageBrowse`, `stageConfirm`, `stagePIN`                                            |
-| Keys workspace                                            | `internal/tui/screens/keys/keys.go`, `view.go`                | `New`, `Options`, the stages from `stageList` to `stageDestroy`                                                                |
-| The forms of Keys: filter, new key                        | `internal/tui/screens/keys/forms.go`                          | `Model.filterForm`, `filterRequest`, `Model.generateForm`, `generateRequest`                                                   |
-| Fixtures of the gated tests                               | `internal/testenv/testenv.go`, `Makefile`                     | `RequireSoftHSM`, `RequireTCP`, `IntegrationRequired`; `make hsmconfig`, `make start-local-kms`                                |
-| Reduced builds                                            | `Makefile`, `internal/provider/built_*_test.go`               | `make test-tags`, `PROVIDER_TAGS`                                                                                              |
+| Concept                                                                 | File                                                          | Entry point                                                                                                                                          |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Command line (`[path]`, `--version`, `--ascii`)                         | `internal/app/app.go`                                         | `cli`, `run`, `locate`                                                                                                                               |
+| Exit codes                                                              | `internal/app/app.go`                                         | `exitOK`, `exitError`; kong gives 80 for usage                                                                                                       |
+| Controlling terminal                                                    | `internal/app/app.go`                                         | `controllingTerminal`, `terminal`                                                                                                                    |
+| Core files disabled                                                     | `internal/app/harden_unix.go`                                 | `disableCoreDumps`                                                                                                                                   |
+| Loading the state at start                                              | `internal/app/app.go`                                         | `openState`                                                                                                                                          |
+| Where the log goes at start and end                                     | `internal/app/logs.go`                                        | `startLog`, `runLog`, `parseLevel`, `logger`                                                                                                         |
+| The log of `xlog`: file, memory, waiting for lines                      | `internal/logcapture/capture.go`                              | `Capture`, `Entry`, `Capture.Next`                                                                                                                   |
+| Removing a secret from the log                                          | `internal/logcapture/redact.go`                               | `Redactor.Add`, `Redactor.Redact`, `Redactor.cover`, `Mark`, `MinSecret`                                                                             |
+| A secret where a line that is too long is cut                           | `internal/logcapture/capture.go`, `redact.go`                 | `Capture.Write`, `Capture.stored`, `Capture.line`; `Redactor.redact`, `Redactor.hold`                                                                |
+| Log files of a run, and how many runs are kept                          | `internal/logcapture/run.go`                                  | `OpenRun`, `Prune`, `DefaultBase`, `KeepRuns`                                                                                                        |
+| Keeping library output off the screen                                   | `internal/logcapture/redirect_unix.go`                        | `Redirect`                                                                                                                                           |
+| Logs workspace                                                          | `internal/tui/screens/logs/logs.go`                           | `New`, `Options`, `Source`, `Model.wait`                                                                                                             |
+| Which workspaces exist, and their order                                 | `internal/app/app.go`                                         | `run` (the `Workspaces` list)                                                                                                                        |
+| Root model                                                              | `internal/tui/model.go`                                       | `New`, `Options`, `Model`                                                                                                                            |
+| Routing of keys and messages                                            | `internal/tui/model.go`                                       | `Model.Update`, `Model.broadcast`                                                                                                                    |
+| A form: declaration, stages, messages                                   | `internal/tui/form/form.go`                                   | `Spec`, `Field`, `Kind`, `New`, `SubmittedMsg`, `CancelledMsg`                                                                                       |
+| A file or folder field of a form                                        | `internal/tui/form/path.go`                                   | `pathField`, `browseMsg`; `Model.browse`                                                                                                             |
+| Review page: what is read and written                                   | `internal/tui/form/review.go`                                 | `Model.check`, `reviewMsg`, `Model.ready`                                                                                                            |
+| A PIN in a form                                                         | `internal/tui/form/form.go`                                   | `Secret`, `Spec.Redact`, `SubmittedMsg`, `CancelledMsg`, `pasteKey` in `theme.go`                                                                    |
+| Options that depend on other fields                                     | `internal/tui/form/values.go`                                 | `store`, `accessor`, `Field.Options`                                                                                                                 |
+| Text that is typed or pasted                                            | `internal/tui/kit/sanitize.go`                                | `Typed`                                                                                                                                              |
+| Work that takes time: one operation, cancel                             | `internal/tui/kit/operation.go`, `internal/tui/model.go`      | `kit.Operation`, `kit.StartOperation`, `kit.CancelOperation`, `kit.ErrBusy`; `Model.start`, `run`, `Model.finish`                                    |
+| Header: provider, operation, log level, time                            | `internal/tui/model.go`, `internal/tui/kit/operation.go`      | `Model.context`, `Model.status`, `Model.tick`; `kit.ProviderMsg`, `kit.LogLevelMsg`, each with `Seq`                                                 |
+| Settings: log level, borders                                            | `internal/tui/screens/about/about.go`, `internal/app/logs.go` | `about.Options`, `Model.press`, `Model.save`, `savedMsg`; `logLevels`, `setLevel`, `levelName`                                                       |
+| The list of the keys (`?`, `f1`)                                        | `internal/tui/model.go`                                       | `Model.helpView`, `Model.typing`, `KeyMap.Help`                                                                                                      |
+| Keys that are text while a field is typed in                            | `internal/tui/kit/workspace.go`                               | `Typist`; `Browser.Typing`, `form.Model.Typing`, `Typing` of a workspace                                                                             |
+| Keys a form or a question keeps from the bar                            | `internal/tui/kit/workspace.go`, `internal/tui/model.go`      | `Modal`; `Model.kept`; `Modal` of About, Providers, Keys, Certificates                                                                               |
+| Moving between workspaces                                               | `internal/tui/model.go`, `internal/tui/kit/keys.go`           | `Model.asked`, `Model.workspaceKeys`, `Model.span`; `KeyMap.Next`, `Prev`, `Places`, `AltPlaces`, `Functions`, `MaxWorkspaces`                       |
+| The digit of a workspace on the bar                                     | `internal/tui/kit/frame.go`                                   | `Frame.tabs`                                                                                                                                         |
+| Telling a workspace that it is shown                                    | `internal/tui/kit/operation.go`, `internal/tui/model.go`      | `kit.ShownMsg`                                                                                                                                       |
+| The folder the run works in, for every workspace                        | `internal/tui/kit/operation.go`, `internal/tui/model.go`      | `kit.WorkDirMsg`, `kit.SetWorkDir`; `Model.workDirSeq`; `Model.workDir` of Home                                                                      |
+| What a workspace is                                                     | `internal/tui/kit/workspace.go`                               | `Workspace`                                                                                                                                          |
+| Layout of the screen, minimum size                                      | `internal/tui/kit/frame.go`                                   | `Frame`, `BodySize`, `TooSmall`, `MinWidth`                                                                                                          |
+| Keys that mean the same on every screen                                 | `internal/tui/kit/keys.go`                                    | `DefaultKeyMap`, `KeyMap`                                                                                                                            |
+| Colors, ASCII borders                                                   | `internal/tui/kit/theme.go`                                   | `NewTheme`, `Theme`                                                                                                                                  |
+| One-line message in the footer                                          | `internal/tui/kit/notice.go`                                  | `NoticeMsg`, `Notify`, `NotifyError`                                                                                                                 |
+| The line an approval is typed in                                        | `internal/tui/kit/prompt.go`                                  | `Prompt`, `NewPrompt`, `Prompt.ID`, `PromptMsg`, `PromptCancelledMsg`, `Prompt.Refuse`                                                               |
+| Making outside text safe to draw                                        | `internal/tui/kit/sanitize.go`                                | `Sanitize`, `SanitizeLine`                                                                                                                           |
+| Drawing a path that may not fit                                         | `internal/tui/kit/frame.go`                                   | `FitPath`                                                                                                                                            |
+| A table with a head and a cursor                                        | `internal/tui/kit/table.go`                                   | `Table`, `Column`, `Table.PageSize`                                                                                                                  |
+| A name and its value, cut or whole; scrolling a text                    | `internal/tui/kit/text.go`                                    | `Theme.ValueLine`, `Theme.ValueLines`, `Theme.HintLines`, `Scroll`                                                                                   |
+| Which key hints the footer shows                                        | `internal/tui/kit/frame.go`                                   | `Frame.footer`, `Frame.Keys`, `Frame.GlobalKeys`                                                                                                     |
+| File and folder browser                                                 | `internal/tui/kit/browser.go`                                 | `NewBrowser`, `BrowserOptions`, `PickedMsg`                                                                                                          |
+| What a file is (kind and summary)                                       | `internal/filekind/filekind.go`                               | `Describe`, `DescribeContent`, `Kind`                                                                                                                |
+| Which kinds a selection accepts                                         | `internal/tui/screens/home/home.go`                           | `selections`, `lookKinds`, `describer`                                                                                                               |
+| Picking a selection, saving the state                                   | `internal/tui/screens/home/home.go`                           | `Model.browse`, `Model.Look`, `Model.save`                                                                                                           |
+| Where a browser starts (working folder)                                 | `internal/tui/screens/home/home.go`                           | `Model.startDir`, `Model.base`, `Model.left`                                                                                                         |
+| Typing a location in the browser                                        | `internal/tui/kit/browser.go`                                 | `startGo`, `goTo`, `completePath`, `resolvePath`                                                                                                     |
+| State file: location, format, permissions                               | `internal/state/state.go`                                     | `DefaultPath`, `Load`, `Store.Save` (no file when nothing is remembered)                                                                             |
+| What can be remembered                                                  | `internal/state/state.go`                                     | `Kind*`, `Choice*`, `Settings`                                                                                                                       |
+| Forgetting the state                                                    | `internal/state/state.go`                                     | `Store.Clear` (memory), `Store.Forget` (memory and file); key `f` in `screens/about`                                                                 |
+| Remembered file that is gone                                            | `internal/tui/screens/home/home.go`                           | `Model.check`, `checkedMsg`                                                                                                                          |
+| Keys as test messages                                                   | `internal/tuitest/tuitest.go`                                 | `Key`, `Text`                                                                                                                                        |
+| Running the commands of a model in a test                               | `internal/tuitest/tuitest.go`                                 | `Drive`, `Run`                                                                                                                                       |
+| Driving one workspace with its operations                               | `internal/tui/screentest/screentest.go`                       | `Drive`, `Keys`, `Notices`, `Provider`                                                                                                               |
+| Showing that a model does not keep a secret                             | `internal/tui/screentest/holds.go`                            | `Holds`                                                                                                                                              |
+| Golden files                                                            | `internal/tuitest/tuitest.go`                                 | `Golden`, `Plain`, the `-update` flag                                                                                                                |
+| Build version                                                           | `internal/version/current.go`                                 | `Current`; set by `LDFLAGS` in the `Makefile`                                                                                                        |
+| Import rules                                                            | `scripts/check-imports.sh`                                    | `make check-imports`, a part of `make lint`                                                                                                          |
+| Reading a configuration before anything is loaded                       | `internal/provider/plan.go`                                   | `Manager.Inspect`, `Source`, `Plan`, `Token`, `Plan.Modules`                                                                                         |
+| The file of a PKCS#11 module: owner, mode, digest                       | `internal/provider/module.go`                                 | `Module`, `describeModule`, `Module.OthersCanWrite`; owner in `module_unix.go`                                                                       |
+| Opening the providers: PINs, confirmed modules, one login               | `internal/provider/session.go`                                | `Manager.Open`, `Answers`, `Plan.Confirm`, `Manager.load`, `pinned`                                                                                  |
+| The providers that are open                                             | `internal/provider/session.go`                                | `Manager.Session`, `Session`, `Info`, `Ref`, `Session.Tokens`, `Session.Close`                                                                       |
+| Which loader a provider type has                                        | `internal/provider/session.go`                                | `New` (the `loaders` map), `Options.Loaders` for tests                                                                                               |
+| Which providers the build has                                           | `internal/provider/built.go`, `built_*.go`                    | `Built`, `Compiled`, `ExcludedByTag`, `ExcludedNoCGO`                                                                                                |
+| A token without a module, for tests                                     | `internal/provider/providertest/providertest.go`              | `HSM`, `HSM.Loaders`, `WriteConfig`, `WriteModule`, `ErrPIN`                                                                                         |
+| The runner of the operations, the token of a request                    | `internal/ops/ops.go`                                         | `New`, `Runner`, `Providers`, `TokenRef`, `Runner.store`                                                                                             |
+| Listing keys: filters, pages, pages without a key                       | `internal/ops/keys.go`                                        | `ListKeysRequest`, `Runner.ListKeys`, `ListKeysRequest.Summary`, `KeyTypes`, `DefaultPageSize`                                                       |
+| Describing a key                                                        | `internal/ops/keys.go`                                        | `KeyInfoRequest`, `Runner.KeyInfo`                                                                                                                   |
+| Destroying a key only when its label was typed                          | `internal/ops/keys.go`                                        | `DestroyKeyRequest`, `Runner.DestroyKey`, `Confirmation`, `ErrNotConfirmed`                                                                          |
+| Generating a key; the label of a series; sizes                          | `internal/ops/generate.go`                                    | `GenerateKeyRequest`, `Runner.GenerateKey`, `KeyLabel`, `KeySizes`, `ParsePurpose`, `NeedsOutput`                                                    |
+| Writing a file: a secret (0600), a certificate or a request (0644)      | `internal/ops/files.go`                                       | `writeSecret`, `writePublic`, `checkOutput`, `probe`, `ErrOutputExists`; `keepSources`, `sameFile`, `ErrOutputIsInput`                               |
+| The approval of a signature: the word, the digest of a request, one use | `internal/ops/approval.go`                                    | `Approve`, `Approval`, `Digest`, `Signing`, `ApprovalWord`, `ErrNotApproved`, `Approval.spend`, `checkText`                                          |
+| Input files that are the same at the review and at the signature        | `internal/ops/inputs.go`                                      | `inputs`, `reviewing`, `pinned`, `inputs.read`, `readInput`, `ErrNotReviewed`, `ErrInputChanged`                                                     |
+| A CA configuration that is its file and nothing else                    | `internal/ops/inputs.go`                                      | `inputs.config`, `outside`, `loadConfig`                                                                                                             |
+| A new key and its certificate request; the request tried before the key | `internal/ops/certs.go`                                       | `CreateCSRRequest`, `Runner.ReviewCSR`, `CSRReview`, `Runner.CreateCSR`, `Runner.planKey`, `tryRequest`                                              |
+| Where a new key is made: the provider and the token of the review       | `internal/ops/certs.go`                                       | `CreateCSRRequest.Token`, `CreateRootRequest.Token`, `Runner.planKey`, `currentToken`, `NewKey`                                                      |
+| A root: a key and its self-signed certificate in one step               | `internal/ops/certs.go`                                       | `CreateRootRequest`, `Runner.ReviewRoot`, `RootReview`, `Runner.CreateRoot`                                                                          |
+| Signing a request; the key of a CA from its file                        | `internal/ops/sign.go`                                        | `SignCSRRequest`, `Runner.ReviewSign`, `SignReview`, `Runner.SignCSR`, `Runner.ReviewIssue`, `Runner.issuerKey`, `ErrKeyMismatch`                    |
+| What a certificate takes from its request and its profile               | `internal/ops/sign.go`, `certs.go`                            | `signPlan.taken`, `requestNames`, `requestExtensions`, `neverTaken`; `signingProfile`, `replacing`, `Extension`                                      |
+| The profiles of a CA configuration; what a result warns about           | `internal/ops/certs.go`                                       | `Profiles`, `ProfileInfo`, `Warnings`, `CertInfo`                                                                                                    |
+| Where every flag of `hsm-tool` is in the program                        | `internal/ops/commands.go`, `parity_test.go`                  | `HSMTool`, `HSMToolCommands`, `Pending`, `Mapping`; `TestHSMToolParity`                                                                              |
+| Providers workspace                                                     | `internal/tui/screens/providers/providers.go`                 | `New`, `Options`, the stages `stageList`, `stageBrowse`, `stageConfirm`, `stagePIN`                                                                  |
+| Keys workspace                                                          | `internal/tui/screens/keys/keys.go`, `view.go`                | `New`, `Options`, the stages from `stageList` to `stageDestroy`                                                                                      |
+| The forms of Keys: filter, new key                                      | `internal/tui/screens/keys/forms.go`                          | `Model.filterForm`, `filterRequest`, `Model.generateForm`, `generateRequest`                                                                         |
+| Certificates workspace                                                  | `internal/tui/screens/certs/certs.go`, `view.go`              | `New`, `Options`, the stages from `stageMenu` to `stageResult`; `Model.ask`, `Model.asked`, `Model.approve`, `Model.finished`                        |
+| The forms of Certificates; a form that is opened again                  | `internal/tui/screens/certs/forms.go`, `certs.go`             | `Model.requestForm`, `signForm`, `issueForm`; `csrRequest`, `rootRequest`, `signRequest`, `followRequest`; `profileOptions`; `Model.open`, `lasting` |
+| Fixtures of the gated tests                                             | `internal/testenv/testenv.go`, `Makefile`                     | `RequireSoftHSM`, `RequireTCP`, `IntegrationRequired`; `make hsmconfig`, `make start-local-kms`                                                      |
+| Reduced builds                                                          | `Makefile`, `internal/provider/built_*_test.go`               | `make test-tags`, `PROVIDER_TAGS`                                                                                                                    |
 
 ## Packages
 
@@ -160,12 +175,12 @@ program.
 - A remembered file is not opened at start. Home shows it, and Providers
   offers the crypto configuration that was used last.
 - `run` makes one `provider.Manager`, with the redactor of the log as its
-  `Redact`, and one `ops.Runner` over it. Providers and Keys get them. The
-  session is closed when the screen is gone and before the log is
+  `Redact`, and one `ops.Runner` over it. Providers, Keys and Certificates
+  get them. The session is closed when the screen is gone and before the log is
   (`disconnect`), which does not wait longer than `closeTimeout` for a
   device that does not answer.
-- The workspaces are Home, Providers, Keys, Logs and About, in the order of
-  the bar. About gets `provider.Built()` (`builtProviders`).
+- The workspaces are Home, Providers, Keys, Certificates, Logs and About,
+  in the order of the bar. About gets `provider.Built()` (`builtProviders`).
 - `xpkitui <path>` starts in the browser of Home: in the folder, or in the
   folder of the file with the cursor on it. A path that does not exist ends
   the run with an error before the terminal is opened. The path is where to
@@ -288,7 +303,7 @@ No PKI and no state: strings in, strings out.
   workspace lists its keys with the most important first.
 - The bar has the digit of a workspace before its name, for the first
   `MaxWorkspaces` (9): `[1 Home]   2 Providers`. A bar that is wider than
-  the screen is cut; five workspaces take 55 cells.
+  the screen is cut; six workspaces take 72 cells.
 - `KeyMap` has the keys that mean the same on every screen: `Quit`, `Help`,
   and those of the workspaces, `Next`, `Prev`, `Places`, `AltPlaces` and
   `Functions`. The root model decides what they do.
@@ -308,6 +323,17 @@ No PKI and no state: strings in, strings out.
   draws the whole value on as many lines as it needs: what the operator
   confirms or copies (a digest, a public key) is not cut. `Scroll` returns
   the window of a text. All of them sanitize.
+- `Prompt` (`prompt.go`) is one line that a word is typed in, with the
+  question over it. `enter` reports the text (`PromptMsg`), `esc` leaves
+  (`PromptCancelledMsg`), each with the ID of the prompt. A command sends
+  them, so one may arrive late: an owner that asks more than once gives
+  each prompt an ID of its own and takes a message only when it has the ID
+  of the prompt that is shown (`Prompt.ID`). It takes key presses only,
+  through `Typed`, and at most 64 characters: a pasted text is not
+  taken, so that a word is typed and not carried in. It does not
+  know the word: the screen gives the text to the package that owns the
+  rule and calls `Refuse` when that package says no, which empties the
+  line and keeps the prompt open.
 
 `Browser` (`browser.go`) lists a folder and picks a file or, with
 `BrowserOptions.Folders`, the folder it is in.
@@ -549,6 +575,83 @@ key, its result, the question before a key is destroyed.
   they are drawn; a test gives each a value with an escape sequence and a
   direction mark.
 
+### `internal/tui/screens/certs`
+
+A new key with its certificate request, the signature of a request by a
+CA, and both in a row. `certs.go` has the model and `Update`, `forms.go`
+the three forms and what turns their values into requests of `ops`,
+`view.go` the drawing. Five stages: the list of the actions, the form of
+one, the approval, why nothing was made, what was made.
+
+- **Form, review, approval, result.** A form that is confirmed starts the
+  operation that reads its files (`ops.ReviewCSR`, `ReviewRoot`,
+  `ReviewSign`), which creates nothing. The approval page draws what it
+  returned: what is signed, the key that signs, the files that are
+  written, the warnings. For a certificate that is the subject and the
+  names it gets, the policies of its profile, the addresses of the CA,
+  and every extension it takes from its request or its profile that has
+  no line of its own, with the content in hex
+  (`Model.extensionLines`); for a new key, the token it is made on. Its
+  last element is a `kit.Prompt`.
+- **Only the word starts a signature.** `Model.approve` gives what was
+  typed to `ops.Approve` and starts `CreateCSR`, `CreateRoot` or `SignCSR`
+  with the approval it returns. It is the only function of the package
+  that names them (`TestSignaturesStartInOnePlace` reads the source). The
+  workspace has no rule about the word: without the approval of the
+  request that is shown, the functions of `ops` return `ErrNotApproved`.
+  A refusal leaves the prompt open; `esc` goes back to the form.
+- **A word is for the review it was typed at.** Each review has a prompt
+  with an ID of its own (`promptPrefix` and the number of the review), and
+  `Model.asked` drops the message of any other prompt. The word of the
+  first approval of Issue, confirmed with two enters, is sent twice; the
+  second message may arrive when the signature waits for its word, and it
+  approves nothing there. An `esc` that arrives late declines nothing.
+- **Issue.** Signed by itself, it is `ReviewRoot` and `CreateRoot` with
+  one approval. Signed by a CA, it is `ReviewCSR` and `CreateCSR`, then
+  `ReviewSign` of the request file that was written and `SignCSR`, each
+  with its own approval. The first review is `ops.ReviewIssue`, which
+  knows both requests: no key is made for a certificate the CA cannot
+  sign, or with files that are files of that CA. When the second
+  approval is not given, or its review fails, the result page shows the
+  request that exists and says that no certificate was signed.
+- **Forms.** A file is picked in the browser, which marks the kinds that
+  fit (`filekind`); the key of a CA is looked for next to its certificate.
+  The certificate profile is a choice of the profiles of the CA
+  configuration that is picked (`ops.Profiles`, read in the command of
+  the form). A configuration that cannot be used says why in the place
+  of the choice: the field needs a profile, so the form would not get to
+  the review that says it. The key store is one of the providers that
+  are open, or a file. The validation of a form is the `Validate` of the
+  request it fills. The folder and the name of the output files are
+  required.
+- **What a form starts with.** The files that were used last, from the
+  state: a request that was just created is the one Sign a request starts
+  with, and a certificate that was just signed the CA of the next. A form
+  that comes back after a failure or an approval that was not given has
+  every value it had. One that is opened from the list keeps only what a
+  CA has for every certificate, the three URLs and the choice of comments
+  (`lasting`): the label of a key and the name of the files are asked for
+  again.
+- **A failure says no more than is known.** When the reading of the files
+  fails, nothing exists, and the page says so. When an operation fails
+  after its approval (`Model.approved`), the page shows its reason and
+  does not say that nothing exists: `ops` puts into the reason what may
+  be left, as the label of a key of a root that was not finished.
+- An operation is a `kit.Operation` with the number of the operation; a
+  late result is dropped, and `esc` cancels. While the key signs, a
+  change of the providers changes nothing; while the files are read, what
+  is read is dropped when it arrives (`Model.stale`); a review that waits
+  for its approval is dropped at once, because it was made with other
+  providers.
+- The workspace is a `kit.Typist` while the word is typed and a
+  `kit.Modal` while a form is shown. A review that is longer than the
+  screen scrolls over the prompt, which stays.
+- The workspace decides nothing about a certificate: every line it draws,
+  the warnings as well, is a value `ops` returned. Subjects, names,
+  labels, paths, warnings and errors are sanitized where they are drawn; a
+  test gives every value of every page an escape sequence and a direction
+  mark.
+
 ### `internal/state`
 
 `Store` is safe for use from several goroutines and is always usable:
@@ -647,12 +750,15 @@ are tested without SoftHSM.
 - `HSM.Logins()` counts the calls of the loader: the test of a wrong PIN
   expects one. `ErrPIN` is what a token answers to a wrong PIN.
 - A `Token` gives the URI of a key and not the key, as a token does and the
-  in-memory provider of `xpki` does not.
+  in-memory provider of `xpki` does not. The URI has what the URI of a
+  PKCS#11 provider has (manufacturer, model, serial, token, ID,
+  `type=private`), so `cryptoprov.ParsePrivateKeyURI` takes it.
 - The keys of every token of one `HSM` are in one store.
 
 ### `internal/ops`
 
-One typed operation for each command of `hsm-tool hsm key`. No Bubble Tea.
+One typed operation for each command of `hsm-tool hsm key` and
+`hsm-tool csr`. No Bubble Tea.
 
 - Every operation is a request whose `Validate` needs no provider (a form
   calls it), a method of `Runner` with a context, and a typed result. The
@@ -681,12 +787,137 @@ One typed operation for each command of `hsm-tool hsm key`. No Bubble Tea.
 - `KeyLabel` replaces a trailing `*` of a label by a time stamp and a
   random part, as `hsm-tool` does. `KeySizes` has the sizes of an
   algorithm, the usual one first.
+- **A key signs in three calls** (`approval.go`, `inputs.go`, `certs.go`,
+  `sign.go`). `ReviewCSR`, `ReviewRoot` and `ReviewSign` read the files of
+  a request and create nothing. A review has what the operator approves
+  and the request as it will run: the label the key gets is decided, so
+  are the provider and the token it is made on, and `Inputs` has the
+  SHA-256 of every file that was read.
+  `Approve(request, word)` returns the `Approval` of that request when the
+  word is `ApprovalWord`, whatever its case. `CreateCSR`, `CreateRoot` and
+  `SignCSR` take the approval. They work on a copy of the request
+  (`clone`), so that the caller cannot change it meanwhile: they validate,
+  then spend the approval, then read the files, then try the output folder
+  (`probe`), then act.
+- An `Approval` has the digest of its request (`Digest`: SHA-256 of the
+  name of the operation and the request as JSON) and is used once. The
+  zero value, the approval of another request, and one that was used give
+  `ErrNotApproved` before a provider is touched. A call that is refused
+  does not use the approval up. A request with text that is not UTF-8 is
+  not valid and has no digest (`checkText`): JSON writes every such byte
+  the same way, so two requests would have one digest.
+- A file that is read at the signature must have the digest of the review
+  (`inputs.read`: `ErrInputChanged`), and a request without digests was
+  not reviewed (`ErrNotReviewed`). A file is a regular file of at most 1
+  MiB, looked at again when it is open, and read into one buffer
+  (`readInput`): the content of a key file is cleared after use.
+- **A CA configuration is its file and nothing else** (`inputs.config`),
+  so that the digest of the file stands for it. The library loads it from
+  the path and would complete it from other places; `ops` refuses a path
+  the library would change (a variable or a `~`) and a configuration with
+  a value from a file or a store of secrets (`outside`: `file://`,
+  `secret://`, also behind a variable). A variable of the environment in a
+  value is replaced, as the library does. The file is read before and
+  after the library loads it and taken only when it was the same both
+  times; a file that is changed and changed back in between is not
+  noticed, since the library has no call that takes the content. A file
+  the library fails on with a panic is an error (`loadConfig`), and so is
+  a profile that is empty.
+- **A review describes; it does not sign.** It says what the library
+  makes of a profile and a request and refuses what it could not describe
+  rightly:
+  - `signPlan.taken` works out the subject and the names by the fields
+    the profile takes (`allowed_fields`; all of them when it does not
+    say), the names of the signature in place of those of the request
+    (`csr.ApplySAN`, as `csr sign --san`), no name for a CA, and the
+    addresses of the CA the certificate gets (none of OCSP and CRL for an
+    OCSP responder that is not checked itself).
+  - `requestNames` checks the names that are taken from the request as
+    the library does when it signs (`csr.SAN.Validate`): a name the
+    request has twice is shown once, as the certificate has it, and a
+    request with a name that is not valid is refused at the review,
+    whatever names the certificate gets in the end.
+  - `requestExtensions` lists the extensions of the request the
+    certificate takes: never the ones the library makes itself
+    (`neverTaken`), only the ones the profile allows, and not one the
+    certificate has from the profile or from the CA. A request with an
+    extension the profile does not allow is refused at the review: the
+    library refuses it when it signs, which for a root is after the key
+    was made.
+  - `signingProfile` refuses a profile that sets, as bytes, an extension
+    the review describes in words (`replacing`: the usages, the
+    constraints of a CA, the key identifiers, the names, the addresses of
+    the CA). Another extension of the profile is listed with its content
+    (`Extension`, `ProfileInfo.Extensions`), and so are its policies.
+    `Profiles`, the list for a form, does not refuse.
+  - The tests sign with such profiles and compare every certificate with
+    its review (`agrees` in `review_test.go`). The facts about the library
+    are those of `xpki` v2.1.338, read on 2026-12-09.
+  - Not checked: a rule of a profile about what it signs (the key
+    algorithms, the patterns of names). The library refuses such a
+    signature after the approval. Nothing is signed then; for a root the
+    key exists, and the error names its label.
+- **A new key** (`planKey`). The certificate request is made once at the
+  review with a key that is made for it and thrown away (`tryRequest`):
+  the review shows the subject, the names and the extensions of that
+  request, and a CSR profile the library refuses is found before the key
+  exists. The review puts the provider it found and the serial number of
+  the token that provider is logged in to into the request
+  (`Provider`, `Token`); the operation makes the key there, and fails
+  with `ErrTokenNotFound` when the provider is logged in to another
+  token and with `ErrNotReviewed` when the request does not name the
+  provider.
+- `CreateCSR` makes the key, writes `<output>.key`, signs the request with
+  the key and writes `<output>.csr`. `CreateRoot` calls
+  `authority.NewRoot`, which makes the key and signs its request and its
+  certificate, and writes `.key`, `.pem` and `.csr`; the profile must be
+  one of a CA, which is checked before the key is made. `SignCSR` writes
+  `<output>.pem`. A key file has the URI of a key a provider keeps, or the
+  key itself in plain, with mode 0600; the others have 0644. A file that
+  exists is not replaced without `Force`, which is checked at the review
+  and again before anything is made, and a file is made and removed in
+  the output folder before a key is made or a certificate signed
+  (`probe`).
+- **A file that is read is never written** (`keepSources`:
+  `ErrOutputIsInput`), whatever `Force` says: not the CSR profile or the
+  CA configuration by the files of a new key, and not the certificate of
+  the CA, its key, its configuration or the request by the certificate
+  that is signed. Two paths are one file when they are the same or lead
+  to the same file (`sameFile`). It is checked at the review and in the
+  operation. `ReviewIssue` checks it across the two operations of Issue,
+  where `CreateCSR` alone would not know the CA: the key of the request
+  is not written over the key of its CA.
+- Once a key exists, every file is written that can be: a
+  failure of one does not keep the others back. The result comes with the
+  error, which names what was not written (`errors.Join`), so that the
+  caller can say what exists. A key that no provider keeps exists only as
+  its file: when that file cannot be written, nothing else is written,
+  and there is no result.
+- `SignCSR` finds the key of the CA from its file (`issuerKey`): a key in
+  PEM, or a `pkcs11:` URI, whose provider is the one of the session with
+  its manufacturer and model. The library resolves a URI by those two
+  only; `ops` also requires that the token the provider is logged in to
+  has the serial of the URI (`ErrTokenNotFound`), and that the key is the
+  one of the certificate of the CA (`ErrKeyMismatch`; a key that cannot be
+  compared is not taken for it). An error about a key file does not quote
+  the file, nor does it pass on an error of the library that does.
+- A review warns (`Warnings`) about a key of a CA that is or will be in a
+  file in plain, a signing certificate that is not one of a CA, that is
+  not valid now, or that allows no CA below it for a CA profile.
+  `ops.Warnings` says the same about what was made. The validity of a
+  review is an estimate with the clock of the `Runner`; the library dates
+  the certificate with the clock of the machine.
+- `ReviewIssue` is `ReviewCSR` for a certificate that is issued in a row.
+  It also checks what `ReviewSign` checks but the request, which does not
+  exist yet (`checkIssuer`), and that the signature signs the request
+  that is written. `Profiles` lists the profiles of a CA configuration
+  for a form.
 - `commands.go` says where every command, flag and argument of `hsm-tool`
-  is in the program (`HSMTool`, `HSMToolCommands`), and which commands have
-  no operation yet (`Pending`: the `csr` commands). `parity_test.go`
-  compares it with the `kong` model of the tool: a flag `xpki` adds fails
-  the test until it has a place. It is the only file that imports
-  `xpki/v2/cmd/...`.
+  is in the program (`HSMTool`, and `HSMToolCommands`, which names the
+  operations of a command). `Pending` is empty: every command has its
+  operations. `parity_test.go` compares the table with the `kong` model of
+  the tool: a flag `xpki` adds fails the test until it has a place. It is
+  the only file that imports `xpki/v2/cmd/...`.
 
 ### `internal/logcapture`
 
@@ -812,26 +1043,27 @@ destroys them at its end.
 
 ## Tests
 
-| What                             | Where                                              | How                                                                                                                                                                                                                                                                |
-| -------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| State file                       | `internal/state/state_test.go`                     | Round trip in a temporary directory, strict decoding                                                                                                                                                                                                               |
-| Frame, sanitizer                 | `internal/tui/kit/*_test.go`                       | Exact sizes, table of hostile inputs, `FuzzSanitize`                                                                                                                                                                                                               |
-| File browser                     | `internal/tui/kit/browser_test.go`                 | A temporary folder; hostile names; 2000 entries                                                                                                                                                                                                                    |
-| File kinds                       | `internal/filekind/*_test.go`                      | Objects made with `crypto/x509`; a pipe; a large file                                                                                                                                                                                                              |
-| Picking and saving               | `internal/tui/screens/home/pick_test.go`           | Keys through the browser to the state file on disk                                                                                                                                                                                                                 |
-| Root model                       | `internal/tui/model_test.go`                       | Fake workspaces, golden files at 80x24 and 120x40; every key of the workspaces, with a workspace that keeps them; a provider, a level and a working folder that arrive late                                                                                        |
-| Forms                            | `internal/tui/form/form_test.go`                   | A model around a form that keeps what it reports; one key per drive, because huh moves between fields with commands; a form under the root model is in `internal/tui/model_test.go`                                                                                |
-| Workspaces                       | `internal/tui/screens/*/*_test.go`                 | Golden files, hostile and long paths                                                                                                                                                                                                                               |
-| Providers workspace              | `internal/tui/screens/providers/providers_test.go` | `screentest.Drive` over a `provider.Manager` with the token of `providertest`: the module confirmation, a PIN that is in no view, golden file, log or state file, and in no field of the model after the form (`screentest.Holds`); a wrong PIN that is tried once |
-| Keys workspace                   | `internal/tui/screens/keys/*_test.go`              | The same; a key of each algorithm made, described and destroyed in the in-memory provider through the form; pages and filters; hostile labels and tags. `keys_pkcs11_test.go` does it on SoftHSM (gated)                                                           |
-| Provider session                 | `internal/provider/provider_test.go`               | The in-memory provider and the token of `providertest`; the gated files open SoftHSM and local-kms                                                                                                                                                                 |
-| Operations                       | `internal/ops/ops_test.go`                         | Table tests on the in-memory provider and a provider that answers in pages; `ops_pkcs11_test.go` on SoftHSM (gated)                                                                                                                                                |
-| Parity with `hsm-tool`           | `internal/ops/parity_test.go`                      | The `kong` model of the tool against `ops.HSMTool`; a copy of the command line with other flags has to give the differences                                                                                                                                        |
-| Providers of the build           | `internal/provider/built*_test.go`                 | `Built()` against the loaders, in the full build and in each reduced one (`make test-tags`)                                                                                                                                                                        |
-| Whole program                    | `internal/app/app_test.go`, `logs_test.go`         | `run` on a terminal that is a buffer; `operator` types a key when the screen shows what a person waits for. The keys of the workspaces are given as the bytes a terminal sends                                                                                     |
-| Log capture                      | `internal/logcapture/*_test.go`                    | The real JSON formatter of `xlog`; a child process that writes to file descriptor 2; a secret across the limit of a line, in one write and in two; secrets that overlap, and a line that is nothing but secrets, of which only marks are stored                    |
-| Streams of the program           | `internal/app/logs_unix_test.go`                   | The test binary runs again as a child with `redirect`; the parent reads its streams and files. One child panics in the screen: the terminal is restored and the trace is in `stderr.log`                                                                           |
-| The built binary and `--version` | `internal/version/cli_test.go`                     | Builds `cmd/xpkitui`; skipped with `-short`                                                                                                                                                                                                                        |
+| What                             | Where                                                                           | How                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State file                       | `internal/state/state_test.go`                                                  | Round trip in a temporary directory, strict decoding                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Frame, sanitizer                 | `internal/tui/kit/*_test.go`                                                    | Exact sizes, table of hostile inputs, `FuzzSanitize`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| File browser                     | `internal/tui/kit/browser_test.go`                                              | A temporary folder; hostile names; 2000 entries                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| File kinds                       | `internal/filekind/*_test.go`                                                   | Objects made with `crypto/x509`; a pipe; a large file                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Picking and saving               | `internal/tui/screens/home/pick_test.go`                                        | Keys through the browser to the state file on disk                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Root model                       | `internal/tui/model_test.go`                                                    | Fake workspaces, golden files at 80x24 and 120x40; every key of the workspaces, with a workspace that keeps them; a provider, a level and a working folder that arrive late                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Forms                            | `internal/tui/form/form_test.go`                                                | A model around a form that keeps what it reports; one key per drive, because huh moves between fields with commands; a form under the root model is in `internal/tui/model_test.go`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Workspaces                       | `internal/tui/screens/*/*_test.go`                                              | Golden files, hostile and long paths                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Providers workspace              | `internal/tui/screens/providers/providers_test.go`                              | `screentest.Drive` over a `provider.Manager` with the token of `providertest`: the module confirmation, a PIN that is in no view, golden file, log or state file, and in no field of the model after the form (`screentest.Holds`); a wrong PIN that is tried once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Keys workspace                   | `internal/tui/screens/keys/*_test.go`                                           | The same; a key of each algorithm made, described and destroyed in the in-memory provider through the form; pages and filters; hostile labels and tags. `keys_pkcs11_test.go` does it on SoftHSM (gated)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Certificates workspace           | `internal/tui/screens/certs/certs_test.go`, `forms_test.go`                     | The same over the in-memory provider and the token of `providertest`: golden files of every page; a hierarchy made through the forms and checked with `crypto/x509`; everything but the word at each approval, after which no key and no file is there; the source of the package, in which only `approve` names a function that signs; a file that changes between the review and the approval; an operation the root model does not start; a change of the providers at each moment; the word of one approval that arrives at the next one; Issue with the name of its CA for its files; every value of every page with hostile text; the lines only some reviews have (extensions, policies, addresses of the CA); a small screen; the requests the values of a form become, and what a form refuses                                                                                                                                                                                                                                                                                                   |
+| Provider session                 | `internal/provider/provider_test.go`                                            | The in-memory provider and the token of `providertest`; the gated files open SoftHSM and local-kms                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Operations                       | `internal/ops/ops_test.go`, `certs_test.go`, `review_test.go`, `inputs_test.go` | Table tests on the in-memory provider and a provider that answers in pages; `ops_pkcs11_test.go` on SoftHSM (gated). `certs_test.go`: the approval (missing, of another request, used twice); the development hierarchy of `trustyca` from the files in `testdata/trustyca`, the root with `CreateRoot`; a file that changes after the review; the key of a CA in a token with another serial. `review_test.go`: certificates signed with profiles that take, add and leave out what a request has, each compared with its review (`agrees`); a request and a root the library would refuse, refused before a key is made; a session that changes between a review and its operation; a file that cannot be written when the key exists; text that is not UTF-8; requests of another program with a name twice and with a name that is not valid, the second also given to the library; output files that are input files, by name and by a link. `inputs_test.go`: a CA configuration with a value from another file, which is never read; a path the library would change; a file the library panics on |
+| Parity with `hsm-tool`           | `internal/ops/parity_test.go`                                                   | The `kong` model of the tool against `ops.HSMTool`; a copy of the command line with other flags has to give the differences                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Providers of the build           | `internal/provider/built*_test.go`                                              | `Built()` against the loaders, in the full build and in each reduced one (`make test-tags`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Whole program                    | `internal/app/app_test.go`, `logs_test.go`                                      | `run` on a terminal that is a buffer; `operator` types a key when the screen shows what a person waits for. The keys of the workspaces are given as the bytes a terminal sends                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Log capture                      | `internal/logcapture/*_test.go`                                                 | The real JSON formatter of `xlog`; a child process that writes to file descriptor 2; a secret across the limit of a line, in one write and in two; secrets that overlap, and a line that is nothing but secrets, of which only marks are stored                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Streams of the program           | `internal/app/logs_unix_test.go`                                                | The test binary runs again as a child with `redirect`; the parent reads its streams and files. One child panics in the screen: the terminal is restored and the trace is in `stderr.log`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| The built binary and `--version` | `internal/version/cli_test.go`                                                  | Builds `cmd/xpkitui`; skipped with `-short`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ## Build and CI
 

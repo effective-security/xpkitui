@@ -1,0 +1,27 @@
+
+ Approve: create a root certificate
+
+ The key of this CA is written to a file in plain: no token protects it.
+
+ What is signed: a request, and the certificate of the key itself
+   Subject      C=US, O=example.org, CN=Test Root CA
+   Issuer       the subject: the certificate signs itself
+   Profile      root: the root of the test hierarchy
+   Usages       cert sign, crl sign
+   CA           yes, with 1 CA below it
+   Validity     <time> to <time>, when signed now
+   Approval ID  <hex>
+
+ The key that signs: a new key
+   Kept in      a file, in plain: no token has the key
+   Label        root
+   Type         ECDSA 256
+
+ Files that are written
+   <dir>/root.key
+   <dir>/root.csr
+   <dir>/root.pem
+
+
+ Type approve to create the key and sign its own certificate with it:
+ > _

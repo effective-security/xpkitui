@@ -1,0 +1,19 @@
+
+ The request was created
+
+ The private key is in a file in plain: no token protects it.
+
+ The key
+   Key ID       <id>
+   Label        server
+   Kept in      a file, in plain: no token has the key
+   Written      <dir>/server.key
+                the private key, in plain; only the owner of the file reads it
+
+ The request
+   Subject      C=US, O=example.org, CN=localhost
+   Names        localhost, 127.0.0.1
+   SHA-256      <hex>
+   Written      <dir>/server.csr
+
+

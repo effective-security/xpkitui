@@ -1,0 +1,41 @@
+
+ New request
+
+ The request and its key (page 1 of 2)
+ │ CSR profile
+ │ The subject, the names and the key of the request.
+ │ > (none)
+
+   Key label
+   A * at the end becomes the time and a random number. A label in the profile is used in its place.
+   >
+
+   Key store
+   A key in a file is not protected by a token.
+   > in inmem
+     in a file, in plain
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

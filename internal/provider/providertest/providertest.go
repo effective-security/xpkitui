@@ -23,6 +23,10 @@ const (
 	// ModuleText is the content of that file.
 	ModuleText = "not a PKCS#11 module\n"
 
+	// Serial is the serial number of the token of an HSM that was given no
+	// tokens.
+	Serial = "0001"
+
 	configMode = 0o600
 )
 
@@ -125,7 +129,7 @@ func (t *Token) ListTokens(context.Context) ([]cryptoprov.TokenInfo, error) {
 			Label:        t.label,
 			Manufacturer: t.Manufacturer(),
 			Model:        t.Model(),
-			Serial:       "0001",
+			Serial:       Serial,
 			Current:      true,
 		},
 	}, nil
@@ -137,13 +141,25 @@ func (t *Token) Token(uint) (cryptoprov.KeyManager, error) {
 	return t, nil
 }
 
-// ExportKey returns the URI of a key, and never the key.
+// serial returns the serial number of the token the provider is logged in
+// to.
+func (t *Token) serial() string {
+	for _, token := range t.hsm.Tokens {
+		if token.Current {
+			return token.Serial
+		}
+	}
+	return Serial
+}
+
+// ExportKey returns the URI of a key, and never the key. The URI names the
+// token as the URI of a PKCS#11 provider does.
 func (t *Token) ExportKey(ctx context.Context, keyID string) (string, []byte, error) {
 	if _, err := t.KeyInfo(ctx, keyID, 0); err != nil {
 		return "", nil, err
 	}
 	uri := "pkcs11:manufacturer=" + t.Manufacturer() + ";model=" + t.Model() +
-		";token=" + t.label + ";id=" + keyID + ";type=private"
+		";serial=" + t.serial() + ";token=" + t.label + ";id=" + keyID + ";type=private"
 	return uri, []byte(uri), nil
 }
 

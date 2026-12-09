@@ -20,26 +20,29 @@ type Mapping struct {
 	Reason string
 }
 
-// HSMToolCommands names the operation of each command of hsm-tool: the
-// method of Runner. A command of Pending has none yet.
-var HSMToolCommands = map[string]string{
-	"hsm key list":     "ListKeys",
-	"hsm key info":     "KeyInfo",
-	"hsm key generate": "GenerateKey",
-	"hsm key remove":   "DestroyKey",
+// HSMToolCommands names the operations of each command of hsm-tool: the
+// methods of Runner. Most commands are one operation; csr gen-cert is a
+// root in one step, or a request and its signature. A command of Pending
+// has none yet.
+var HSMToolCommands = map[string][]string{
+	"hsm key list":     {"ListKeys"},
+	"hsm key info":     {"KeyInfo"},
+	"hsm key generate": {"GenerateKey"},
+	"hsm key remove":   {"DestroyKey"},
+	"csr create":       {"CreateCSR"},
+	"csr gen-cert":     {"CreateRoot", "CreateCSR", "SignCSR"},
+	"csr sign":         {"SignCSR"},
 }
 
-// Pending are the commands of hsm-tool that have no operation yet. Their
-// flags have no mapping; the design has the plan for them
-// (Documentation/design/DESIGN.md, the appendix).
-var Pending = []string{
-	"csr create",
-	"csr gen-cert",
-	"csr sign",
-}
+// Pending are the commands of hsm-tool that have no operation yet: none.
+// A command that an update of xpki adds can wait here until it has one;
+// its flags then have no mapping.
+var Pending = []string{}
 
 // HSMTool has the mapping of every flag and argument of hsm-tool, except
-// those of the commands in Pending.
+// those of the commands in Pending. The --plain-key of the tool is the
+// Plain of every request that creates a key (GenerateKeyRequest,
+// CreateCSRRequest, CreateRootRequest); the table names the first.
 var HSMTool = []Mapping{
 	{Flag: "--help", Reason: "the list of the keys of every screen (? or f1)"},
 	{Flag: "--version", Reason: "xpkitui --version, and the About workspace"},
@@ -76,4 +79,33 @@ var HSMTool = []Mapping{
 	{Command: "hsm key remove", Flag: "<id>", Field: "DestroyKeyRequest.ID"},
 	{Command: "hsm key remove", Flag: "--token", Field: "DestroyKeyRequest.Token.Label"},
 	{Command: "hsm key remove", Flag: "--serial", Field: "DestroyKeyRequest.Token.Serial"},
+
+	{Command: "csr create", Flag: "--csr-profile", Field: "CreateCSRRequest.CSRProfile"},
+	{Command: "csr create", Flag: "--key-label", Field: "CreateCSRRequest.KeyLabel"},
+	{Command: "csr create", Flag: "--output", Field: "CreateCSRRequest.Output"},
+
+	// a certificate that a CA signs is CreateCSR, then SignCSR; one that
+	// signs itself is CreateRoot, which has the same fields
+	{Command: "csr gen-cert", Flag: "--self-sign", Reason: "Certificates: Issue asks who signs; a certificate that signs itself is CreateRoot"},
+	{Command: "csr gen-cert", Flag: "--ca-cert", Field: "SignCSRRequest.CACert"},
+	{Command: "csr gen-cert", Flag: "--ca-key", Field: "SignCSRRequest.CAKey"},
+	{Command: "csr gen-cert", Flag: "--ca-config", Field: "CreateRootRequest.CAConfig"},
+	{Command: "csr gen-cert", Flag: "--csr-profile", Field: "CreateRootRequest.CSRProfile"},
+	{Command: "csr gen-cert", Flag: "--profile", Field: "CreateRootRequest.Profile"},
+	{Command: "csr gen-cert", Flag: "--key-label", Field: "CreateRootRequest.KeyLabel"},
+	{Command: "csr gen-cert", Flag: "--san", Field: "CreateRootRequest.SAN"},
+	{Command: "csr gen-cert", Flag: "--pem-info", Field: "CreateRootRequest.PemInfo"},
+	{Command: "csr gen-cert", Flag: "--output", Field: "CreateRootRequest.Output"},
+
+	{Command: "csr sign", Flag: "<csr>", Field: "SignCSRRequest.CSR"},
+	{Command: "csr sign", Flag: "--ca-cert", Field: "SignCSRRequest.CACert"},
+	{Command: "csr sign", Flag: "--ca-key", Field: "SignCSRRequest.CAKey"},
+	{Command: "csr sign", Flag: "--ca-config", Field: "SignCSRRequest.CAConfig"},
+	{Command: "csr sign", Flag: "--profile", Field: "SignCSRRequest.Profile"},
+	{Command: "csr sign", Flag: "--san", Field: "SignCSRRequest.SAN"},
+	{Command: "csr sign", Flag: "--aia-url", Field: "SignCSRRequest.AiaURL"},
+	{Command: "csr sign", Flag: "--ocsp-url", Field: "SignCSRRequest.OcspURL"},
+	{Command: "csr sign", Flag: "--crl-url", Field: "SignCSRRequest.CrlURL"},
+	{Command: "csr sign", Flag: "--pem-info", Field: "SignCSRRequest.PemInfo"},
+	{Command: "csr sign", Flag: "--output", Field: "SignCSRRequest.Output"},
 }

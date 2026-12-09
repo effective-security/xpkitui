@@ -1,0 +1,41 @@
+
+ Sign a request
+
+ The request and the CA that signs it (page 1 of 4)
+ │ Certificate request
+ │ The request that gets a certificate.
+ │ > <dir>/server.csr
+
+   CA certificate
+   The certificate of the CA that signs.
+   > <dir>/root.pem
+
+   CA key
+   A file with the pkcs11: URI of a key in a token, or with a key in plain.
+   > (none)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
