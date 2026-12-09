@@ -1,0 +1,20 @@
+
+ Approve: create a certificate request
+
+ What is signed: a certificate request
+   Subject      C=US, O=example.org, CN=localhost
+   Names        localhost, 127.0.0.1
+   Approval ID  <hex>
+
+ The key that signs: a new key
+   Kept in      a file, in plain: no token has the key
+   Label        server
+   Type         ECDSA 256
+
+ Files that are written
+   <dir>/server.key
+   <dir>/server.csr
+
+
+ Type approve to create the key and sign the request with it:
+ > _

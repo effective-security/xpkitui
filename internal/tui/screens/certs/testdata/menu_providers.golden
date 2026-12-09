@@ -1,0 +1,12 @@
+
+ Certificates
+
+   New request
+ > Sign a request
+   Issue a certificate
+
+ Signs the certificate of a request with the key of a CA.
+
+   Providers    SoftHSM/ceremony (pkcs11)
+
+ Every signature is approved by typing approve.

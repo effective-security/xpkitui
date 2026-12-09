@@ -1,0 +1,26 @@
+
+ Issue a certificate: review
+
+   Signed by             itself: the root of a hierarchy
+   CSR profile           <dir>/root_profile.yaml  is read
+   Key label             root
+   Key store             in a file, in plain
+   CA configuration      <dir>/ca.yaml  is read
+   Certificate profile   root (CA): the root of the test hierarchy
+   Alternative names     (none)
+   CA certificate        (none)
+   CA key                (none)
+   Certificate file      the certificate only
+   Output folder         <dir>  is there
+   Name of the files     root
+   A file that exists    is kept: nothing is created
+
+ Files that are written
+
+   <dir>/root.key  new
+   <dir>/root.csr  new
+   <dir>/root.pem  new
+
+ Nothing was done yet.
+ Press enter to read the files and see what is signed, or esc to go back to the form.
+

@@ -1,0 +1,24 @@
+
+ The root was created
+
+ The certificate
+   Subject      C=US, O=example.org, CN=Test Root CA
+   Issuer       C=US, O=example.org, CN=Test Root CA
+   Serial       <serial>
+   Validity     <time> to <time>
+   CA           yes, with 1 CA below it
+   Key ID       <hex>
+   Written      <dir>/root.pem
+
+ The key
+   Key ID       <id>
+   Label        root
+   Kept in      SoftHSM/ceremony
+   URI          pkcs11:manufacturer=SoftHSM;model=ceremony;serial=0001;token=ceremony;id=<id>;type=private
+   Written      <dir>/root.key
+                the URI of the key; only the owner of the file reads it
+
+ The request
+   Written      <dir>/root.csr
+
+

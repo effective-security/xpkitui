@@ -42,10 +42,13 @@ names:
 ```
 
 and the certificate it produced has the subject `CN=Test Trusty Root CA`.
-The keys of `csr.X509Name` are lowercase (`c`, `l`, `o`); the YAML decoder
-ignores the uppercase ones without an error. `xpkitui` reads the same files
-with the same library, and in addition decodes them strictly and shows the
-certificate a profile produces before any key exists (section 7).
+The keys of `csr.X509Name` are lowercase (`c`, `l`, `o`), and the YAML
+decoder ignored the uppercase ones without an error. Since `xpki` v2.1.338
+(2026-12-09) the library decodes a profile strictly (`csr.DecodeProfile`),
+for `hsm-tool` as well: the file above is refused, with the line of the
+key it does not know. `xpkitui` reads the files with that function, and
+shows the certificate a profile produces before any key exists (section
+7).
 
 ### Goals
 
@@ -204,8 +207,10 @@ sequenceDiagram
   `crypto11.LoadProvider`, `awskmscrypto.KmsLoader`,
   `gcpkmscrypto.KmsLoader`, `inmemcrypto.Loader`. `SoftHSM` and the names in
   `pkcs11_manufacturers` are PKCS#11. The providers are then joined with
-  `cryptoprov.New` and `Add`. Nothing is written to disk. (Upstream request
-  U1 would replace the type switch by one call.) A PIN, typed or read from a
+  `cryptoprov.New` and `Add`. Nothing is written to disk.
+  (`cryptoprov.LoadProviderFromConfig` of `xpki` v2.1.338, request U1,
+  can replace the type switch by one call; the program does not use it
+  yet.) A PIN, typed or read from a
   configuration or from the file a configuration names, is registered for
   redaction before a provider gets it.
 - **One login attempt per decision.** A wrong PIN decrements the retry
@@ -229,9 +234,10 @@ sequenceDiagram
   `cryptoprov.ErrProviderExcluded`; the message is shown as it is. About
   lists the kinds of providers the build has and, in the warning color, the
   ones it left out with the reason: the build tag (`xpki_without_*`) or no
-  cgo (`provider.Built`). `xpki` does not tell what a build has, so
-  `internal/provider` repeats its build constraints, and a test of every
-  reduced build compares the answer with the loaders (request U7).
+  cgo (`provider.Built`). `internal/provider` repeats the build constraints
+  of `xpki`, and a test of every reduced build compares the answer with
+  the loaders. (`loader.Providers` of `xpki` v2.1.338, request U7, tells
+  what a build has; the program does not use it yet.)
 
 ### 3.4 Terminal, output and logs
 
@@ -324,7 +330,85 @@ func (r *Runner) GenerateKey(ctx context.Context, req *GenerateKeyRequest) (*Gen
 func (req *GenerateKeyRequest) Validate() error  // no provider needed
 ```
 
-An operation in which a key signs also takes an approval (section 5.6).
+An operation in which a key signs also takes an approval (section 5.6), and
+is three calls:
+
+```go
+func (r *Runner) ReviewSign(ctx context.Context, req *SignCSRRequest) (*SignReview, error)
+func Approve(req Signing, word string) (Approval, error)
+func (r *Runner) SignCSR(ctx context.Context, req *SignCSRRequest, a Approval) (*SignCSRResult, error)
+```
+
+- The review reads the files of the request and creates nothing. It
+  returns what the operator approves (the subject, the names, the profile
+  and the validity, the key that signs, the files that are written, the
+  warnings) and the request as it will run: the label of a new key is
+  decided, so are the provider and the token the key is made on, and the
+  request has the SHA-256 of every file that was read.
+- `Approve` turns the typed word into the approval of that request.
+- The operation reads the files again. A file whose content is not the one
+  that was reviewed is refused (`ErrInputChanged`), and so is a request
+  that was not reviewed (`ErrNotReviewed`). What is signed is what was
+  shown, also when a file changes between the two. A new key is made in
+  the provider and on the token of the review, or not at all
+  (`ErrTokenNotFound`).
+
+A review describes a certificate; it does not make one (the preview of
+section 7.2 does). So it has to say what the library makes of a profile and
+a request, and to refuse where it could not say it rightly:
+
+- **What a certificate takes from its request.** The subject and each kind
+  of name are taken when the profile takes that field (`allowed_fields`),
+  all of them when the profile does not say. The names given to the
+  signature replace those of the request, and a CA gets none. The names of
+  the request are checked as the library checks them when it signs: a name
+  the request has twice is shown once. An extension of the request is taken
+  only when the profile allows it (`allowed_extensions`), never when the
+  library makes that extension itself, and not when the profile or the CA
+  sets the same one. The review lists every extension that is taken, and
+  every extension the profile sets as bytes, with the content in hex:
+  nothing else on the page stands for them.
+- **What is refused at the review.** A request with an extension the profile
+  does not allow: the library refuses it when it signs, which for a root is
+  after its key was made. A request with a name that is not valid, which the
+  library refuses whatever names the certificate gets. A profile that sets,
+  as bytes, an extension the review describes in words (the usages, the
+  constraints of a CA, the key identifiers, the names, the addresses of the
+  CA): the bytes would replace what the page says. A CSR profile the library
+  cannot make a request of: the request is made once at the review, with a
+  key that is made for it and thrown away, so that it is found before the
+  key exists.
+- **A CA configuration is its file.** The digest of the file stands for
+  the configuration only when nothing else decides it. The loader of the
+  library replaces a variable or a `~` in the path, and takes a value that
+  starts with `file://` or `secret://` from that place. A path and a
+  configuration of that kind are refused; a variable of the environment in
+  a value is replaced, with the environment of the run.
+- **A file that is read is never written.** A file that exists is
+  replaced when the request says so, but not a file the operation reads
+  (`ErrOutputIsInput`): the certificate of a CA is not replaced by the
+  certificate it signs. Two paths are one file when they are the same, or
+  when both lead to one file. A certificate that is issued in a row is
+  reviewed as a whole (`ReviewIssue`), since its request is made before
+  its signature is reviewed: the files of the request are not files of
+  the CA, so the key of the request is never written over the key of the
+  CA that was going to sign it.
+- **What a review does not check.** A profile can refuse what it signs by
+  rules of its own: the key algorithms it allows, the patterns its names
+  must match. The library applies them when it signs, after the approval.
+  Nothing is signed then. A root has its key by then: the error names the
+  label, and the operator destroys the key in the Keys workspace. The
+  library reads the configuration from its path, so the file is read
+  before and after and has to be the same; a file that is changed and
+  changed back in between is not noticed. Both limits need the library
+  (section 14, U8 and U9).
+
+The tests sign with profiles of each kind and compare every certificate
+with its review. What is said here about the library is true of `xpki`
+v2.1.338, read in its source on 2026-12-09.
+
+`CreateCSR` and `CreateRoot` have the same three calls (`ReviewCSR`,
+`ReviewRoot`).
 
 A result never has a private key. A key that no provider keeps (a key in
 plain, or a key of the in-memory provider) is written to the output file
@@ -347,7 +431,7 @@ render it with `x/print`, so the text is the same as the CLI's.
 | `hsm key remove`          | `DestroyKey`                         | Keys: Destroy                                                           | `KeyManager.DestroyKey`                                                                 |
 | `csr create`              | `CreateCSR`                          | Certificates: New request                                               | `csr.KeyRequest.Generate`, `csr.Provider.SignRequest`                                   |
 | `csr gen-cert`            | `CreateCSR`, `SignCSR`, `CreateRoot` | Certificates: Issue, which runs New request and Sign a request in a row | The calls of both; `authority.NewRoot` for a self-signed one                            |
-| `csr sign`                | `SignCSR`                            | Certificates: Sign a request                                            | `authority.NewIssuer`, `Issuer.Sign`                                                    |
+| `csr sign`                | `SignCSR`                            | Certificates: Sign a request                                            | `authority.CreateIssuer`, `Issuer.Sign`                                                 |
 | `xpki-tool csr-info`      | `CSRInfo`                            | Inspect                                                                 | `x509.ParseCertificateRequest`, `print.CertificateRequest`                              |
 | `xpki-tool cert info`     | `CertInfo`                           | Inspect                                                                 | `certutil.ParseChainFromPEM`, `print.Certificates`                                      |
 | `xpki-tool cert validate` | `ValidateCert`                       | Inspect: Validate                                                       | `certutil.NewBundlerFromPEM`, `ChainFromPEMContext`, `BuildBundle`, OCSP and CRL checks |
@@ -363,8 +447,30 @@ Where the UI does more than the CLI:
 - **A request and its signature are two operations.** `csr gen-cert` creates
   a key and signs its certificate in one command. Here that is New request
   followed by Sign a request, and Issue runs the two in a row for a
-  certificate that needs no ceremony. A ceremony does not offer Issue: its
-  two halves are separate sessions ([ceremony.md](ceremony.md), section 2).
+  certificate that needs no ceremony: the request with one approval, then
+  the signature of the request file that was written, with another. Issue
+  checks the CA (its certificate, its key, the profile, the output file)
+  before the key of the request is made. A certificate that signs itself
+  is one operation, `CreateRoot`, with one approval. A ceremony does not
+  offer Issue: its two halves are separate sessions
+  ([ceremony.md](ceremony.md), section 2).
+- **The files are written, and never replaced unasked.** `hsm-tool` prints
+  what it makes when it has no `--output`. The program needs a folder and
+  a name, and writes `<name>.key` with mode 0600 (the URI of the key, or
+  the key when no provider keeps it), `<name>.csr` and `<name>.pem` with
+  mode 0644. A file that exists stops the operation before a key is made,
+  unless the form says that it is replaced. A file the operation reads is
+  not replaced in either case (section 4.2).
+- **The names of a signature are shown.** Names given to a signature
+  replace the names of the request, as `csr sign --san` does; without
+  them the certificate has the names of the request, and a CA certificate
+  has none. The approval page shows the names the certificate gets.
+- **The key of the CA is checked before the approval.** The key file has a
+  key in PEM or a `pkcs11:` URI. The library finds the provider of a URI
+  by manufacturer and model (`Crypto.LoadPrivateKey`, v2.1.338). `ops`
+  also requires that the token the provider is logged in to has the
+  serial number of the URI, and that the key is the one of the certificate
+  of the CA.
 - **Every signature needs a typed approval** (section 5.6).
 - **Inspect detects the kind of a file** (certificate or chain, CSR, CRL,
   OCSP response, private key reference) and opens the matching view. Input
@@ -377,9 +483,12 @@ Where the UI does more than the CLI:
   with a page that has no key and a token for the next one (a PKCS#11 token
   filters after its search); `ListKeys` goes on to the first page that has
   a key, so the screen never shows an empty page before the end.
-- **A CA key exported in plain is called out.** When the selected provider
-  returns key bytes for a CA profile, the result screen says so in the
-  warning color; a ceremony refuses it outside a rehearsal.
+- **A CA key in plain is called out.** When the key of a CA is or will be
+  in a file in plain (the key of a root, the key of a request that gets a
+  CA certificate, the key that signs), the approval page says so before
+  the word is typed and the result page after, in the warning color. `ops`
+  decides it (`RootReview.Warnings`, `SignReview.Warnings`,
+  `ops.Warnings`); a ceremony refuses it outside a rehearsal.
 
 ## 5. User interface
 
@@ -430,7 +539,7 @@ nothing else.
 | Ceremony     | Plans (new from a template, open), rehearsal, execution, sessions (resume, verify). [ceremony.md](ceremony.md)                                                                                                                   |
 | Providers    | Loaded providers and their tokens; open a configuration; the configuration wizard; validate; disconnect                                                                                                                          |
 | Keys         | Section 5.1                                                                                                                                                                                                                      |
-| Certificates | New request, Sign a request, and Issue, which runs both in a row. Each is a form, a review page with the approval of section 5.6, and a result page                                                                              |
+| Certificates | New request, Sign a request, and Issue, which runs both in a row or creates a root. Each is a form, a review page with the approval of section 5.6, and a result page                                                            |
 | Inspect      | The folder browser of section 5.5 with the kind and a summary of every file; certificate, CSR, CRL and OCSP views with a chain tree; Validate, Fetch CRL, Fetch OCSP. Pasted PEM is accepted too                                 |
 | Profiles     | CSR profiles and CA configurations: open, lint, edit, preview, save                                                                                                                                                              |
 | Logs         | The `xpki` log of this run: level filter, follow, the whole record of a line; search                                                                                                                                             |
@@ -592,19 +701,38 @@ a key of a provider signs, the operator types the word `approve`:
 - signing a certificate: the issuing key signs.
 
 The prompt is the last element of the review page. It shows what is signed
-(subject, names, profile, validity, and the SHA-256 of the request), the key
-that signs (provider, label, ID, and the subject of its certificate; for a
-key that is created, the provider and the label it gets), and one input
-line. Anything but the word, compared without regard to case, leaves
-the prompt open and starts nothing. `esc` cancels.
+(subject, names, profile with its policies, validity, the addresses of the
+CA, the extensions that are taken from the request or set by the profile as
+bytes, and the SHA-256 of the request), the key that signs (provider,
+label, ID, and the subject of its certificate; for a key that is created,
+the provider, the token and the label it gets), the files that are written,
+and one input line. Anything but the word, compared without
+regard to case, leaves the prompt open and starts nothing. The line takes
+what is typed and not what is pasted. `esc` cancels: the form comes back
+with its values. A review that is longer than the screen scrolls, and the
+line stays.
+
+The review page is made by an operation that reads the files of the form
+and creates nothing (section 4.2). Nothing on it is computed by the
+screen.
 
 - One approval is one signature. There is no "approve all", and an approval
-  is not remembered.
+  is not remembered: it is used once, and a second call with it is
+  refused. Issue asks twice when a CA signs, once for the request and once
+  for the certificate, and says which of the two an approval is. When the
+  second is not given, the request and its key exist, and the result page
+  says that no certificate was signed.
+- A word is for the review it was typed at. Each review has a prompt of
+  its own, and the workspace takes the word of that prompt only. A word
+  that is confirmed with two enters is sent twice: the second one does
+  not approve the review that follows, as the signature of Issue follows
+  its request.
 - An approval belongs to the request it was typed for. `ops` computes a
-  digest of the request; a function that signs takes the approval as an
-  argument and returns `ErrNotApproved` when it is missing or was given for
-  another request. So a screen cannot skip the prompt, and the rule is
-  tested without a UI:
+  digest of the request, which has the digests of its input files, and the
+  page shows it as the approval ID; a function that signs takes the
+  approval as an argument and returns `ErrNotApproved` when it is missing,
+  was given for another request, or was used. So a screen cannot skip the
+  prompt, and the rule is tested without a UI:
 
   ```go
   // Approve returns the approval of req when word is the approval word.
@@ -613,6 +741,18 @@ the prompt open and starts nothing. `esc` cancels.
   func (r *Runner) SignCSR(ctx context.Context, req *SignCSRRequest, a Approval) (*SignCSRResult, error)
   ```
 
+- An operation that fails after its approval does not say that nothing
+  was made. The page shows its reason, and `ops` puts into the reason what
+  may be left: a file that changed since the review means nothing was
+  made; a root that the library did not finish names the label of the key
+  to look for.
+- What can be found out before a key is made is found out before: the
+  request is tried with another key, and a file is made and removed in the
+  output folder. Once a key exists, every file is written that can be, and
+  the reason names each one that was not: the certificate of a root is not
+  lost because the file of its key could not be written. A key in plain is
+  the exception. It exists only as its file, so without the file nothing
+  was made, and no request or certificate is written for it.
 - Entering a PIN is not an approval. The login opens the token; each
   signature is approved on its own.
 - In a ceremony session every approval is a record of the transcript: the
@@ -658,7 +798,7 @@ Static rules:
 2. Type specific questions:
    - **PKCS#11:** module path (the file picker starts in the usual library
      directories); the token, chosen from the tokens the module reports
-     (upstream request U2; until it exists, label or serial are typed); the
+     (`crypto11.ListModuleTokens` of `xpki` v2.1.338, request U2); the
      manufacturer name, with the note that a name other than `SoftHSM` is
      added to `pkcs11_manufacturers`; the PIN source: ask at load
      (recommended for a ceremony), `file:<path>`, or a literal in the file
@@ -692,9 +832,9 @@ Two kinds of file:
 ### 7.1 Lint
 
 `pkiconf` loads a file the way the library does (`authority.LoadConfig`
-with its environment expansion, or the decoder of `hsm-tool csr` for a CSR
-profile), and then again strictly. Findings have a severity, a location and
-a suggestion.
+with its environment expansion, or `csr.DecodeProfile` for a CSR profile,
+which is strict since `xpki` v2.1.338), and a CA configuration then again
+strictly. Findings have a severity, a location and a suggestion.
 
 | Rule                                                                                                 | Severity | Source                                    |
 | ---------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------- |
@@ -717,7 +857,10 @@ A profile is previewed by issuing with it: `pkiconf` generates the key in
 `inmemcrypto`, creates the request, signs it with the profile (self-signed,
 or under an in-memory issuer built from the planned chain), and shows the
 certificate with `print.Certificate` and its extensions. The preview is
-labeled as such; its key never leaves the process. The serial number and the
+labeled as such; its key never leaves the process. With the preview the
+review of a signature (section 4.2) can show the certificate itself: a
+profile that sets an extension as bytes is no longer refused, and a rule
+of the profile that refuses the request is found before the approval. The serial number and the
 key differ from the real ones; subject, validity, usages, constraints and
 extensions are what the ceremony will produce. The uppercase `O:` of section
 1 is visible here as a certificate without an organization, next to the lint
@@ -861,21 +1004,31 @@ and contains nothing but the call into `internal/app`.
 
 ## 14. Requests to xpki
 
-None of them blocks the work; the workaround is in the last column. U6,
-signing a request with its own key for a key that exists, was withdrawn on
-2026-12-08: a root is made in one step with `authority.NewRoot`.
+U1 to U7 are in `xpki` v2.1.338, the version of `go.mod` (checked in its
+source on 2026-12-09). None of them blocked the work, so a part of the
+program still has the workaround it was written with; the last column says
+which. U6, signing a request with its own key for a key that exists, was
+withdrawn on 2026-12-08: a root is made in one step with
+`authority.NewRoot`. U8 and U9 are new, of 2026-12-09: the review of a
+signature (section 4.2) found them. They block nothing either; without
+them the review refuses more than it would have to.
 
-| ID  | Request                                                                                                                               | Needed for                         | Without it                                                                                                                               |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| U1  | `cryptoprov.LoadProviderFromConfig(TokenConfig)`: the registry lookup of `LoadProvider` for a configuration that is not a file        | PIN prompt                         | `internal/provider` chooses the exported loader by provider type                                                                         |
-| U2  | `crypto11`: list the slots and tokens of a module path without a token selector and without login, through the shared module handling | Token selection in the wizard      | The operator types the token label or serial                                                                                             |
-| U3  | Strict decoding of CSR profiles in `hsm-tool csr` (unknown keys are errors)                                                           | The same safety outside `xpkitui`  | `xpkitui` lints; `hsm-tool` keeps ignoring `C:`                                                                                          |
-| U4  | Move `OCSPValidation`, `CRLValidation` and the token selection of `hsm key` from `cmd/*/cli` to library packages                      | One implementation for CLI and TUI | `ops` has its own copy, guarded by the parity test                                                                                       |
-| U5  | `KeyInfo.Meta` of `crypto11` with `CKA_EXTRACTABLE`, `CKA_SENSITIVE` and `CKA_NEVER_EXTRACTABLE`                                      | Direct proof in the evidence       | The post-check relies on `ExportKey` returning a URI and no key bytes                                                                    |
-| U7  | A function that says which providers a build has, and why one is left out (the `excludedReason` of the `excluded*.go` files)          | About                              | `internal/provider` repeats the build constraints of `xpki` in `built_*.go`; a test of each reduced build compares them with the loaders |
+| ID  | Request                                                                                                                                 | In `xpki` v2.1.338                                                                          | In `xpkitui`                                                                                                                                                                                                       |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| U1  | Load a provider from a `TokenConfig` value that is not a file                                                                           | `cryptoprov.LoadProviderFromConfig`                                                         | Not used yet: `internal/provider` chooses the exported loader by provider type                                                                                                                                     |
+| U2  | List the slots and tokens of a PKCS#11 module without a token selector and without login                                                | `crypto11.ListModuleTokens`                                                                 | For the wizard (M4.7)                                                                                                                                                                                              |
+| U3  | Strict decoding of CSR profiles, for `hsm-tool csr` as well (unknown keys are errors)                                                   | `csr.DecodeProfile`                                                                         | Used: `ops` reads every CSR profile with it (M3a.1)                                                                                                                                                                |
+| U4  | The revocation checks and the token selection of `hsm key` as library functions                                                         | `certutil.CheckOCSP`, `CheckCRL`, `FetchCRL`; `cryptoprov.SelectTokens`                     | Not used yet: `ops.Runner.store` has its own token selection, guarded by the parity test. The revocation checks are for Inspect (M3b.2)                                                                            |
+| U5  | `KeyInfo.Meta` of `crypto11` with `CKA_EXTRACTABLE`, `CKA_SENSITIVE` and `CKA_NEVER_EXTRACTABLE`                                        | `cryptoprov.MetaExtractable`, `MetaNeverExtractable` and the others of `cryptoprov/keys.go` | For the evidence (M5.4)                                                                                                                                                                                            |
+| U7  | Which providers a build has, and why one is left out                                                                                    | `loader.Providers` (`cryptoprov/loader/build.go`)                                           | Not used yet: `internal/provider` repeats the build constraints of `xpki` in `built_*.go`; a test of each reduced build compares them with the loaders                                                             |
+| U8  | Load a CA configuration from its content, and without values from other places (`file://`, `secret://`) unless the caller asks for them | No: `authority.LoadConfig` takes a path and expands every value                             | `ops` reads the file before and after the library does and refuses a path or a value the library would take from another place (`inputs.config`)                                                                   |
+| U9  | What `Issuer.Sign` and `NewRoot` would sign, without a signature: the certificate that is to be signed, or the error                    | No: the checks of a profile are a part of the signature                                     | `ops` works out what a certificate takes from its request (`signPlan.taken`, `requestExtensions`), refuses a profile that sets an extension it describes as bytes, and does not check the other rules of a profile |
 
 Reported to `trustyca`, not to `xpki`: the uppercase `names` keys of
-`etc/dev/certs/csr_profile/*.yaml` (section 1).
+`etc/dev/certs/csr_profile/*.yaml` (section 1). With U3 they are no longer
+ignored: `hsm-tool csr` of v2.1.338 refuses these profiles, so the script
+that makes the development certificates of `trustyca` needs the keys in
+lowercase.
 
 ## 15. Open decisions
 
@@ -902,31 +1055,31 @@ Global flags of `hsm-tool`:
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--cfg`       | Providers: Open configuration, picked in the browser and remembered: a token configuration, a crypto configuration, or the in-memory provider |
 | `--crypto`    | Providers: additional configurations, picked the same way                                                                                     |
-| `--plain-key` | "Key location: provider or in memory (plain PEM)" on Generate, New request and Issue                                                          |
+| `--plain-key` | "Key store: a provider, or a file in plain" on Generate, New request and Issue                                                                |
 | `-D`, `-l`    | About: log level, remembered                                                                                                                  |
 | `--version`   | About, and `xpkitui --version`                                                                                                                |
 
-| Command            | Flag or argument                                                        | Field                                                                 |
-| ------------------ | ----------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `hsm key list`     | `--token`, `--serial`                                                   | Token selector                                                        |
-|                    | `--prefix`, `--label`, `--usage`, `--type`, `--tag`, `--state`, `--all` | Filter bar                                                            |
-|                    | `--limit`                                                               | Page size; further pages on demand                                    |
-| `hsm key info`     | `<id>`                                                                  | The selected row                                                      |
-|                    | `--token`, `--serial`                                                   | Token selector                                                        |
-|                    | `--public`, `--tags`                                                    | Sections of the detail pane, loaded when opened                       |
-| `hsm key generate` | `--algo`, `--size`, `--purpose`, `--label`                              | Form fields; sizes follow the algorithm                               |
-|                    | `--output`, `--force`                                                   | Output file; the overwrite confirmation on the review page            |
-| `hsm key remove`   | `<id>`, `--token`, `--serial`                                           | The selected row and token; typed confirmation                        |
-| `csr create`       | `--csr-profile`, `--key-label`, `--output`                              | Profile picker (linted, with preview), label, output prefix           |
-| `csr gen-cert`     | `--self-sign`                                                           | "Signed by: itself or a CA"                                           |
-|                    | `--ca-cert`, `--ca-key`                                                 | Issuer certificate and key (a file with a PEM key or a `pkcs11:` URI) |
-|                    | `--ca-config`, `--profile`                                              | CA configuration picker; the profile is chosen from its profiles      |
-|                    | `--csr-profile`, `--key-label`, `--san`                                 | Profile picker, label, SAN list                                       |
-|                    | `--pem-info`, `--output`                                                | Options of the result                                                 |
-| `csr sign`         | `<csr>`                                                                 | Request file or pasted PEM, shown parsed before signing               |
-|                    | `--ca-cert`, `--ca-key`, `--ca-config`, `--profile`, `--san`            | As for Issue                                                          |
-|                    | `--aia-url`, `--ocsp-url`, `--crl-url`                                  | "Issuer URLs" group                                                   |
-|                    | `--pem-info`, `--output`                                                | Options of the result                                                 |
+| Command            | Flag or argument                                                        | Field                                                                                                                                                              |
+| ------------------ | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `hsm key list`     | `--token`, `--serial`                                                   | Token selector                                                                                                                                                     |
+|                    | `--prefix`, `--label`, `--usage`, `--type`, `--tag`, `--state`, `--all` | Filter bar                                                                                                                                                         |
+|                    | `--limit`                                                               | Page size; further pages on demand                                                                                                                                 |
+| `hsm key info`     | `<id>`                                                                  | The selected row                                                                                                                                                   |
+|                    | `--token`, `--serial`                                                   | Token selector                                                                                                                                                     |
+|                    | `--public`, `--tags`                                                    | Sections of the detail pane, loaded when opened                                                                                                                    |
+| `hsm key generate` | `--algo`, `--size`, `--purpose`, `--label`                              | Form fields; sizes follow the algorithm                                                                                                                            |
+|                    | `--output`, `--force`                                                   | Output file; the overwrite confirmation on the review page                                                                                                         |
+| `hsm key remove`   | `<id>`, `--token`, `--serial`                                           | The selected row and token; typed confirmation                                                                                                                     |
+| `csr create`       | `--csr-profile`, `--key-label`, `--output`                              | CSR profile picker (linted, with preview, from M4 on), key label, folder and name of the output files                                                              |
+| `csr gen-cert`     | `--self-sign`                                                           | "Signed by: a CA or itself"                                                                                                                                        |
+|                    | `--ca-cert`, `--ca-key`                                                 | Issuer certificate and key (a file with a PEM key or a `pkcs11:` URI)                                                                                              |
+|                    | `--ca-config`, `--profile`                                              | CA configuration picker; the profile is chosen from its profiles                                                                                                   |
+|                    | `--csr-profile`, `--key-label`, `--san`                                 | CSR profile picker, key label, alternative names                                                                                                                   |
+|                    | `--pem-info`, `--output`                                                | "Certificate file: with comments or without"; folder and name of the output files                                                                                  |
+| `csr sign`         | `<csr>`                                                                 | Request file, picked; what is signed is shown before the approval. A pasted request is not taken: the request that is signed is a file whose digest the review has |
+|                    | `--ca-cert`, `--ca-key`, `--ca-config`, `--profile`, `--san`            | As for Issue                                                                                                                                                       |
+|                    | `--aia-url`, `--ocsp-url`, `--crl-url`                                  | "Issuer URLs" group                                                                                                                                                |
+|                    | `--pem-info`, `--output`                                                | "Certificate file: with comments or without"; folder and name of the output files                                                                                  |
 
 Global flag of `xpki-tool`: `--timeout` is the HTTP timeout in About.
 

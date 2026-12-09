@@ -1,0 +1,41 @@
+
+ Issue a certificate
+
+ The key and its request (page 1 of 4)
+ │ Signed by
+ │ A CA signs with two approvals: one for the request, one for the certificate. A root is one step.
+ │ > a CA
+ │   itself: the root of a hierarchy
+
+   CSR profile
+   The subject, the names and the key of the request.
+   > (none)
+
+   Key label
+   A * at the end becomes the time and a random number. A label in the profile is used in its place.
+   >
+
+   Key store
+   A key in a file is not protected by a token.
+   > in a file, in plain
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

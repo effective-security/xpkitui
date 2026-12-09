@@ -1,0 +1,24 @@
+
+ Sign a request: review
+
+   Certificate request   <dir>/server.csr  is read
+   CA certificate        <dir>/root.pem  is read
+   CA key                <dir>/root.key  is read
+   CA configuration      <dir>/ca.yaml  is read
+   Certificate profile   server: a TLS server
+   Alternative names     www.example.org, 10.0.0.1
+   CA certificate URL    http://ca.example.org/:ISSUER_ID.crt
+   OCSP URL              (none)
+   CRL URL               http://ca.example.org/crl
+   Certificate file      with the issuer, the subject and the validity as comments
+   Output folder         <dir>  is there
+   Name of the files     server
+   A file that exists    is kept: nothing is created
+
+ Files that are written
+
+   <dir>/server.pem  new
+
+ Nothing was done yet.
+ Press enter to read the files and see what is signed, or esc to go back to the form.
+

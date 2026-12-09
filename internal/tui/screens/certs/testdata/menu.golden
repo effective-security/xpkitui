@@ -1,0 +1,12 @@
+
+ Certificates
+
+ > New request
+   Sign a request
+   Issue a certificate
+
+ Creates a key and the certificate request the key signs. The CA signs the
+ request in another step, which may be another day and another machine.
+
+ No provider is open: a key is created in a file, in plain, and a CA whose key
+ is in a token cannot sign. Providers opens one.

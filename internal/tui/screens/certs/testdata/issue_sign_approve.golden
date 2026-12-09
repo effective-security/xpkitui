@@ -1,0 +1,31 @@
+
+ Approve: sign a certificate
+
+ The second of two approvals. The request and its key were created.
+
+ What is signed: a certificate
+   Subject      C=US, O=example.org, CN=localhost
+   Names        localhost, 127.0.0.1
+   Public key   ECDSA 256
+   Request      SHA-256 <hex>
+   Profile      server: a TLS server
+   Usages       signing, server auth
+   CA           no
+   Validity     <time> to <time>, when signed now
+   Approval ID  <hex>
+
+ The key that signs
+   Kept in      SoftHSM/ceremony
+   Key ID       <id>
+   Label        root
+   Key file     <dir>/root.key
+   CA           C=US, O=example.org, CN=Test Root CA
+   CA key ID    <hex>
+   CA valid     <time> to <time>
+
+ Files that are written
+   <dir>/server.pem
+
+
+ Type approve to sign with this key:
+ > _
