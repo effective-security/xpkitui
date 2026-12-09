@@ -1,8 +1,8 @@
  xpkitui v0.1.2   no provider
-  Home   [Keys]   About
+  1 Home   [2 Keys]   3 About
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ workspace Keys, body 78x19                                                   │
-│ size 77x19, size 78x19                                                       │
+│ size 77x19, size 78x19, shown                                                │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -21,4 +21,4 @@
 │                                                                              │
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
- n notice  ? help  f2-f4 workspaces  ctrl+c quit
+ n notice  ? help  tab next workspace  ctrl+c quit

@@ -44,7 +44,7 @@ func TestMain(m *testing.M) {
 // written to the terminal in a file.
 func panicChild(dir string) int {
 	var screen screenBuffer
-	input := &operator{screen: &screen, steps: []step{{until: shows("[Home]"), keys: "x"}}}
+	input := &operator{screen: &screen, steps: []step{{until: shows("[1 Home]"), keys: "x"}}}
 	code := run(config{
 		args:      []string{"xpkitui"},
 		out:       os.Stdout,

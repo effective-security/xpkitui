@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,10 +12,29 @@ import (
 )
 
 func TestDefaultPath(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", "/cfg")
+	// every variable a system finds the directory with: macOS looks at
+	// HOME only, and would name the folder of the user that runs the test
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("AppData", dir)
+	configDir, err := os.UserConfigDir()
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(configDir, dir), "%s is not under %s", configDir, dir)
+
 	path, err := DefaultPath()
 	require.NoError(t, err)
-	assert.Equal(t, "/cfg/xpkitui/state.yaml", path)
+	assert.Equal(t, filepath.Join(configDir, "xpkitui", "state.yaml"), path)
+
+	// no configuration directory
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("HOME", "")
+	t.Setenv("AppData", "")
+	if _, err := os.UserConfigDir(); err != nil {
+		_, err = DefaultPath()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "no configuration directory")
+	}
 }
 
 func TestRoundTrip(t *testing.T) {
@@ -177,6 +197,7 @@ func TestSaveErrors(t *testing.T) {
 		dir := t.TempDir()
 		require.NoError(t, os.Chmod(dir, 0o500))
 		s := New(filepath.Join(dir, FileName))
+		s.Select(KindPlan, "/plans/ceremony.yaml")
 		err := s.Save()
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "create state file")
@@ -188,6 +209,7 @@ func TestSaveErrors(t *testing.T) {
 		target := filepath.Join(dir, FileName)
 		require.NoError(t, os.Mkdir(target, 0o700))
 		s := New(target)
+		s.Select(KindPlan, "/plans/ceremony.yaml")
 		err := s.Save()
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "write state")
@@ -195,6 +217,61 @@ func TestSaveErrors(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, entries, 1, "the temporary file is removed")
 	})
+}
+
+// TestSaveNothing checks that a Store that remembers nothing leaves no
+// file, and that saves which run in another order than the changes were
+// made leave the last state.
+func TestSaveNothing(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "sub", FileName)
+	s := New(path)
+	require.NoError(t, s.Save(), "nothing to save, and no file to delete")
+	_, err := os.Stat(filepath.Dir(path))
+	require.ErrorIs(t, err, os.ErrNotExist, "no directory is made for nothing")
+
+	s.SetSettings(Settings{ASCII: true})
+	require.NoError(t, s.Save())
+	_, err = os.Stat(path)
+	require.NoError(t, err)
+
+	// the setting is taken back: nothing is left to remember
+	s.SetSettings(Settings{})
+	require.NoError(t, s.Save())
+	_, err = os.Stat(path)
+	require.ErrorIs(t, err, os.ErrNotExist)
+
+	// Clear touches no file; the save after it deletes the file
+	s.Select(KindCrypto, "/a/crypto.yaml")
+	s.SetFolder(KindCrypto, "/a")
+	s.SetChoice(ChoiceKeyAlgo, "ML-DSA")
+	require.NoError(t, s.Save())
+	s.Clear()
+	assert.Empty(t, s.Selected(KindCrypto))
+	assert.Empty(t, s.Folder(KindCrypto))
+	assert.Empty(t, s.Choice(ChoiceKeyAlgo))
+	_, err = os.Stat(path)
+	require.NoError(t, err)
+	// the save that was asked for before the Clear runs after it: it
+	// writes what the Store has now
+	require.NoError(t, s.Save())
+	_, err = os.Stat(path)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.NoError(t, s.Save(), "deleting twice is not an error")
+
+	// what is remembered after it is saved again
+	s.Use(KindPlan, "/plans/ceremony.yaml")
+	require.NoError(t, s.Save())
+	loaded, err := Load(path)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"/plans/ceremony.yaml"}, loaded.Recent(KindPlan))
+
+	// a file that cannot be deleted
+	dir := filepath.Join(t.TempDir(), FileName)
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "sub"), 0o700))
+	err = New(dir).Save()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "delete state")
 }
 
 func TestForget(t *testing.T) {

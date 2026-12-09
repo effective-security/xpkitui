@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -109,6 +110,10 @@ func (f Frame) tabs() string {
 	for i, name := range f.Tabs {
 		if i > 0 {
 			b.WriteString("  ")
+		}
+		if i < MaxWorkspaces {
+			// the digit that opens the workspace
+			name = strconv.Itoa(i+1) + " " + name
 		}
 		if i == f.Active {
 			// the brackets carry the state where there is no color

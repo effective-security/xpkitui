@@ -51,13 +51,36 @@ func TestRedactorEscaped(t *testing.T) {
 	assert.Equal(t, "C_Login pin=<redacted>", string(r.Redact([]byte("C_Login pin="+secret))))
 }
 
-func TestRedactorLongestFirst(t *testing.T) {
+func TestRedactorOverlap(t *testing.T) {
 	t.Parallel()
 	var r Redactor
 	require.True(t, r.Add("1234"))
 	require.True(t, r.Add("12345678"))
-	assert.Equal(t, "pin <redacted>.", string(r.Redact([]byte("pin 12345678."))), "the longer secret is replaced as a whole")
+	assert.Equal(t, "pin <redacted>.", string(r.Redact([]byte("pin 12345678."))), "a secret in another one is replaced with it")
 	assert.Equal(t, "pin <redacted>.", string(r.Redact([]byte("pin 1234."))))
+
+	// Two secrets that overlap: the end of the first is the start of the
+	// second. Replacing one and then the other would leave a half.
+	r = Redactor{}
+	require.True(t, r.Add("abcdEFGH"))
+	require.True(t, r.Add("EFGHijkl"))
+	assert.Equal(t, "- <redacted> -", string(r.Redact([]byte("- abcdEFGHijkl -"))))
+	assert.Equal(t, "- <redacted> -", string(r.Redact([]byte("- EFGHijkl -"))))
+
+	// a secret that overlaps itself
+	r = Redactor{}
+	require.True(t, r.Add("abab"))
+	assert.Equal(t, "<redacted>", string(r.Redact([]byte("ababab"))))
+	assert.Equal(t, "<redacted>", string(r.Redact([]byte("abababab"))), "the one in the middle joins the two")
+	r = Redactor{}
+	require.True(t, r.Add("abcd"))
+	assert.Equal(t, "<redacted><redacted>", string(r.Redact([]byte("abcdabcd"))), "two that only touch are two")
+
+	// the secret as it is and as JSON writes it, one inside the other
+	r = Redactor{}
+	require.True(t, r.Add(`a"b"c`))
+	assert.Equal(t, `x <redacted> y`, string(r.Redact([]byte(`x a\"b\"c y`))))
+	assert.Equal(t, `x <redacted> y`, string(r.Redact([]byte(`x a"b"c y`))))
 }
 
 func TestRedactorConcurrent(t *testing.T) {

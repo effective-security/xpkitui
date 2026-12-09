@@ -30,3 +30,16 @@ type Typist interface {
 	// Typing reports whether keys are text now.
 	Typing() bool
 }
+
+// Modal is a workspace that has a state in which the keys that move along
+// the bar of workspaces are its own: it shows a form, where tab and
+// shift+tab move between the fields, or asks a question that any key
+// answers. In that state tab, shift+tab and the digits are given to the
+// workspace. So they are while a Typist is typing, which needs no Modal
+// for it. KeyMap.AltPlaces and KeyMap.Functions open a workspace in every
+// state.
+type Modal interface {
+	// Modal reports whether the keys that move along the bar are keys of
+	// the workspace now.
+	Modal() bool
+}

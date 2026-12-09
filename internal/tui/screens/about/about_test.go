@@ -15,7 +15,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var info = Info{Version: "v0.1.2", Runtime: "go1.27.4", Platform: "linux/amd64"}
+var info = Info{
+	Version:  "v0.1.2",
+	Runtime:  "go1.27.4",
+	Platform: "linux/amd64",
+	Providers: []Provider{
+		{Name: "PKCS#11"},
+		{Name: "AWS KMS"},
+		{Name: "GCP KMS"},
+		{Name: "in memory"},
+	},
+}
 
 func helps(bindings []key.Binding) []string {
 	var out []string
@@ -100,11 +110,51 @@ func TestView(t *testing.T) {
 	assert.Nil(t, notice)
 	assert.Equal(t, []string{"y", "any other key"}, helps(m.Keys()))
 	tuitest.Golden(t, "about_confirm", text(m))
+	// the page fits the body of the smallest screen, with the question
+	// and with a provider that the build does not have
+	assert.LessOrEqual(t, strings.Count(text(m), "\n"), 19)
 
 	// a message that is not a key does not answer the question
 	m, cmd := m.Update(tea.WindowSizeMsg{Width: 78, Height: 19})
 	assert.Nil(t, cmd)
 	assert.Contains(t, m.View(78, 19), "Delete the remembered state?")
+}
+
+// TestProviders checks what About says about the providers of the build.
+func TestProviders(t *testing.T) {
+	t.Parallel()
+	store := state.New(filepath.Join(t.TempDir(), state.FileName))
+	reduced := info
+	reduced.Providers = []Provider{
+		{Name: "PKCS#11", Excluded: "no cgo"},
+		{Name: "AWS KMS", Excluded: "build tag"},
+		{Name: "GCP KMS", Excluded: "build tag"},
+		{Name: "in memory"},
+	}
+	var m kit.Workspace = New(kit.NewTheme(false), Options{Info: reduced, Store: store})
+	text := plain(m)
+	assert.Contains(t, text, "   Providers   in memory\n")
+	assert.Contains(t, text, "   Left out    PKCS#11 (no cgo), AWS KMS (build tag), GCP KMS (build tag)\n")
+	for _, line := range strings.Split(text, "\n") {
+		assert.LessOrEqual(t, len([]rune(line)), 78, line)
+	}
+	m, _ = press(t, m, "f")
+	assert.Contains(t, plain(m), "Delete the remembered state?")
+	assert.LessOrEqual(t, strings.Count(m.View(78, 19), "\n"), 19, "the question is on the smallest screen")
+
+	// every provider, and a build that says nothing
+	m = New(kit.NewTheme(false), Options{Info: info, Store: store})
+	assert.Contains(t, plain(m), "   Providers   PKCS#11, AWS KMS, GCP KMS, in memory\n")
+	assert.NotContains(t, plain(m), "Left out")
+	m = New(kit.NewTheme(false), Options{Info: Info{Version: "v1"}, Store: store})
+	// the folder of the test has its name: the row, not the word
+	assert.NotContains(t, plain(m), "   Providers ")
+
+	// a name is drawn as text
+	reduced.Providers = []Provider{{Name: "evil\x1b[2J", Excluded: "why\x1b[2J"}}
+	m = New(kit.NewTheme(false), Options{Info: reduced, Store: store})
+	assert.NotContains(t, m.View(78, 19), "\x1b[2J")
+	assert.Contains(t, plain(m), `evil\x1b[2J (why\x1b[2J)`)
 }
 
 func TestForget(t *testing.T) {
@@ -116,14 +166,18 @@ func TestForget(t *testing.T) {
 	var m kit.Workspace = New(kit.NewTheme(true), Options{Info: info, Store: store})
 	assert.Contains(t, plain(m), "ASCII in this run; the setting is box drawing")
 
-	// any key but y keeps the state
-	for _, name := range []string{"n", "esc", "enter", "Y"} {
+	// any key but y keeps the state, the keys that open another workspace
+	// included: the question is not left open behind it
+	assert.False(t, m.(kit.Modal).Modal())
+	for _, name := range []string{"n", "esc", "enter", "Y", "tab", "shift+tab", "2"} {
 		m, _ = press(t, m, "f")
+		assert.True(t, m.(kit.Modal).Modal(), "the keys of the bar are answers")
 		var notice *kit.NoticeMsg
 		m, notice = press(t, m, name)
 		require.NotNil(t, notice, name)
 		assert.Equal(t, kit.NoticeMsg{Text: "Nothing was deleted."}, *notice, name)
 		assert.NotContains(t, m.View(78, 19), "Delete the remembered state?")
+		assert.False(t, m.(kit.Modal).Modal(), name)
 		assert.Equal(t, "/etc/pki/crypto.yaml", store.Selected(state.KindCrypto))
 		assert.FileExists(t, path)
 	}
@@ -160,7 +214,7 @@ func TestLogLevel(t *testing.T) {
 
 	m, msgs := drive(t, m, "l")
 	assert.ElementsMatch(t, []tea.Msg{
-		kit.LogLevelMsg{Level: "debug"},
+		kit.LogLevelMsg{Level: "debug", Seq: 1},
 		kit.NoticeMsg{Text: "The level of the log is DEBUG."},
 	}, msgs)
 	assert.Equal(t, []string{"debug"}, set)
@@ -302,4 +356,81 @@ func TestNoStateFile(t *testing.T) {
 	assert.Contains(t, text, "none: nothing is remembered after this run")
 	assert.Contains(t, text, `v1\x1b[2J`, "a value is sanitized")
 	assert.NotContains(t, text, "\x1b[2J")
+}
+
+// TestOrderOfChanges checks that keys pressed faster than their commands
+// run leave what the last key asked for: the commands of the program run
+// each on its own goroutine, in any order.
+func TestOrderOfChanges(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), state.FileName)
+	var set []string
+	var m kit.Workspace = New(kit.NewTheme(false), Options{
+		Info:     info,
+		Store:    state.New(path),
+		Levels:   levels,
+		Level:    "info",
+		SetLevel: func(level string) { set = append(set, level) },
+	})
+
+	// three presses before any command has run
+	var cmds []tea.Cmd
+	for range 3 {
+		var cmd tea.Cmd
+		m, cmd = m.Update(tuitest.Key("l"))
+		cmds = append(cmds, cmd)
+	}
+	assert.Equal(t, []string{"debug", "error", "warning"}, set, "the level is set when the key is pressed")
+	assert.Contains(t, plain(m), "   Log level   WARNING\n")
+
+	// the commands return in the opposite order
+	var notices []string
+	var header kit.LogLevelMsg
+	for i := len(cmds) - 1; i >= 0; i-- {
+		for _, msg := range tuitest.Run(cmds[i]) {
+			if level, ok := msg.(kit.LogLevelMsg); ok {
+				// the header keeps the change with the highest number
+				if level.Seq >= header.Seq {
+					header = level
+				}
+				continue
+			}
+			var cmd tea.Cmd
+			m, cmd = m.Update(msg)
+			for _, out := range tuitest.Run(cmd) {
+				notices = append(notices, out.(kit.NoticeMsg).Text)
+			}
+		}
+	}
+	assert.Equal(t, "warning", header.Level)
+	assert.Equal(t, []string{"The level of the log is WARNING."}, notices, "only the last change says what it did")
+	assert.Contains(t, plain(m), "   Log level   WARNING\n")
+	assert.Equal(t, state.Settings{LogLevel: "warning"}, reload(t, path))
+
+	// a save that is still to run does not bring back what was forgotten
+	m, save := m.Update(tuitest.Key("b"))
+	m, _ = m.Update(tuitest.Key("f"))
+	m, forget := m.Update(tuitest.Key("y"))
+	notices = nil
+	for _, cmd := range []tea.Cmd{forget, save} {
+		for _, msg := range tuitest.Run(cmd) {
+			var next tea.Cmd
+			m, next = m.Update(msg)
+			for _, out := range tuitest.Run(next) {
+				notices = append(notices, out.(kit.NoticeMsg).Text)
+			}
+		}
+	}
+	assert.Equal(t, []string{"The remembered state was deleted."}, notices)
+	_, err := os.Stat(path)
+	require.ErrorIs(t, err, os.ErrNotExist, "the save that ran last wrote what the Store had: nothing")
+	assert.Equal(t, state.Settings{}, reload(t, path))
+	assert.NotContains(t, plain(m), "the setting is ASCII")
+
+	// a key pressed after the state was forgotten is remembered
+	m, save = m.Update(tuitest.Key("b"))
+	for _, msg := range tuitest.Run(save) {
+		m, _ = m.Update(msg)
+	}
+	assert.Equal(t, state.Settings{ASCII: true}, reload(t, path))
 }

@@ -81,11 +81,16 @@ func TestDrive(t *testing.T) {
 	m := Drive(t, counter{}, startMsg("batch"))
 	assert.Equal(t, []string{"start batch", "one", "two"}, m.(counter).got, "the slow command is dropped")
 
+	// what the commands of a message return is given before the next
+	// message
 	m = Drive(t, counter{}, startMsg("sequence"), startMsg("other"))
-	assert.Equal(t, []string{"start sequence", "start other", "one", "two", "one"}, m.(counter).got)
+	assert.Equal(t, []string{"start sequence", "one", "two", "one", "start other"}, m.(counter).got)
+
+	m = Drive(t, counter{}, startMsg("batch"), startMsg("sequence"))
+	assert.Equal(t, []string{"start batch", "one", "two", "start sequence", "one", "two", "one"}, m.(counter).got)
 
 	m = Drive(t, counter{}, startMsg("quit"), startMsg("never"))
-	assert.Equal(t, []string{"start quit", "start never", "one"}, m.(counter).got, "nothing after the quit is delivered")
+	assert.Equal(t, []string{"start quit", "one"}, m.(counter).got, "nothing after the quit is delivered")
 
 	m = Drive(t, counter{})
 	assert.Empty(t, m.(counter).got)

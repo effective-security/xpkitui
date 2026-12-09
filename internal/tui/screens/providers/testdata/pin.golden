@@ -1,0 +1,31 @@
+
+ Log in to the token
+
+ A wrong PIN is not tried again: the token counts every attempt.
+ │ PIN of SoftHSM/ceremony
+ │ It is not shown and not stored. One login is tried with it. Leave it empty only for a token without a login.
+ │ >
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -88,6 +88,12 @@ type file struct {
 	Settings Settings          `yaml:"settings,omitempty"`
 }
 
+// empty reports whether nothing is remembered.
+func (f *file) empty() bool {
+	return len(f.Selected) == 0 && len(f.Recent) == 0 && len(f.Folders) == 0 &&
+		len(f.Choices) == 0 && f.Settings == Settings{}
+}
+
 // Store is the remembered state and the file it is kept in. A Store is
 // always usable: one that could not be loaded is empty, and one that cannot
 // be saved keeps its content for the run. Its methods may be called from
@@ -287,15 +293,24 @@ func (s *Store) SetSettings(settings Settings) {
 	s.data.Settings = settings
 }
 
-// Save writes the state file: to a temporary file in the same directory,
-// which then takes the place of the old one. The directory is created with
-// mode 0700 and the file with mode 0600. A Store without a path saves
-// nothing.
+// Save makes the state file say what the Store remembers now. It writes
+// to a temporary file in the same directory, which then takes the place of
+// the old one; the directory is created with mode 0700 and the file with
+// mode 0600. When nothing is remembered, the file is deleted and none is
+// written. A Store without a path saves nothing.
+//
+// Save writes what the Store has when it runs, not what it had when the
+// save was asked for. So a caller changes the Store first and saves after,
+// and several saves that run in another order than they were asked for
+// still leave the last state in the file.
 func (s *Store) Save() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.path == "" {
 		return nil
+	}
+	if s.data.empty() {
+		return s.remove()
 	}
 	raw, err := yaml.Marshal(&s.data)
 	if err != nil {
@@ -324,7 +339,16 @@ func (s *Store) Save() error {
 	return nil
 }
 
-// Forget empties the state and deletes the state file.
+// Clear forgets everything that is remembered, the settings included. It
+// touches no file: the next Save deletes the state file.
+func (s *Store) Clear() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data = file{Version: Version}
+}
+
+// Forget forgets everything that is remembered and deletes the state file:
+// Clear and Save in one step.
 func (s *Store) Forget() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -332,6 +356,12 @@ func (s *Store) Forget() error {
 	if s.path == "" {
 		return nil
 	}
+	return s.remove()
+}
+
+// remove deletes the state file. A file that is not there is no error.
+// The caller holds the lock.
+func (s *Store) remove() error {
 	if err := os.Remove(s.path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errors.WithMessage(err, "delete state")
 	}

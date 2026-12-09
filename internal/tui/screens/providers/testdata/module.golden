@@ -1,0 +1,13 @@
+
+ Load this PKCS#11 module?
+
+ A module is code that runs in this program and sees the PIN of the token. Load it only when the file is the one you expect.
+
+   Path            <dir>/libtoken.so
+   Owner           <owner>
+   Mode            -rw-------
+   Size            21 bytes
+   SHA-256         145485fdff8da7bcc4b30a18b2b7884de4db0cd52367626bc8b5dadadd89f063
+   Used by         SoftHSM/ceremony
+
+ y loads the module. esc leaves it, and nothing is opened.

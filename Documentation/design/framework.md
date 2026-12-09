@@ -344,6 +344,58 @@ does not show huh. If the Providers or Keys workspace needs one more
 workaround of the kind above, `internal/tui/form` is written on the text
 input and a list of Bubbles, and no screen changes.
 
+## After M2 (2026-12-09)
+
+The decision stands. What the checkpoint named as not verified, and what
+M2 found:
+
+**A form in a real workspace.** Providers asks for the PINs with a form,
+and Keys has two: the filter and the new key. No further workaround of huh
+was needed, so `internal/tui/form` stays on huh. Two things of huh are left
+as they are:
+
+- When the options of a list change with another field (the sizes of an
+  algorithm), huh keeps the place of the cursor and not the value. The size
+  after a change of the algorithm is the one at that place, not the usual
+  one. The form and the review page show the size before anything is made.
+- `up` on the first option of a list goes to the last.
+
+**A table of keys with a detail pane.** `kit.Table` is 121 lines and keeps
+no state; the description of a key is lines of names and values
+(`kit/text.go`, 66 lines). The table of Bubbles is not used: the page of
+the cursor and the cut of a cell are a few lines, and every cell has to be
+sanitized anyway.
+
+**No modal stack.** The PIN, the confirmation of a module and the question
+before a key is destroyed are stages of their workspace, drawn in place of
+the body. Nothing is drawn over something else, and no compositor is used.
+
+**Keys of the workspaces.** Function keys alone were not enough: a
+terminal, or a program around it, may take them. A workspace is now opened
+with `tab` and `shift+tab`, its digit, `alt` with the digit, or a function
+key. `tab` and the digits belong to a form while one is shown, which a
+workspace says with `kit.Modal` and `kit.Typist`. This is the routing of
+our own root model: Bubble Tea gives the key, and nothing of the framework
+had to be worked around.
+
+**Tests.** A workspace that waits for a device cannot be tested with a pump
+that drops a slow command as a timer. `internal/tui/screentest` runs an
+operation to its end instead. Bubble Tea runs every command on a goroutine
+of its own, so results arrive in any order: a model is changed in `Update`,
+and a message that sets something shared has a number.
+
+**Coverage.** `make covtest` with the fixtures: 98.2% of 3655 statements.
+By package, with its own tests: `internal/tui` 99.0%, `kit` 97.4%, `form`
+94.2%, `screens/providers` 99.4%, `screens/keys` 99.2%, `provider` 96.3%,
+`ops` 98.2%.
+
+**Size.** The kit is 1535 lines without its tests, 746 of them the file
+browser. The screen packages (`internal/tui/...`) are 6825 lines without
+tests, of which Providers is 892 and Keys 1551.
+
+**Still not verified.** The terminals of the compatibility pass (M7), with
+the keys of the workspaces on each.
+
 ## Action items
 
 1. [x] Approve or reject this ADR (status `Accepted`).

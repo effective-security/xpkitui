@@ -100,11 +100,14 @@ type SubmittedMsg struct {
 	// ID is the ID of the form.
 	ID string
 	// Values are the values of the form. They have its secrets: the
-	// receiver uses them and does not keep them.
+	// receiver uses them and does not keep them. It does not keep the
+	// form either, when the form has a secret: the fields of a Model
+	// have what was typed into them for as long as the Model is there.
 	Values Values
 }
 
-// CancelledMsg is sent when a form was left without confirming it.
+// CancelledMsg is sent when a form was left without confirming it. A form
+// with a secret is dropped by its receiver then, as after SubmittedMsg.
 type CancelledMsg struct {
 	// ID is the ID of the form.
 	ID string
@@ -297,6 +300,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		if msg.form == m.spec.ID && msg.seq == m.review.seq && m.stage == stageReview {
 			m.review.checked = true
 			m.review.missing, m.review.writes, m.review.exists = msg.missing, msg.writes, msg.exists
+			m.review.labels = msg.labels
 		}
 		return m, nil
 	}

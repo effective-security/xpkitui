@@ -79,7 +79,7 @@ func TestFrame(t *testing.T) {
 			plain := strings.Split(ansi.Strip(view), "\n")
 			assert.True(t, strings.HasPrefix(plain[0], " xpkitui v0.1.2   SoftHSM/xpki (pkcs11)"), plain[0])
 			assert.True(t, strings.HasSuffix(plain[0], "INFO "), plain[0])
-			assert.Equal(t, "  Home   [Keys]   About", strings.TrimRight(plain[1], " "))
+			assert.Equal(t, "  1 Home   [2 Keys]   3 About", strings.TrimRight(plain[1], " "), "a workspace has the digit that opens it")
 			corner := "┌"
 			if ascii {
 				corner = "+"
@@ -210,13 +210,41 @@ func TestFitPath(t *testing.T) {
 	}
 }
 
+// TestFrameTabs checks the bar of a program with more workspaces than
+// there are digits.
+func TestFrameTabs(t *testing.T) {
+	t.Parallel()
+	f := Frame{
+		Theme:  NewTheme(true),
+		Width:  120,
+		Height: 24,
+		Active: 9,
+	}
+	for i := range MaxWorkspaces + 2 {
+		f.Tabs = append(f.Tabs, string(rune('a'+i)))
+	}
+	bar := strings.TrimRight(strings.Split(ansi.Strip(f.View()), "\n")[1], " ")
+	assert.Equal(t, "  1 a    2 b    3 c    4 d    5 e    6 f    7 g    8 h    9 i   [j]   k", bar, "the tenth has no digit")
+}
+
 func TestKeyMap(t *testing.T) {
 	t.Parallel()
 	km := DefaultKeyMap()
-	require.Len(t, km.Workspaces, MaxWorkspaces)
-	assert.Equal(t, "f2", km.Workspaces[0].Help().Key)
-	assert.Equal(t, "f10", km.Workspaces[MaxWorkspaces-1].Help().Key)
+	// every workspace of the bar has a digit, alt with it and a function
+	// key; f1 is the list of the keys
+	require.Len(t, km.Places, MaxWorkspaces)
+	require.Len(t, km.AltPlaces, MaxWorkspaces)
+	require.Len(t, km.Functions, MaxWorkspaces)
+	assert.Equal(t, []string{"1"}, km.Places[0].Keys())
+	assert.Equal(t, []string{"9"}, km.Places[MaxWorkspaces-1].Keys())
+	assert.Equal(t, []string{"alt+1"}, km.AltPlaces[0].Keys())
+	assert.Equal(t, []string{"alt+9"}, km.AltPlaces[MaxWorkspaces-1].Keys())
+	assert.Equal(t, "f2", km.Functions[0].Help().Key)
+	assert.Equal(t, "f10", km.Functions[MaxWorkspaces-1].Help().Key)
+	assert.Equal(t, []string{"tab"}, km.Next.Keys())
+	assert.Equal(t, []string{"shift+tab"}, km.Prev.Keys())
 	assert.Equal(t, []string{"ctrl+c"}, km.Quit.Keys())
+	assert.Contains(t, km.Help.Keys(), "f1")
 }
 
 func TestNotify(t *testing.T) {

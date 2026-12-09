@@ -1,0 +1,30 @@
+
+ Provider SoftHSM/ceremony (pkcs11)   Token ceremony (serial 0001)
+ Filter type=RSA,ECDSA,ML-DSA state=enabled,disabled
+
+   ID                    Label                                             Type     Size   Usage         State
+ > <id>---------------~  ca_root                                           ECDSA    256    sign          enabled
+   <id>---------------~  ca_issuing                                        ECDSA    256    sign          enabled
+   <id>---------------~  tls_a                                             ECDSA    256    sign          enabled
+   <id>---------------~  tls_b                                             ECDSA    256    sign          enabled
+   <id>---------------~  ocsp                                              ECDSA    256    sign          enabled
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ID  <id>--------------------------------
+ Page 1, 5 keys.

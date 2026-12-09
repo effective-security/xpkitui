@@ -2,7 +2,7 @@
  Generate a key: review
 
    Label                 root
-   Algorithm             ML-DSA
+   Algorithm             ML-DSA (FIPS 204)
    Size                  65
    PIN                   (set, not shown)
    Token configuration   /work/token.yaml  is read

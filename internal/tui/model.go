@@ -56,7 +56,17 @@ type Model struct {
 
 	ctx   context.Context
 	level string
-	clock func() time.Time
+	// provider names the default provider, for the header; empty when
+	// none is open.
+	provider string
+	// levelSeq and providerSeq are the numbers of the changes the level
+	// and the provider of the header came with: an older one is late.
+	levelSeq    int
+	providerSeq int
+	// workDirSeq is the number of the working folder the workspaces
+	// were told last.
+	workDirSeq int
+	clock      func() time.Time
 	// now is the time of the header: what the clock said last.
 	now time.Time
 	// op is the operation that runs, and seq the number of the last one
@@ -100,7 +110,7 @@ const (
 
 // helpKeyWidth is the width of the column with the keys in the list of
 // the keys.
-const helpKeyWidth = 14
+const helpKeyWidth = 17
 
 // helpBack is the footer entry of the list of the keys.
 var helpBack = key.NewBinding(key.WithKeys("esc"), key.WithHelp("any key", "back"))
@@ -147,8 +157,26 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case kit.LogLevelMsg:
-		m.level = msg.Level
+		if msg.Seq >= m.levelSeq {
+			m.level, m.levelSeq = msg.Level, msg.Seq
+		}
 		return m, nil
+
+	case kit.ProviderMsg:
+		if msg.Seq >= m.providerSeq {
+			m.provider, m.providerSeq = msg.Text, msg.Seq
+		}
+		// a workspace reads what is open now, whatever the message says
+		return m.broadcast(msg)
+
+	case kit.WorkDirMsg:
+		// The message is the folder: a workspace has nowhere else to
+		// read it. One that arrives after a newer one is not given on.
+		if msg.Seq < m.workDirSeq {
+			return m, nil
+		}
+		m.workDirSeq = msg.Seq
+		return m.broadcast(msg)
 
 	case clockMsg:
 		m.now = time.Time(msg)
@@ -196,11 +224,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.help = true
 			return m, nil
 		}
-		for i, binding := range m.keys.Workspaces {
-			if i < len(m.workspaces) && key.Matches(msg, binding) {
-				m.active = i
+		if i, ok := m.asked(msg); ok {
+			if i == m.active {
 				return m, nil
 			}
+			// the workspace that is shown may have something to read
+			m.active = i
+			var cmd tea.Cmd
+			m.workspaces = append([]kit.Workspace(nil), m.workspaces...)
+			m.workspaces[i], cmd = m.workspaces[i].Update(kit.ShownMsg{})
+			return m, cmd
 		}
 		if len(m.workspaces) == 0 {
 			return m, nil
@@ -211,6 +244,46 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 	return m.broadcast(msg)
+}
+
+// asked returns the workspace a key asks for. A key that is of the open
+// workspace in its state, or that has no workspace, asks for none.
+func (m Model) asked(press tea.KeyPressMsg) (int, bool) {
+	count := len(m.workspaces)
+	// the keys that no workspace keeps
+	for i := range min(count, kit.MaxWorkspaces) {
+		if key.Matches(press, m.keys.AltPlaces[i], m.keys.Functions[i]) {
+			return i, true
+		}
+	}
+	if count < 2 || m.kept() {
+		return 0, false
+	}
+	switch {
+	case key.Matches(press, m.keys.Next):
+		return (m.active + 1) % count, true
+	case key.Matches(press, m.keys.Prev):
+		return (m.active + count - 1) % count, true
+	}
+	for i := range min(count, kit.MaxWorkspaces) {
+		if key.Matches(press, m.keys.Places[i]) {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// kept reports whether tab, shift+tab and the digits are keys of the open
+// workspace now: a field is typed in, or a form or a question is shown.
+func (m Model) kept() bool {
+	if m.typing() {
+		return true
+	}
+	if len(m.workspaces) == 0 {
+		return false
+	}
+	modal, ok := m.workspaces[m.active].(kit.Modal)
+	return ok && modal.Modal()
 }
 
 // start runs an operation, unless one runs already.
@@ -364,14 +437,18 @@ func (m Model) content() string {
 // context is the middle of the header: the provider in use, and the
 // operation that runs. Its state is a word, not a color.
 func (m Model) context() string {
+	provider := noProvider
+	if m.provider != "" {
+		provider = kit.SanitizeLine(m.provider)
+	}
 	if m.op.seq == 0 {
-		return noProvider
+		return provider
 	}
 	state := stateRunning
 	if m.op.cancelled {
 		state = stateCancelling
 	}
-	return noProvider + "   [" + state + "] " + kit.SanitizeLine(m.op.title)
+	return provider + "   [" + state + "] " + kit.SanitizeLine(m.op.title)
 }
 
 // status is the right part of the header: the level of the log and the
@@ -415,12 +492,12 @@ func (m Model) helpView() string {
 		lines = append(lines, "")
 	}
 	lines = append(lines, " "+m.theme.Title.Render("Everywhere"), "")
-	if workspaces := m.workspaceKeys(); workspaces.Help().Key != "" {
-		titles := make([]string, len(m.workspaces))
-		for i, w := range m.workspaces {
-			titles[i] = w.Title()
-		}
-		lines = append(lines, line(workspaces.Help().Key, "workspaces: "+strings.Join(titles, ", ")))
+	if len(m.workspaces) > 1 {
+		lines = append(lines,
+			line(m.keys.Next.Help().Key+", "+m.keys.Prev.Help().Key, "the next and the previous workspace"),
+			line(m.span(m.keys.Places), "the workspace at that place on the bar"),
+			line(m.span(m.keys.AltPlaces)+", "+m.span(m.keys.Functions), "the same; they also work in a form and a typed line"),
+		)
 	}
 	lines = append(lines,
 		line("? or f1", "this list; f1 while a field is typed in"),
@@ -429,12 +506,23 @@ func (m Model) helpView() string {
 	return strings.Join(lines, "\n")
 }
 
-// workspaceKeys is the footer entry of the function keys of the workspaces.
+// workspaceKeys is the footer entry of the keys of the workspaces: the key
+// that works in the state the open workspace is in.
 func (m Model) workspaceKeys() key.Binding {
 	if len(m.workspaces) < 2 {
 		return key.NewBinding(key.WithDisabled())
 	}
-	first := m.keys.Workspaces[0].Help().Key
-	last := m.keys.Workspaces[min(len(m.workspaces), len(m.keys.Workspaces))-1].Help().Key
-	return key.NewBinding(key.WithKeys(first), key.WithHelp(first+"-"+last, "workspaces"))
+	if m.kept() {
+		return key.NewBinding(key.WithKeys(m.keys.AltPlaces[0].Keys()...), key.WithHelp(m.span(m.keys.AltPlaces), "workspaces"))
+	}
+	return m.keys.Next
+}
+
+// span names the keys of the workspaces there are by the first and the
+// last of them: "1-5", "alt+1-5", "f2-f6".
+func (m Model) span(keys []key.Binding) string {
+	first := keys[0].Help().Key
+	last := keys[min(len(m.workspaces), len(keys))-1].Help().Key
+	// a modifier is not said twice
+	return first + "-" + last[strings.LastIndex(last, "+")+1:]
 }

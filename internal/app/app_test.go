@@ -85,11 +85,16 @@ func (o *operator) Read(p []byte) (int, error) {
 	return copy(p, next.keys), nil
 }
 
-// start runs the program on a terminal that is a buffer, with the keys
-// typed ahead.
+// drawn tells that the program has drawn its first frame, the bar of the
+// workspaces with it: a frame reaches the terminal in one write.
+func drawn(screen string) bool { return shows("[1 Home]")(screen) }
+
+// start runs the program on a terminal that is a buffer, and types the
+// keys when the first frame is drawn: a key typed ahead may end the
+// program before it draws anything.
 func start(t *testing.T, statePath, keys string, args ...string) result {
 	t.Helper()
-	return startWith(t, func() error { return nil }, statePath, []step{{keys: keys}}, args...)
+	return startWith(t, func() error { return nil }, statePath, []step{{until: drawn, keys: keys}}, args...)
 }
 
 func startWith(t *testing.T, harden func() error, statePath string, steps []step, args ...string) result {
@@ -219,7 +224,7 @@ func TestRunAndQuit(t *testing.T) {
 
 	screen := tuitest.Plain(res.screen)
 	assert.Contains(t, screen, "xpkitui "+version.Current().Build)
-	assert.Contains(t, screen, "[Home]")
+	assert.Contains(t, screen, " [1 Home]   2 Providers    3 Keys    4 Logs    5 About", "the bar has the workspaces and their digits")
 	assert.Contains(t, screen, "/etc/pki/crypto-of-the-test.yaml", "the state of the last run is shown")
 	assert.Contains(t, screen, "┌")
 
@@ -241,7 +246,7 @@ func TestStateProblems(t *testing.T) {
 	assert.Contains(t, tuitest.Plain(res.screen), "The remembered state was not loaded")
 
 	// both problems of a start are on the screen
-	res = startWith(t, func() error { return errors.New("not permitted") }, path, []step{{keys: "\x03"}})
+	res = startWith(t, func() error { return errors.New("not permitted") }, path, []step{{until: drawn, keys: "\x03"}})
 	assert.Equal(t, exitOK, res.code)
 	screen := tuitest.Plain(res.screen)
 	assert.Contains(t, screen, "Core files are not disabled: not permitted; The remembered state")
@@ -267,15 +272,23 @@ func TestNoTerminal(t *testing.T) {
 
 func TestOpenState(t *testing.T) {
 	// not parallel: the test changes the environment
+	// every variable a system finds the directory with: macOS looks at
+	// HOME only, and would read the state of the user that runs the test
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("AppData", dir)
+	configDir, err := os.UserConfigDir()
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(configDir, dir), "%s is not under %s", configDir, dir)
 	store, notice := openState("")
 	assert.Empty(t, notice)
-	assert.Equal(t, filepath.Join(dir, "xpkitui", state.FileName), store.Path())
+	assert.Equal(t, filepath.Join(configDir, "xpkitui", state.FileName), store.Path())
 
 	// no configuration directory: the state is kept for the run
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("HOME", "")
+	t.Setenv("AppData", "")
 	store, notice = openState("")
 	assert.Contains(t, notice, "Nothing will be remembered")
 	assert.Empty(t, store.Path())

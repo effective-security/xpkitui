@@ -303,8 +303,18 @@ func TestBrowserTypeAhead(t *testing.T) {
 	dir := tree(t)
 	h := open(t, BrowserOptions{Dir: dir, Folders: true})
 
-	// enter opens certs; s arrives before its listing
-	h = drive(t, h, keys("enter", "s", "end", "enter")...)
+	// enter opens certs, and the keys after it arrive before its listing:
+	// they are given without the command of the listing having run
+	next, listing := h.Update(tuitest.Key("enter"))
+	h = next.(host)
+	require.NotNil(t, listing)
+	for _, name := range []string{"s", "end", "enter"} {
+		var cmd tea.Cmd
+		next, cmd = h.Update(tuitest.Key(name))
+		h = next.(host)
+		assert.Nil(t, cmd, "%s does nothing while the folder is read", name)
+	}
+	h = drive(t, h, tuitest.Run(listing)...)
 	assert.Empty(t, h.sent, "the folder that was left is not picked")
 	assert.Equal(t, filepath.Join(dir, "certs"), h.b.Dir())
 	assert.Equal(t, "chain.pem", h.b.selectedName())

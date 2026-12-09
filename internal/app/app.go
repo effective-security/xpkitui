@@ -15,12 +15,16 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/effective-security/x/ctl"
 	"github.com/effective-security/xlog"
+	"github.com/effective-security/xpkitui/internal/ops"
+	"github.com/effective-security/xpkitui/internal/provider"
 	"github.com/effective-security/xpkitui/internal/state"
 	"github.com/effective-security/xpkitui/internal/tui"
 	"github.com/effective-security/xpkitui/internal/tui/kit"
 	"github.com/effective-security/xpkitui/internal/tui/screens/about"
 	"github.com/effective-security/xpkitui/internal/tui/screens/home"
+	"github.com/effective-security/xpkitui/internal/tui/screens/keys"
 	"github.com/effective-security/xpkitui/internal/tui/screens/logs"
+	"github.com/effective-security/xpkitui/internal/tui/screens/providers"
 	"github.com/effective-security/xpkitui/internal/version"
 )
 
@@ -29,6 +33,10 @@ const (
 	exitOK    = 0
 	exitError = 1
 )
+
+// closeTimeout is how long the end of the run waits for the providers to
+// close.
+const closeTimeout = 5 * time.Second
 
 // cli is the command line. No flag names an input of an operation: files
 // and folders are picked in the program and remembered.
@@ -174,6 +182,10 @@ func run(cfg config) int {
 		// the program was given a path: it starts in the browser
 		homeScreen = homeScreen.Look(lookDir, lookFocus)
 	}
+	// a PIN is known to the log before a provider gets it
+	manager := provider.New(provider.Options{
+		Redact: func(secret string) { log.redactor.Add(secret) },
+	})
 	model := tui.New(tui.Options{
 		Version:  current.Build,
 		Theme:    theme,
@@ -183,6 +195,18 @@ func run(cfg config) int {
 		Clock:    time.Now,
 		Workspaces: []kit.Workspace{
 			homeScreen,
+			providers.New(theme, providers.Options{
+				Store:   store,
+				Manager: manager,
+				Redact:  func(secret string) { log.redactor.Add(secret) },
+				Dir:     lookDir,
+			}),
+			keys.New(theme, keys.Options{
+				Store:   store,
+				Manager: manager,
+				Runner:  ops.New(manager, ops.Options{}),
+				Dir:     lookDir,
+			}),
 			logs.New(theme, logs.Options{
 				Context: ctx,
 				Source:  log.capture,
@@ -190,9 +214,10 @@ func run(cfg config) int {
 			}),
 			about.New(theme, about.Options{
 				Info: about.Info{
-					Version:  current.Build,
-					Runtime:  current.Runtime,
-					Platform: runtime.GOOS + "/" + runtime.GOARCH,
+					Version:   current.Build,
+					Runtime:   current.Runtime,
+					Platform:  runtime.GOOS + "/" + runtime.GOARCH,
+					Providers: builtProviders(),
 				},
 				Store:    store,
 				Levels:   logLevels,
@@ -216,6 +241,7 @@ func run(cfg config) int {
 	if err != nil {
 		logger.KV(xlog.ERROR, "reason", "screen", "err", err.Error())
 	}
+	disconnect(manager.Close, closeTimeout)
 	stop()
 	if err != nil {
 		_, _ = fmt.Fprintln(cfg.errOut, "xpkitui:", err)
@@ -226,6 +252,34 @@ func run(cfg config) int {
 		return exitError
 	}
 	return exitOK
+}
+
+// builtProviders says for About which kinds of providers the build has.
+func builtProviders() []about.Provider {
+	var out []about.Provider
+	for _, c := range provider.Built() {
+		out = append(out, about.Provider{
+			Name:     c.Name,
+			Excluded: c.Excluded,
+		})
+	}
+	return out
+}
+
+// disconnect closes the providers at the end of the run. It does not wait
+// longer than timeout for a device that does not answer: the program ends
+// either way, and the log says why.
+func disconnect(closeAll func() error, timeout time.Duration) {
+	done := make(chan error, 1)
+	go func() { done <- closeAll() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			logger.KV(xlog.WARNING, "reason", "close_providers", "err", err.Error())
+		}
+	case <-time.After(timeout):
+		logger.KV(xlog.WARNING, "reason", "close_providers", "err", "no answer in "+timeout.String())
+	}
 }
 
 // locate returns the folder to look at for a path of the command line, and
