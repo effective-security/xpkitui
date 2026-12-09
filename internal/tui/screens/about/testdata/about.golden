@@ -1,0 +1,18 @@
+
+ xpkitui
+
+   Version     v0.1.2
+   Go          go1.27.4
+   Platform    linux/amd64
+
+ Settings
+
+   Log level   INFO
+   Borders     box drawing
+
+ Remembered state
+
+   File        /config/state.yaml
+
+ The state has paths and choices only: no PIN and no content of a file.
+

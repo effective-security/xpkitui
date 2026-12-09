@@ -1,0 +1,746 @@
+package kit
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+// The limits of a listing. A folder with more entries is cut, and the
+// listing says so.
+const (
+	// maxBrowserEntries is the number of entries of a folder that are
+	// listed.
+	maxBrowserEntries = 2000
+	// maxBrowserDescribed is the number of entries whose content is looked
+	// at.
+	maxBrowserDescribed = 500
+)
+
+// The columns of a listing.
+const (
+	browserKindWidth    = 16
+	browserMinNameWidth = 24
+	browserMaxNameWidth = 44
+	// browserHeadLines are the lines above the entries: title, folder,
+	// and an empty one. One more line under the entries is the status.
+	browserHeadLines = 3
+)
+
+// FileInfo is what is known about an entry of a folder besides its name.
+type FileInfo struct {
+	// ID is the kind as the caller names it. The browser does not use it;
+	// it comes back with a pick.
+	ID string
+	// Kind is the name of what the entry is, as it is shown; "" when it
+	// was not recognized.
+	Kind string
+	// Summary is one line about the content. It is sanitized when it is
+	// drawn.
+	Summary string
+	// Wanted marks an entry that can be picked.
+	Wanted bool
+}
+
+// BrowserOptions say what a browser is for.
+type BrowserOptions struct {
+	// ID names the browser. Its messages carry the ID, so that two
+	// browsers do not take each other's.
+	ID string
+	// Title says what is picked.
+	Title string
+	// Dir is the folder to start in. When it is empty, the browser starts
+	// in the working directory.
+	Dir string
+	// Focus is the name of the entry of Dir to put the cursor on.
+	Focus string
+	// Folders makes the browser pick a folder: the one it is in.
+	Folders bool
+	// Describe looks at an entry. It is called in a command, not in the
+	// event loop, and may read the file. Without it no entry has a kind
+	// and every file can be picked.
+	Describe func(path string) FileInfo
+}
+
+// PickedMsg is sent when a file or folder was picked.
+type PickedMsg struct {
+	// ID is the ID of the browser.
+	ID string
+	// Path is the absolute path of what was picked.
+	Path string
+	// Info is what the browser knew about it.
+	Info FileInfo
+}
+
+// BrowserClosedMsg is sent when a browser was left without a pick.
+type BrowserClosedMsg struct {
+	// ID is the ID of the browser.
+	ID string
+}
+
+// browserEntry is one line of a listing.
+type browserEntry struct {
+	name string
+	dir  bool
+	info FileInfo
+	// described is set when the content of the entry was looked at. In a
+	// large folder only the first entries are; another one is looked at
+	// when it is asked for.
+	described bool
+}
+
+// browserDescribedMsg is what was found out about one entry, after enter
+// was pressed on it.
+type browserDescribedMsg struct {
+	id   string
+	seq  int
+	name string
+	info FileInfo
+}
+
+// browserLoadedMsg is the listing of a folder.
+type browserLoadedMsg struct {
+	id      string
+	seq     int
+	dir     string
+	entries []browserEntry
+	// more is the number of entries that were not listed.
+	more int
+	// focus is the name of the entry to put the cursor on.
+	focus string
+	err   error
+}
+
+// browserGoFailedMsg says that the path that was typed leads nowhere.
+type browserGoFailedMsg struct {
+	id   string
+	seq  int
+	text string
+}
+
+// browserCompletedMsg is the completion of a path that is being typed.
+type browserCompletedMsg struct {
+	id string
+	// typed is the text the completion was made for. When the text has
+	// changed since, the completion is late and is dropped.
+	typed string
+	value string
+}
+
+// Browser lists a folder, moves through folders and picks a file or a
+// folder. Next to a name it shows what the entry is.
+type Browser struct {
+	theme Theme
+	opts  BrowserOptions
+
+	dir     string
+	entries []browserEntry
+	more    int
+	// shown has the indexes of the entries that pass the filter.
+	shown  []int
+	cursor int
+
+	filter    string
+	filtering bool
+	hidden    bool
+
+	// path is the line a location is typed in, while going is set.
+	path  textinput.Model
+	going bool
+
+	// seq numbers the loads: the listing of a folder that was left is
+	// dropped.
+	seq     int
+	loading bool
+	err     string
+	hint    string
+}
+
+var (
+	browserUp     = key.NewBinding(key.WithKeys("up"), key.WithHelp("up/down", "move"))
+	browserDown   = key.NewBinding(key.WithKeys("down"))
+	browserPgUp   = key.NewBinding(key.WithKeys("pgup"))
+	browserPgDown = key.NewBinding(key.WithKeys("pgdown"))
+	browserHome   = key.NewBinding(key.WithKeys("home"))
+	browserEnd    = key.NewBinding(key.WithKeys("end"))
+	browserOpen   = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open or pick"))
+	browserEnter  = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open"))
+	browserInto   = key.NewBinding(key.WithKeys("right"))
+	browserParent = key.NewBinding(key.WithKeys("left", "backspace"), key.WithHelp("left", "parent"))
+	browserFilter = key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter"))
+	browserHidden = key.NewBinding(key.WithKeys("."), key.WithHelp(".", "hidden"))
+	browserThis   = key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "pick folder"))
+	browserGo     = key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "go to"))
+	browserClose  = key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "close"))
+
+	browserFilterDone  = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "keep the filter"))
+	browserFilterClear = key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "clear the filter"))
+	browserFilterErase = key.NewBinding(key.WithKeys("backspace"))
+
+	browserGoDone     = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "go"))
+	browserGoComplete = key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "complete"))
+	browserGoCancel   = key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel"))
+)
+
+// browserGoPrompt is in front of the location that is typed.
+const browserGoPrompt = "Go to: "
+
+// browserPage is the number of entries pgup and pgdown move by.
+const browserPage = 10
+
+// NewBrowser returns a browser. Init loads its first folder.
+func NewBrowser(theme Theme, opts BrowserOptions) Browser {
+	return Browser{theme: theme, opts: opts, dir: opts.Dir, loading: true, seq: 1}
+}
+
+// Init returns the command that lists the first folder.
+func (b Browser) Init() tea.Cmd {
+	return b.load(b.dir, b.opts.Focus)
+}
+
+// Dir returns the folder the browser is in.
+func (b Browser) Dir() string {
+	return b.dir
+}
+
+// load returns the command that lists a folder.
+func (b Browser) load(dir, focus string) tea.Cmd {
+	id, seq, describe := b.opts.ID, b.seq, b.opts.Describe
+	return func() tea.Msg {
+		return listFolder(id, seq, dir, focus, describe)
+	}
+}
+
+// listFolder reads a folder and looks at its entries.
+func listFolder(id string, seq int, dir, focus string, describe func(string) FileInfo) browserLoadedMsg {
+	msg := browserLoadedMsg{id: id, seq: seq, focus: focus}
+	if dir == "" {
+		dir = "."
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		msg.dir, msg.err = dir, err
+		return msg
+	}
+	msg.dir = abs
+	list, err := os.ReadDir(abs)
+	if err != nil {
+		msg.err = err
+		return msg
+	}
+	if len(list) > maxBrowserEntries {
+		msg.more = len(list) - maxBrowserEntries
+		list = list[:maxBrowserEntries]
+	}
+	for i, e := range list {
+		entry := browserEntry{name: e.Name(), dir: e.IsDir()}
+		path := filepath.Join(abs, entry.name)
+		if e.Type()&os.ModeSymlink != 0 {
+			// a link to a folder is a folder
+			if stat, err := os.Stat(path); err == nil {
+				entry.dir = stat.IsDir()
+			}
+		}
+		switch {
+		case describe == nil:
+			entry.info.Wanted = !entry.dir
+			entry.described = true
+		case i < maxBrowserDescribed:
+			entry.info = describe(path)
+			entry.described = true
+		}
+		msg.entries = append(msg.entries, entry)
+	}
+	slices.SortStableFunc(msg.entries, func(a, b browserEntry) int {
+		if a.dir != b.dir {
+			if a.dir {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(strings.ToLower(a.name), strings.ToLower(b.name))
+	})
+	return msg
+}
+
+// Update handles a message.
+func (b Browser) Update(msg tea.Msg) (Browser, tea.Cmd) {
+	switch msg := msg.(type) {
+	case browserLoadedMsg:
+		if msg.id != b.opts.ID || msg.seq != b.seq {
+			return b, nil
+		}
+		b.loading, b.going = false, false
+		b.dir, b.entries, b.more = msg.dir, msg.entries, msg.more
+		b.err = ""
+		if msg.err != nil {
+			b.err = msg.err.Error()
+		}
+		b.filter, b.filtering = "", false
+		b.refresh(msg.focus)
+		return b, nil
+
+	case browserDescribedMsg:
+		if msg.id != b.opts.ID || msg.seq != b.seq {
+			return b, nil
+		}
+		b.loading = false
+		index := slices.IndexFunc(b.entries, func(e browserEntry) bool { return e.name == msg.name })
+		if index < 0 {
+			return b, nil
+		}
+		// the listing is shared with the copies of the browser
+		b.entries = slices.Clone(b.entries)
+		b.entries[index].info, b.entries[index].described = msg.info, true
+		return b.enter(b.entries[index])
+
+	case browserGoFailedMsg:
+		if msg.id != b.opts.ID || msg.seq != b.seq {
+			return b, nil
+		}
+		// the line stays, to be corrected
+		b.loading = false
+		b.hint = msg.text
+		return b, nil
+
+	case browserCompletedMsg:
+		if msg.id == b.opts.ID && b.going && msg.typed == b.path.Value() {
+			b.path.SetValue(msg.value)
+			b.path.CursorEnd()
+		}
+		return b, nil
+
+	case tea.KeyPressMsg:
+		b.hint = ""
+		switch {
+		case b.going:
+			return b.updateGo(msg)
+		case b.filtering:
+			return b.updateFilter(msg), nil
+		}
+		return b.updateKey(msg)
+
+	case tea.PasteMsg:
+		// a location can be pasted
+		if b.going && !b.loading {
+			return b.typed(msg)
+		}
+	}
+	return b, nil
+}
+
+// typed gives a message to the line a location is typed in. A character
+// that cannot be drawn is not taken.
+func (b Browser) typed(msg tea.Msg) (Browser, tea.Cmd) {
+	var cmd tea.Cmd
+	b.path, cmd = b.path.Update(msg)
+	if value := b.path.Value(); value != Typed(value) {
+		b.path.SetValue(Typed(value))
+		b.path.CursorEnd()
+	}
+	return b, cmd
+}
+
+// startGo opens the line a location is typed in, with the folder the
+// browser is in as its text.
+func (b Browser) startGo() (Browser, tea.Cmd) {
+	b.path = textinput.New()
+	b.path.Prompt = browserGoPrompt
+	// ctrl+v of the text input reads the clipboard with a program of the
+	// system (xclip, wl-paste). The program runs none: text is pasted
+	// through the terminal, which sends a tea.PasteMsg.
+	b.path.KeyMap.Paste = key.NewBinding()
+	styles := b.path.Styles()
+	styles.Cursor.Blink = false
+	b.path.SetStyles(styles)
+	value := b.dir
+	if !strings.HasSuffix(value, string(filepath.Separator)) {
+		value += string(filepath.Separator)
+	}
+	b.path.SetValue(value)
+	b.path.CursorEnd()
+	b.going = true
+	return b, b.path.Focus()
+}
+
+func (b Browser) updateGo(msg tea.KeyPressMsg) (Browser, tea.Cmd) {
+	switch {
+	case key.Matches(msg, browserGoCancel):
+		b.going = false
+		return b, nil
+	case b.loading:
+		// the location is being looked for
+		return b, nil
+	case key.Matches(msg, browserGoDone):
+		typed := strings.TrimSpace(b.path.Value())
+		if typed == "" {
+			b.going = false
+			return b, nil
+		}
+		b.seq++
+		b.loading = true
+		id, seq, dir, describe := b.opts.ID, b.seq, b.dir, b.opts.Describe
+		return b, func() tea.Msg { return goTo(id, seq, dir, typed, describe) }
+	case key.Matches(msg, browserGoComplete):
+		id, dir, typed := b.opts.ID, b.dir, b.path.Value()
+		return b, func() tea.Msg {
+			return browserCompletedMsg{id: id, typed: typed, value: completePath(dir, typed)}
+		}
+	}
+	return b.typed(msg)
+}
+
+// resolvePath returns the location that was typed as an absolute path: a
+// path that starts with ~ is in the home folder, and one that is not
+// absolute is in dir.
+func resolvePath(dir, typed string) string {
+	sep := string(filepath.Separator)
+	if typed == "~" || strings.HasPrefix(typed, "~"+sep) {
+		if home, err := os.UserHomeDir(); err == nil {
+			typed = filepath.Join(home, strings.TrimPrefix(typed, "~"))
+		}
+	}
+	if !filepath.IsAbs(typed) {
+		typed = filepath.Join(dir, typed)
+	}
+	return filepath.Clean(typed)
+}
+
+// goTo lists the folder that was typed, or the folder of the file that was
+// typed, with the cursor on the file.
+func goTo(id string, seq int, dir, typed string, describe func(string) FileInfo) tea.Msg {
+	path := resolvePath(dir, typed)
+	stat, err := os.Stat(path)
+	switch {
+	case err != nil:
+		return browserGoFailedMsg{id: id, seq: seq, text: "There is no such file or folder: " + typed}
+	case stat.IsDir():
+		return listFolder(id, seq, path, "", describe)
+	}
+	return listFolder(id, seq, filepath.Dir(path), filepath.Base(path), describe)
+}
+
+// completePath completes the last name of a location that is being typed,
+// as far as the entries of its folder agree. A folder that is the only
+// match gets its separator. What cannot be completed comes back unchanged.
+func completePath(dir, typed string) string {
+	sep := string(filepath.Separator)
+	head, name := typed, ""
+	if i := strings.LastIndex(typed, sep); i >= 0 {
+		head, name = typed[:i+1], typed[i+1:]
+	} else if typed != "~" {
+		head, name = "", typed
+	}
+	if name == "" && head == "" || typed == "~" {
+		return typed
+	}
+	folder := dir
+	if head != "" {
+		folder = resolvePath(dir, head)
+	}
+	list, err := os.ReadDir(folder)
+	if err != nil {
+		return typed
+	}
+	var matches []string
+	for _, e := range list {
+		if strings.HasPrefix(e.Name(), name) && (name != "" || !strings.HasPrefix(e.Name(), ".")) {
+			matches = append(matches, e.Name())
+		}
+	}
+	if len(matches) == 0 {
+		return typed
+	}
+	common := matches[0]
+	for _, m := range matches[1:] {
+		for !strings.HasPrefix(m, common) {
+			common = common[:len(common)-1]
+		}
+	}
+	if len(matches) == 1 {
+		if stat, err := os.Stat(filepath.Join(folder, common)); err == nil && stat.IsDir() {
+			common += sep
+		}
+	}
+	return head + common
+}
+
+func (b Browser) updateFilter(msg tea.KeyPressMsg) Browser {
+	switch {
+	case key.Matches(msg, browserFilterDone):
+		b.filtering = false
+	case key.Matches(msg, browserFilterClear):
+		b.filtering, b.filter = false, ""
+		b.refresh("")
+	case key.Matches(msg, browserFilterErase):
+		if r := []rune(b.filter); len(r) > 0 {
+			b.filter = string(r[:len(r)-1])
+			b.refresh("")
+		}
+	case key.Matches(msg, browserUp):
+		b.cursor = max(b.cursor-1, 0)
+	case key.Matches(msg, browserDown):
+		b.cursor = max(min(b.cursor+1, len(b.shown)-1), 0)
+	case msg.Text != "":
+		b.filter += msg.Text
+		b.refresh("")
+	}
+	return b
+}
+
+func (b Browser) updateKey(msg tea.KeyPressMsg) (Browser, tea.Cmd) {
+	last := len(b.shown) - 1
+	switch {
+	case key.Matches(msg, browserClose):
+		id := b.opts.ID
+		return b, func() tea.Msg { return BrowserClosedMsg{ID: id} }
+	case b.loading:
+		// a key typed ahead does not act on the folder that is being left
+		return b, nil
+	case key.Matches(msg, browserUp):
+		b.cursor = max(b.cursor-1, 0)
+	case key.Matches(msg, browserDown):
+		b.cursor = max(min(b.cursor+1, last), 0)
+	case key.Matches(msg, browserPgUp):
+		b.cursor = max(b.cursor-browserPage, 0)
+	case key.Matches(msg, browserPgDown):
+		b.cursor = max(min(b.cursor+browserPage, last), 0)
+	case key.Matches(msg, browserHome):
+		b.cursor = 0
+	case key.Matches(msg, browserEnd):
+		b.cursor = max(last, 0)
+	case key.Matches(msg, browserFilter):
+		b.filtering = true
+	case key.Matches(msg, browserGo):
+		return b.startGo()
+	case key.Matches(msg, browserHidden):
+		b.hidden = !b.hidden
+		b.refresh(b.selectedName())
+	case key.Matches(msg, browserParent):
+		parent := filepath.Dir(b.dir)
+		if parent == b.dir {
+			return b, nil
+		}
+		return b.open(parent, filepath.Base(b.dir))
+	case key.Matches(msg, browserThis) && b.opts.Folders:
+		return b, b.pick(b.dir, FileInfo{Wanted: true})
+	case key.Matches(msg, browserInto):
+		if e, ok := b.selected(); ok && e.dir {
+			return b.open(filepath.Join(b.dir, e.name), "")
+		}
+	case key.Matches(msg, browserOpen):
+		if e, ok := b.selected(); ok {
+			return b.enter(e)
+		}
+	}
+	return b, nil
+}
+
+// enter is what the enter key does on an entry: it picks one that can be
+// picked and opens a folder.
+func (b Browser) enter(e browserEntry) (Browser, tea.Cmd) {
+	path := filepath.Join(b.dir, e.name)
+	switch {
+	case !e.described:
+		// a large folder: this entry was not looked at with the others
+		b.loading = true
+		id, seq, describe := b.opts.ID, b.seq, b.opts.Describe
+		return b, func() tea.Msg {
+			return browserDescribedMsg{id: id, seq: seq, name: e.name, info: describe(path)}
+		}
+	case e.info.Wanted && !b.opts.Folders:
+		return b, b.pick(path, e.info)
+	case e.dir:
+		return b.open(path, "")
+	case b.opts.Folders:
+		b.hint = "A folder is asked for: open it and press s."
+	default:
+		b.hint = "This file is not what is asked for. The entries with * are."
+	}
+	return b, nil
+}
+
+// open starts the load of another folder.
+func (b Browser) open(dir, focus string) (Browser, tea.Cmd) {
+	b.seq++
+	b.loading = true
+	return b, b.load(dir, focus)
+}
+
+func (b Browser) pick(path string, info FileInfo) tea.Cmd {
+	id := b.opts.ID
+	return func() tea.Msg { return PickedMsg{ID: id, Path: path, Info: info} }
+}
+
+// refresh computes the entries that are shown and puts the cursor on the
+// entry with the given name, or on the first one.
+func (b *Browser) refresh(focus string) {
+	filter := strings.ToLower(b.filter)
+	shown := make([]int, 0, len(b.entries))
+	cursor := 0
+	for i, e := range b.entries {
+		if !b.hidden && strings.HasPrefix(e.name, ".") {
+			continue
+		}
+		if filter != "" && !strings.Contains(strings.ToLower(e.name), filter) {
+			continue
+		}
+		if e.name == focus && focus != "" {
+			cursor = len(shown)
+		}
+		shown = append(shown, i)
+	}
+	b.shown, b.cursor = shown, cursor
+}
+
+func (b Browser) selected() (browserEntry, bool) {
+	if b.cursor < 0 || b.cursor >= len(b.shown) {
+		return browserEntry{}, false
+	}
+	return b.entries[b.shown[b.cursor]], true
+}
+
+func (b Browser) selectedName() string {
+	e, _ := b.selected()
+	return e.name
+}
+
+// Keys are the keys of the browser in its current state.
+func (b Browser) Keys() []key.Binding {
+	switch {
+	case b.going:
+		return []key.Binding{browserGoDone, browserGoComplete, browserGoCancel}
+	case b.filtering:
+		return []key.Binding{browserFilterDone, browserFilterClear}
+	}
+	// the most important first: the footer shows what fits
+	keys := []key.Binding{browserOpen, browserGo}
+	if b.opts.Folders {
+		keys = []key.Binding{browserThis, browserGo, browserEnter}
+	}
+	return append(keys, browserClose, browserParent, browserFilter, browserHidden, browserUp)
+}
+
+// Typing reports whether keys are text now: a filter or a location is
+// typed.
+func (b Browser) Typing() bool {
+	return b.filtering || b.going
+}
+
+// View draws the browser into the given size.
+func (b Browser) View(width, height int) string {
+	lines := make([]string, 0, height)
+	lines = append(lines, " "+b.theme.Title.Render(SanitizeLine(b.opts.Title)))
+
+	folder := " " + FitPath(b.dir, max(width-2, 0))
+	if b.going {
+		line := b.path
+		line.SetWidth(max(width-2-len(browserGoPrompt)-1, 1))
+		folder = " " + line.View()
+	} else if b.filter != "" || b.filtering {
+		suffix := "   filter: " + SanitizeLine(b.filter)
+		if b.filtering {
+			suffix += "_"
+		}
+		folder = " " + FitPath(b.dir, max(width-2-lipgloss.Width(suffix), 0)) + b.theme.Label.Render(suffix)
+	}
+	lines = append(lines, folder, "")
+
+	rows := max(height-browserHeadLines-1, 1)
+	top := max(min(b.cursor-rows/2, len(b.shown)-rows), 0)
+	nameWidth := min(max((width-browserKindWidth-6)/2, browserMinNameWidth), browserMaxNameWidth)
+	for i := top; i < len(b.shown) && i < top+rows; i++ {
+		lines = append(lines, b.row(b.entries[b.shown[i]], i == b.cursor, nameWidth, width))
+	}
+	for len(lines) < browserHeadLines+rows {
+		lines = append(lines, "")
+	}
+	lines = append(lines, " "+b.status())
+	return strings.Join(lines, "\n")
+}
+
+// row draws an entry: the cursor, the mark of an entry that can be picked,
+// the name, the kind and the summary.
+func (b Browser) row(e browserEntry, selected bool, nameWidth, width int) string {
+	cursor, mark := " ", " "
+	if selected {
+		cursor = ">"
+	}
+	if e.info.Wanted {
+		mark = "*"
+	}
+	name := SanitizeLine(e.name)
+	if e.dir {
+		name += "/"
+	}
+	name = fit(ansi.Truncate(name, nameWidth, "~"), nameWidth)
+	kind := fit(ansi.Truncate(e.info.Kind, browserKindWidth, ""), browserKindWidth)
+	room := max(width-4-nameWidth-1-browserKindWidth-2, 0)
+	summary := ansi.Truncate(SanitizeLine(e.info.Summary), room, "~")
+
+	text := ansi.Truncate(" "+cursor+mark+" "+name+" "+kind+" "+summary, width, "")
+	switch {
+	case selected:
+		return b.theme.Title.Render(text)
+	case b.dimmed(e):
+		return b.theme.Muted.Render(text)
+	}
+	return text
+}
+
+// dimmed reports whether an entry is drawn with less weight: one that
+// cannot be picked and leads nowhere.
+func (b Browser) dimmed(e browserEntry) bool {
+	return !e.info.Wanted && !e.dir
+}
+
+func (b Browser) status() string {
+	switch {
+	case b.hint != "":
+		// a hint can have text in it that was typed
+		return b.theme.Warn.Render(SanitizeLine(b.hint))
+	case b.loading:
+		return b.theme.Muted.Render("Reading the folder...")
+	case b.err != "":
+		return b.theme.Error.Render(SanitizeLine(b.err))
+	}
+	hidden := 0
+	if !b.hidden {
+		hidden = b.hiddenCount()
+	}
+	visible := len(b.entries) - hidden
+	var status string
+	switch {
+	case b.filter != "":
+		status = fmt.Sprintf("%d of %d entries", len(b.shown), visible)
+	case visible == 1:
+		status = "1 entry"
+	default:
+		status = fmt.Sprintf("%d entries", visible)
+	}
+	if hidden > 0 {
+		status += fmt.Sprintf(", %d hidden", hidden)
+	}
+	if b.more > 0 {
+		status += fmt.Sprintf(", %d more are not listed", b.more)
+	}
+	return b.theme.Muted.Render(status)
+}
+
+func (b Browser) hiddenCount() int {
+	n := 0
+	for _, e := range b.entries {
+		if strings.HasPrefix(e.name, ".") {
+			n++
+		}
+	}
+	return n
+}

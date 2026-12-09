@@ -1,0 +1,649 @@
+# Key ceremony: design
+
+**Status:** Accepted, 2026-12-08; not implemented yet. Part of
+[DESIGN.md](DESIGN.md), which has the architecture this document builds on.
+
+## 1. What a ceremony is here
+
+A key ceremony creates CA keys in an HSM or KMS and the certificates that
+bind them into a hierarchy, in front of witnesses, following a script that
+was agreed before, and leaves a record that lets someone who was not there
+check what happened.
+
+Three rules shape it:
+
+1. **Two executions for a certificate that another key signs.** The key of
+   an issuing CA and its certificate are never made in one run. A **request
+   session** creates a key and its certificate request. A **signing
+   session**, started separately, loads a request, takes the issuing key the
+   operator selects, and signs.
+2. **A root is one step.** No other key signs a root, so there is nothing to
+   separate: a request session creates the key of a root and its self-signed
+   certificate in one approved step. The key signs nothing else in that
+   session.
+3. **Approval.** Before any key signs, the operator types the word
+   `approve` ([DESIGN.md](DESIGN.md), section 5.6).
+
+`xpkitui` provides for it:
+
+- the **plan**: the script as a file that can be reviewed, linted and
+  rehearsed before the day;
+- the **rehearsal**: the plan run in memory, which shows every certificate
+  it produces without touching an HSM;
+- the **sessions**: one approved step at a time against the real providers,
+  each step verified after it ran;
+- the **evidence**: a directory per session with the frozen plan, the
+  results, the `xpki` log and a transcript, sealed with digests.
+
+What it does not do: authenticate the participants, enforce a quorum, or
+back up keys. The HSM and the room do that. `xpkitui` records who the
+operator says is present.
+
+Today `trustyca` creates its hierarchy with `.project/gen_certs.sh`, which
+calls `hsm-tool csr gen-cert` for the root, the Level 1 CA, the Level 2 CA,
+the ECDSA Infra CA and the service certificates. Each call creates a key and
+signs its certificate at once. A plan expresses the same hierarchy with the
+root made in one step and every other certificate in two halves; section 10
+has the mapping.
+
+## 2. The two sessions
+
+|                                | Request session                                                                                  | Signing session                                           |
+| ------------------------------ | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| Input                          | A CSR profile and a provider; for a root also a certificate profile                              | A request, an issuing certificate and key, a profile      |
+| Does                           | Creates a key; the key signs its own request. For a root, the key also signs its own certificate | Checks the request; the issuing key signs the certificate |
+| Output                         | `.csr`, and `.key` with the key URI; for a root also `.pem`                                      | `.pem`, bundles                                           |
+| Creates a key                  | Yes                                                                                              | Never                                                     |
+| Uses a key that existed before | Never                                                                                            | Yes, one the operator selected and approved               |
+| Approval                       | Before each key is created and signs                                                             | Before each certificate is signed                         |
+
+Why two:
+
+- **Separation of duties.** Whoever creates a key does not decide alone what
+  it is certified as. The two sessions can have different operators, sites
+  and days, and each leaves its own evidence.
+- **Less room for misuse of a key.** A request session loads no key. The
+  only key it signs with is the one a step has just created, and the only
+  certificate it can produce is the self-signed one of a root. A signing
+  session cannot create a key, so everything it signs existed before it
+  started and was offered to it as a file that can be reviewed.
+- **One path.** A CA whose issuer is on another machine, or belongs to
+  another organization, needs the two halves anyway. With one form only,
+  there is one procedure to learn, test and audit.
+
+Why a root is one step:
+
+- A root has no issuer. Two sessions for it would be the same key signing
+  its own request on the same HSM, in front of the same people: the second
+  session separates nothing and adds a file that travels between two runs.
+- What protects a root is what happens before its key exists: the plan is
+  linted and rehearsed, the review page shows the subject, the key and the
+  profile, and nothing runs until the approval is typed. After the step the
+  certificate is checked against the rehearsal.
+- The key of a root is used for another certificate only in a signing
+  session, as every issuing key is.
+
+The engine enforces the split: a session has a type, the engine of a signing
+session is built without the means to generate a key, and the engine of a
+request session without the means to load one.
+
+A session may run several steps of its kind: one request session can create
+a root with its certificate and the keys and requests of two issuing CAs,
+and one signing session can sign the two requests in the order of the
+hierarchy. Each step has its own approval.
+
+## 3. Lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> Prepared: write or open a plan, lint
+    Prepared --> Prepared: edit
+    Prepared --> Rehearsed: rehearse in memory
+    Rehearsed --> Prepared: edit (the rehearsal no longer applies)
+    Rehearsed --> Requested: request session closed
+    Requested --> Signed: signing session closed
+    Signed --> [*]
+```
+
+A plan that has roots only is complete when its request session is closed.
+
+A session of either type:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Open: preflight passed
+    Open --> Running: first step approved
+    Running --> Running: step done, next step
+    Running --> Interrupted: step failed, or the program stopped
+    Interrupted --> Running: resume
+    Interrupted --> Aborted: abort
+    Running --> Closed: all steps done, final checks, seal
+    Closed --> [*]
+    Aborted --> [*]
+```
+
+| Phase           | Where it runs                | Touches a provider                                    | Output                                               |
+| --------------- | ---------------------------- | ----------------------------------------------------- | ---------------------------------------------------- |
+| Prepare         | Any machine                  | No                                                    | The plan directory                                   |
+| Rehearse        | Any machine                  | In memory only                                        | Preview certificates and `expect.json`               |
+| Request session | Where the new keys will live | Creates keys; the key of a root signs its certificate | A sealed session with requests and root certificates |
+| Signing session | Where the issuing keys live  | Signs with existing keys                              | A sealed session with certificates                   |
+| Verify          | Any machine, any time        | Optional                                              | A pass or fail with the reasons                      |
+
+## 4. The plan
+
+A plan is a directory with `ceremony.yaml` and the files it names. Paths are
+relative to the plan file. A plan is opened in the browser
+([DESIGN.md](DESIGN.md), section 5.5), and the one opened last is remembered.
+
+```yaml
+# ceremony.yaml
+version: 1
+name: trustyca-prod
+description: Root, Level 1 and Level 2 CAs of TrustyCA
+
+# cryptoprov/loader configuration (default, providers, pkcs11_manufacturers),
+# a single token configuration, or "inmem"
+crypto: crypto.yaml
+
+# authority configuration that has the certificate profiles
+ca_config: ca-config.bootstrap.yaml
+
+output:
+  prefix: trustyca_
+
+options:
+  network: false     # no CRL, OCSP or AIA request during a session
+
+# Request sessions: a root is a key and its self-signed certificate.
+roots:
+  - id: root
+    provider: default
+    csr_profile: csr_profile/trustyca_root.yaml
+    key_label: prod_trustyca_root*
+    profile: ROOT
+
+# Request sessions: a key and a certificate request each.
+requests:
+  - id: l1_ca
+    provider: AWSKMS/trustyca
+    csr_profile: csr_profile/trustyca_l1_ca.yaml
+    key_label: prod_trustyca_l1_ca*
+
+  - id: l2_ca
+    provider: AWSKMS/trustyca
+    csr_profile: csr_profile/trustyca_l2_ca.yaml
+    key_label: prod_trustyca_l2_ca*
+
+# Signing sessions: a request in, a certificate out.
+signings:
+  - id: l1_ca
+    issuer: root
+    profile: L1_CA
+
+  - id: l2_ca
+    issuer: l1_ca
+    profile: L2_CA
+
+bundles:
+  - id: cabundle
+    certs: [l2_ca, l1_ca]
+```
+
+### Fields
+
+| Field                    | Meaning                                                                                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `version`                | Schema version; `1`                                                                                                                              |
+| `name`                   | Used in the session directory names and the reports                                                                                              |
+| `crypto`                 | The providers of the sessions                                                                                                                    |
+| `ca_config`              | The profiles the signings refer to                                                                                                               |
+| `output.prefix`          | The outputs of entry `id` are `<prefix><id>.csr`, `.key` and `.pem`, the names `gen_certs.sh` writes                                             |
+| `roots[]`                | `id`, `provider`, `csr_profile`, `key_label` and `san` as for a request                                                                          |
+| `roots[].profile`        | A profile name of `ca_config` with `ca_constraint.is_ca`. The certificate is signed by the new key                                               |
+| `requests[].id`          | Unique among roots and requests; letters, digits, `_` and `-`                                                                                    |
+| `requests[].provider`    | Where the key is created: `default`, `<manufacturer>` or `<manufacturer>/<model>` of a provider in `crypto`                                      |
+| `requests[].csr_profile` | A `csr.CertificateRequest` file                                                                                                                  |
+| `requests[].key_label`   | The label of the new key. A trailing `*` is replaced by `_<UTC time>_<random>`, as `hsm-tool` does; the transcript has the label that was used   |
+| `requests[].san`         | Replaces the SAN list of the CSR profile                                                                                                         |
+| `requests[].plain_key`   | Create the key in memory and write it as PEM. Refused outside a rehearsal when the signing of the same `id` uses a CA profile                    |
+| `signings[].id`          | Unique among signings. It names the request with the same `id`, unless `csr` is set                                                              |
+| `signings[].csr`         | A request file that does not come from this plan, for a key created elsewhere                                                                    |
+| `signings[].issuer`      | The `id` of a root or of another signing. Or `{cert: <file>, key: <file>}` for a CA that is not in this plan; the key file holds a `pkcs11:` URI |
+| `signings[].profile`     | A profile name of `ca_config`                                                                                                                    |
+| `signings[].san`         | Replaces the SAN list of the request                                                                                                             |
+| `signings[].chain`       | Append the issuing certificates, without the root, to the `.pem`                                                                                 |
+| `bundles[].certs`        | Certificates of signings, concatenated in this order into `<prefix><id>.pem` by a signing session                                                |
+
+The decoder is strict: an unknown field is an error.
+
+### What a step does
+
+| Step    | Session | Does                                                               | Library                                                                            |
+| ------- | ------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| root    | Request | Creates the key, its request and its self-signed certificate       | `authority.NewRoot`                                                                |
+| request | Request | Creates the key, then the request, which the key signs             | `csr.KeyRequest.Generate`, `csr.Provider.SignRequest`                              |
+| signing | Signing | Verifies the request, loads the issuing key, signs the certificate | `cryptoprov.Crypto.LoadPrivateKey`, `authority.NewIssuer`, `authority.Issuer.Sign` |
+| bundle  | Signing | Concatenates certificates                                          | `certutil`                                                                         |
+
+The engine calls these functions in the process of `xpkitui`; no CLI runs.
+
+A root step is one call: `authority.NewRoot` creates the key, the request
+and the certificate, and returns the reference of the key (read in `xpki`
+on 2026-12-08). It does not say which key it created when it fails after
+creating it, so the engine decides the label before the call and finds a
+left-over key by it.
+
+Templates built into the program fill a new plan: "root and two issuing
+levels" (the `trustyca` hierarchy), "issuing CA under an existing root",
+"root only", and "request for an external CA", which has requests and no
+signings. The wizard asks for the names and providers and writes the plan,
+the CSR profiles and the CA configuration.
+
+### Plan lint
+
+On top of the lint of each file ([DESIGN.md](DESIGN.md), section 7.1):
+
+- every `provider`, `issuer`, `profile` and file reference resolves;
+- a signing names a request of the plan or a `csr` file, not both;
+- no root has the `id` of a request or of a signing;
+- the profile of a root has `ca_constraint.is_ca` and `cert sign`;
+- a signing whose result issues others uses a profile with
+  `ca_constraint.is_ca` and `cert sign`, and path lengths allow the chain;
+- a subordinate does not outlive its issuer;
+- no two entries write the same file; no key label is used twice without
+  `*`;
+- `plain_key` is not set on the request of a CA, and a root has no such
+  field;
+- the key of a request is supported by its provider as far as that is known
+  without asking it (Cloud KMS has no ML-DSA for HSM keys as of 2026-11-12;
+  `xpki` returns `ErrNotSupported`).
+
+Errors block a rehearsal and a session. Warnings must be acknowledged before
+a session, and the acknowledgment is in the transcript.
+
+## 5. Rehearsal
+
+A rehearsal runs the whole plan in one go, roots, requests and signings,
+with one `inmemcrypto` provider in place of every provider of `crypto`.
+Nothing else differs: the same profiles, the same library calls, the same
+checks. It is the only place where the key of an issuing CA and its
+certificate are made in one run, and no key of it leaves the process.
+
+A rehearsal writes, next to the plan:
+
+```text
+rehearsal/
+  <prefix><id>.pem     the certificates, for review (no keys are written)
+  expect.json          what the sessions must reproduce
+  plan.digest          the digest of the plan that was rehearsed
+```
+
+`expect.json` has, per entry: subject and issuer distinguished names, key
+algorithm and size, CA flag and path length, key usages and extended key
+usages, the identifiers and criticality of the extensions, the SAN list and
+the lifetime. It has no key, serial number or date.
+
+A request session compares each real request with it (subject, key, names)
+and each root certificate, and a signing session each real certificate. A difference is a failed check:
+the real result must equal the rehearsed one in everything but key, serial
+and dates. A rehearsal applies to exactly the plan it ran: when a file of the
+plan changes, the digest no longer matches and a session says that the plan
+was not rehearsed.
+
+## 6. A session
+
+The operator opens a plan, chooses "Request session" or "Signing session",
+and ticks the entries to run: roots and requests in a request session,
+signings and bundles in a signing session. Entries of the other kind are not
+offered.
+
+### Preflight
+
+Each check is shown with its result and recorded.
+
+| Check        | Session | Passes when                                                                                                                                                |
+| ------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tool         | Both    | Version, Go version, build settings and the SHA-256 of the executable are recorded                                                                         |
+| Clock        | Both    | The operator confirms the UTC time shown. Certificate validity starts from this clock, and an isolated machine has no time service                         |
+| Plan         | Both    | Lint has no error; warnings are acknowledged; the rehearsal matches, or its absence is acknowledged                                                        |
+| Session      | Both    | The session directory is new, on a writable file system, mode 0700                                                                                         |
+| Participants | Both    | The operator and the witnesses are entered: role and name                                                                                                  |
+| Modules      | Both    | Each PKCS#11 module path is confirmed with its owner, mode and SHA-256                                                                                     |
+| Providers    | Both    | Every provider a chosen entry needs loads and logs in, with one attempt per PIN entry; its tokens are listed                                               |
+| Labels       | Request | Keys that already have a planned label, or its prefix when it ends in `*`, are listed and acknowledged                                                     |
+| Inputs       | Signing | The operator picks the sealed sessions that hold the requests and the issuing certificates. Each verifies (section 7), and its manifest digest is recorded |
+| Requests     | Signing | Each request parses, its signature verifies, and its SHA-256 equals the one in the manifest of its request session                                         |
+| Issuers      | Signing | Each issuing certificate parses, its key reference resolves to a key of a loaded provider, and the public keys match                                       |
+| Network      | Both    | With `network: false`, the fetch operations are off for the session                                                                                        |
+
+A request that does not come from a session of this plan (`csr`) has no
+manifest to compare with; the operator confirms its SHA-256 against the value
+received with it, and that is recorded.
+
+### A step
+
+A root step, in a request session:
+
+```text
+ xpkitui v0.1.42   REQUEST trustyca-prod   step 1 of 3           15:02:58Z
++------------------------------------------------------------------------------+
+| root: create the root key and its certificate                                |
+|                                                                              |
+| Subject    C=US, O=TrustyCA, CN=TrustyCA Root CA             (as rehearsed)  |
+| New key    ML-DSA-65 in SoftHSM/xpki_ceremony, token serial 5d2c…            |
+|            label prod_trustyca_root_20261207150301_ab12                      |
+| Signed by  itself: the new key signs its request and its certificate         |
+| Profile    ROOT: cert sign, crl sign; CA, no path limit; 43800h              |
+| Writes     out/trustyca_root.pem, .csr, and .key with the key URI            |
+|                                                                              |
+| Type approve to create the key and sign with it:  _                          |
++------------------------------------------------------------------------------+
+ esc cancel  ctrl+l log  ? help
+```
+
+A signing step:
+
+```text
+ xpkitui v0.1.42   SIGNING trustyca-prod   step 1 of 2           17:04:12Z
++------------------------------------------------------------------------------+
+| l1_ca: sign the certificate of the Level 1 CA                                |
+|                                                                              |
+| Request    in/trustyca_l1_ca.csr                      sha256 3f1b…77c0       |
+|            from request-20261207T150233Z-trustyca-prod, verified             |
+| Subject    C=US, O=TrustyCA, CN=TrustyCA Level 1 CA          (as rehearsed)  |
+| Key        ML-DSA-65, proof of possession verified                           |
+| Signed by  CN=TrustyCA Root CA, in SoftHSM/xpki_ceremony, serial 5d2c…       |
+|            prod_trustyca_root_20261207150301_ab12, public key matches        |
+| Profile    L1_CA: cert sign, crl sign; CA, path length 1; 43800h             |
+| Writes     out/trustyca_l1_ca.pem                                            |
+|                                                                              |
+| Type approve to sign with this key:  _                                       |
++------------------------------------------------------------------------------+
+ esc cancel  ctrl+l log  ? help
+```
+
+1. **Review and approval.** The screens above. Nothing runs until the word
+   is typed; there is no button that signs. A root has one approval, for the
+   key and for the two signatures it makes.
+2. **Run.** The approval and `step.start` are recorded, then the operation
+   runs with the log pane open. In a request step the new key is recorded
+   (`key.created`) as soon as the library returns it, before it signs. In a
+   root step the key and the certificate come back from one call and are
+   recorded then. Each file is recorded as it is written.
+3. **Checks after the step**, each recorded.
+
+   For a request:
+   - the request parses, its signature verifies, and it equals `expect.json`
+     in subject, key and names;
+   - its public key equals the public key of the provider key;
+   - `KeyInfo` of the key has the requested label, type and size;
+   - the key stayed in the provider: `ExportKey` returned a `pkcs11:` URI and
+     no key bytes.
+
+   For a root, the checks of a request, and:
+   - the certificate parses and equals `expect.json`;
+   - its subject and its issuer are the same name, and its signature
+     verifies with its own public key;
+   - its public key equals the public key of the provider key.
+
+   For a signing:
+   - the certificate parses and equals `expect.json`;
+   - its public key equals the public key of the request;
+   - its signature verifies with the issuing certificate.
+4. **Result.** The request or certificate as `x/print` shows it, its SHA-256,
+   the key URI and the check list. The operator confirms it, which is a
+   recorded decision, and the next step is reviewed.
+
+There is no "run all". A bundle step is reviewed and needs no approval: no
+key signs.
+
+### Failure and resume
+
+- A failed step stops the session. The error chain is shown and recorded
+  (`step.fail`). The choices are retry and abort.
+- **A signing step leaves nothing behind.** It creates no key. A retry needs
+  a new approval.
+- **A request step may leave a key.** When the key was created and the
+  request could not be signed, the retry signs with the key that exists,
+  after a new approval; no second key is created. When the operator aborts
+  instead, the key is listed as left over with its ID and label.
+- **A root step may leave a key too.** The library creates the key and
+  signs in one call, so a retry cannot sign with the key that exists: it
+  creates another key, after a new approval, and the first one is listed as
+  left over. With a label that does not end in `*` the two keys would have
+  the same label; the retry is refused until the left-over key is destroyed.
+- **No key is deleted automatically.** The operator may destroy a left-over
+  key through the Keys workspace, with the typed confirmation, and that is
+  recorded.
+- **Resume.** The session state is the transcript. A program that stopped
+  (a closed terminal, a power loss) reopens the session directory, verifies
+  the chain so far, shows the last recorded event, records
+  `session.resume`, and continues at the first step that is not done. A step
+  that was started and has no end is treated as failed.
+- **Abort** records `session.abort` with the reason the operator enters and
+  seals the session as aborted. An aborted session is evidence too.
+
+### Close
+
+When every chosen step is done:
+
+1. A signing session verifies the chain of every certificate up to the root
+   of the plan, or the external root, with the `certutil` bundler. A request
+   session reads every new key back from its provider and verifies each root
+   certificate with it.
+2. The manifest and the report are written and the session is sealed: the
+   directory becomes read-only for the program.
+3. The closing screen shows the two values the witnesses take with them:
+   the **transcript head** and the **manifest digest**. They are also in the
+   report, and they are printed to the terminal after the UI exits, so they
+   stay in the scrollback.
+
+The request session directory is what the signing session needs. It is
+carried to the signing site as it is; it has no private key.
+
+## 7. Evidence
+
+### Session directory
+
+```text
+request-20261207T150233Z-trustyca-prod/       mode 0700
+  plan/                 the plan directory as it was at the start
+    ceremony.yaml
+    crypto.yaml
+    tokens/…            token configurations; a literal pin is replaced
+    csr_profile/…
+    rehearsal/expect.json
+  out/                  the results
+    trustyca_root.pem   trustyca_root.csr   trustyca_root.key
+    trustyca_l1_ca.csr  trustyca_l1_ca.key
+  transcript.jsonl      what happened, hash-chained
+  xpki.log              the xlog output of the session, JSON lines, DEBUG
+  stdout.log stderr.log what libraries wrote to file descriptors 1 and 2
+  manifest.json         digests of everything above, written at close
+  REPORT.md             the summary to print and sign
+```
+
+A signing session has the same layout, with the name
+`signing-<time>-<name>`, the requests it signed and the issuing certificates
+it took from other sessions copied to `in/`, and certificates and bundles in
+`out/`.
+
+A `.key` file of a key that stays in a provider holds its `pkcs11:` URI,
+which is what the `key` of an issuer in a CA configuration takes. A session
+directory has no private key unless a request has `plain_key`.
+
+### Transcript
+
+One JSON object per line:
+
+```json
+{"seq":7,"time":"2026-12-07T15:03:01.120Z","type":"key.created","step":"root","data":{"provider":"SoftHSM/xpki_ceremony","key_id":"9f3a…","label":"prod_trustyca_root_20261207150301_ab12","type":"ML-DSA","size":65,"uri":"pkcs11:manufacturer=SoftHSM;…;type=private","spki_sha256":"61c0…"},"prev":"4be2…"}
+```
+
+- `seq` counts from 0 without gaps. `time` is UTC with milliseconds.
+- `prev` is the SHA-256, in hex, of the bytes of the previous line without
+  its line feed. For the first record it is the plan digest.
+- The **transcript head** is the SHA-256 of the last line.
+
+So the file is plain JSON lines, each record commits to everything before
+it, and the chain can be checked with twenty lines of any language. A record
+is written and synced to disk before the action it reports is shown as done.
+
+| Type                             | Recorded when                         | Data                                                                                                                            |
+| -------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `session.open`, `session.resume` | Start and restart                     | Session type, tool version and build, executable digest, host, OS user, plan digest                                             |
+| `participant`                    | Preflight                             | Role, name                                                                                                                      |
+| `check`                          | Each check of preflight and of a step | Name, result, details                                                                                                           |
+| `module.confirm`                 | A PKCS#11 module is confirmed         | Path, owner, mode, SHA-256                                                                                                      |
+| `provider.open`                  | A provider is loaded                  | Manufacturer, model, type, region, tokens (slot, label, serial)                                                                 |
+| `input`                          | A sealed session is taken as input    | Directory name, session type, manifest digest, transcript head                                                                  |
+| `decision`                       | The operator answers a prompt         | Prompt identifier and the answer. Never the content of a secret field                                                           |
+| `approval`                       | The approval word was typed           | Step, operation, the key that will sign (for a key that is created: its provider and label), the digest of the approved request |
+| `step.start`                     | After the approval                    | Step, kind, the request (operation and parameters), digests of the input files                                                  |
+| `key.created`                    | The library returned a new key        | Provider, key ID, label, type, size, URI, SHA-256 of the public key                                                             |
+| `file.written`                   | An output file is complete            | Path, size, SHA-256                                                                                                             |
+| `step.finish`                    | The checks of the step passed         | Subject, key URI; for a certificate also serial, validity and fingerprint                                                       |
+| `step.fail`                      | A step or one of its checks failed    | The error chain; left-over keys                                                                                                 |
+| `key.destroyed`                  | The operator destroyed a key          | Provider, key ID, label                                                                                                         |
+| `log.anchor`                     | At each step boundary and at close    | File name, length, SHA-256 of the file up to that length                                                                        |
+| `session.close`, `session.abort` | End                                   | Result per step; the reason of an abort                                                                                         |
+
+The **plan digest** is the SHA-256 of a listing of `plan/`: one line
+`<sha256>  <path>` per file, sorted by path.
+
+### The xpki log
+
+`xpki.log` is the output of `xlog` for the whole session at `DEBUG`: provider
+loading, token selection, key generation, signing, as the library packages
+report them. The `log.anchor` records bind it to the transcript, so a line
+cannot be changed or removed after the anchor that covers it without the
+verification noticing.
+
+### Manifest and report
+
+`manifest.json` is written once, at close or abort:
+
+```json
+{
+  "version": 1,
+  "name": "trustyca-prod",
+  "type": "signing",
+  "result": "closed",
+  "opened": "2026-12-08T17:03:55Z",
+  "closed": "2026-12-08T17:31:02Z",
+  "tool": {"version": "v0.1.42", "go": "go1.27.4", "sha256": "…", "providers": ["pkcs11", "aws", "gcp"]},
+  "host": {"hostname": "…", "os": "linux/amd64", "user": "…"},
+  "participants": [{"role": "operator", "name": "…"}, {"role": "witness", "name": "…"}],
+  "plan_digest": "…",
+  "inputs": [{"session": "request-20261207T150233Z-trustyca-prod", "type": "request", "manifest_sha256": "…"}],
+  "transcript": {"records": 142, "head": "…"},
+  "results": [
+    {"step": "l1_ca", "subject": "…", "serial": "…", "not_after": "…", "sha256": "…", "key_uri": "pkcs11:…"}
+  ],
+  "files": [{"path": "out/trustyca_l1_ca.pem", "size": 5321, "sha256": "…"}]
+}
+```
+
+`files` lists every file of the session directory except the manifest and
+the report. `inputs` links a signing session to the sessions it took its
+requests and issuing certificates from. `REPORT.md` is the same content for
+people: the participants, the steps with subjects, digests and key URIs, the
+approvals, the left-over and destroyed keys, the transcript head, the
+manifest digest, and signature lines.
+
+### What is never in the evidence
+
+- A PIN, in any form. A literal `pin` of a token configuration is copied as
+  `<redacted>`; a `file:` reference is copied as a path, and the file it
+  names is not.
+- Environment variables, except `SOFTHSM2_CONF` and the names (not values)
+  of the AWS and Google credential variables that are set.
+- A private key, unless a request has `plain_key`; then the report says so
+  on its first page.
+
+### Verify
+
+`xpkitui ceremony verify <session directory>...` and the same action in the
+Ceremony workspace check, without a provider:
+
+1. the plan digest against `plan/`;
+2. the transcript: sequence, the `prev` chain, the head against the
+   manifest;
+3. every `log.anchor` against `xpki.log`;
+4. every file against the manifest, and that no other file is present;
+5. the results: each request and certificate against its recorded digest,
+   the signature of each request, and each certificate chain up to the root;
+6. that the transcript is consistent with the results: every result has a
+   `step.finish`, every signature an `approval` before its `step.start`,
+   every key of a request session a `key.created`, and a signing session no
+   `key.created` at all; the only certificates of a request session are
+   roots, each signed by the key its step created;
+7. the links: when the directories of the `inputs` are given too, their
+   manifest digests equal the recorded ones.
+
+With `--crypto <configuration>` it also reads every key back from its
+provider and compares the public keys.
+
+The command exits with 0 when everything holds and prints each failed check
+otherwise. Whoever verifies compares the transcript head and manifest digest
+with the values the witnesses kept; without them the check only shows that
+the directory is consistent with itself.
+
+## 8. Handing over to trustyca
+
+The outputs of a signing session are what `trustyca` loads as bootstrap
+issuers (`ca.bootstrap_config`, DESIGN of `trustyca`, section 5.1): for each
+CA a certificate file and a key file that holds a `pkcs11:` URI, the CA
+bundle and the root bundle. The certificate of a root comes from the request
+session that created it and is in `in/` of the signing session that used
+it. At close a signing session writes
+`out/HANDOVER.md` with the list of files, the key URI of each CA, and the
+provider each key lives in, which is what an administrator needs to fill
+`cert`, `key`, `ca_bundle` and `root_bundle` of each entry of
+`authority.issuers`. It does not write the CA configuration of the service:
+labels, AIA URLs and allowed profiles are decisions of the deployment.
+
+## 9. Security notes
+
+- A session directory is created with mode 0700 and its files with 0600. It
+  is evidence: copy it, do not edit it.
+- A session is offline by default. A KMS provider needs its API; no other
+  request is made.
+- The module confirmation, the one-attempt login, the approval and the
+  redaction rules of [DESIGN.md](DESIGN.md) apply; in a session each of them
+  is also a record.
+- The key of a root signs its own request and certificate in the step that
+  creates it, and nothing else in that session. Every other certificate is
+  signed in a signing session, where the key is selected and approved.
+- A request is a file between two sessions. The signing session trusts it
+  only as far as it can check: the signature of the request, its digest
+  against the sealed request session, and its content against the rehearsal.
+- The evidence shows what the program did and saw. It does not prove that
+  the machine, the HSM firmware or the room were sound; those are covered by
+  the procedure around the ceremony.
+
+## 10. From gen_certs.sh to a plan
+
+| `gen_certs.sh`                                              | Plan                                                                                           |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `--hsm-config`, `--crypto`                                  | `crypto`                                                                                       |
+| `--ca-config`                                               | `ca_config`                                                                                    |
+| `--csr-dir`, `--csr-prefix`                                 | `requests[].csr_profile`                                                                       |
+| `--output-dir`, `--out-prefix`                              | The `out/` directory of each session, `output.prefix`                                          |
+| `--key-label`                                               | `requests[].key_label`                                                                         |
+| `--root`                                                    | A root `root` with profile `ROOT`                                                              |
+| `--root-ca`, `--root-ca-key`                                | `issuer: {cert, key}` on a signing, when the root is not in this plan                          |
+| `--ca1`, `--ca2`                                            | Requests and signings with profiles `L1_CA` and `L2_CA`                                        |
+| `--infra` (the Infra CA)                                    | A request with an ECDSA P-384 CSR profile, and a signing with `issuer: l1_ca`, profile `L2_CA` |
+| `--bundle`                                                  | A bundle                                                                                       |
+| `--server`, `--client`, `--peer`, `--ra`, `--aia`, `--jobs` | Requests with `plain_key: true`, and signings with `chain: true` and `san`                     |
+| `--san`                                                     | `requests[].san`, `signings[].san`                                                             |
+| `--force`                                                   | Not needed: a session directory is always new                                                  |
+
+One call of the script is two steps here, in two sessions, except for the
+root, which is one step as it is in the script. The development
+PKI of `trustyca` (`make gen_test_certs`) does not need that: with
+`crypto: inmem` it is what a rehearsal produces. Whether that target moves
+from the script to a plan is a decision for `trustyca`; a non-interactive
+command for it is not in the first release.

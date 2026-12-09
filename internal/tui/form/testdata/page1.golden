@@ -1,0 +1,20 @@
+
+ Generate a key
+
+ The key (page 1 of 2)
+ │ Label
+ │ The name of the key on the token
+ │ >
+
+   Algorithm
+   > RSA
+     ECDSA
+     ML-DSA (FIPS 204)
+
+   Size
+   > 2048
+     3072
+     4096
+
+
+

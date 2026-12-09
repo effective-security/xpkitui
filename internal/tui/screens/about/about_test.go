@@ -1,0 +1,305 @@
+package about
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+	"github.com/effective-security/xpkitui/internal/state"
+	"github.com/effective-security/xpkitui/internal/tui/kit"
+	"github.com/effective-security/xpkitui/internal/tuitest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+var info = Info{Version: "v0.1.2", Runtime: "go1.27.4", Platform: "linux/amd64"}
+
+func helps(bindings []key.Binding) []string {
+	var out []string
+	for _, b := range bindings {
+		out = append(out, b.Help().Key)
+	}
+	return out
+}
+
+// drive gives a key to the workspace, runs the commands that follow and
+// gives their messages back to it, as the root model does. It returns the
+// messages that are for the root model.
+func drive(t *testing.T, m kit.Workspace, name string) (kit.Workspace, []tea.Msg) {
+	t.Helper()
+	var out []tea.Msg
+	queue := []tea.Msg{tuitest.Key(name)}
+	for len(queue) > 0 {
+		msg := queue[0]
+		queue = queue[1:]
+		switch msg.(type) {
+		case kit.NoticeMsg, kit.LogLevelMsg:
+			out = append(out, msg)
+			continue
+		}
+		var cmd tea.Cmd
+		m, cmd = m.Update(msg)
+		queue = append(queue, tuitest.Run(cmd)...)
+	}
+	return m, out
+}
+
+// press is drive for a key that gives a notice for the footer at most.
+func press(t *testing.T, m kit.Workspace, name string) (kit.Workspace, *kit.NoticeMsg) {
+	t.Helper()
+	m, msgs := drive(t, m, name)
+	if len(msgs) == 0 {
+		return m, nil
+	}
+	require.Len(t, msgs, 1)
+	notice, ok := msgs[0].(kit.NoticeMsg)
+	require.True(t, ok)
+	return m, &notice
+}
+
+// plain is the workspace as the operator reads it.
+func plain(m kit.Workspace) string {
+	return tuitest.Plain(m.View(78, 19))
+}
+
+// levels are the levels of the log in the tests.
+var levels = []string{"error", "warning", "info", "debug"}
+
+// reload reads the settings in the state file.
+func reload(t *testing.T, path string) state.Settings {
+	t.Helper()
+	store, err := state.Load(path)
+	require.NoError(t, err)
+	return store.Settings()
+}
+
+func TestView(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	store := state.New(filepath.Join(dir, state.FileName))
+	var m kit.Workspace = New(kit.NewTheme(false), Options{
+		Info:     info,
+		Store:    store,
+		Levels:   levels,
+		Level:    "info",
+		SetLevel: func(string) {},
+	})
+	assert.Equal(t, "About", m.Title())
+	assert.Nil(t, m.Init())
+	assert.Equal(t, []string{"l", "b", "f"}, helps(m.Keys()))
+
+	text := func(m kit.Workspace) string {
+		return strings.ReplaceAll(m.View(78, 19), dir, "/config")
+	}
+	tuitest.Golden(t, "about", text(m))
+
+	m, notice := press(t, m, "f")
+	assert.Nil(t, notice)
+	assert.Equal(t, []string{"y", "any other key"}, helps(m.Keys()))
+	tuitest.Golden(t, "about_confirm", text(m))
+
+	// a message that is not a key does not answer the question
+	m, cmd := m.Update(tea.WindowSizeMsg{Width: 78, Height: 19})
+	assert.Nil(t, cmd)
+	assert.Contains(t, m.View(78, 19), "Delete the remembered state?")
+}
+
+func TestForget(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), state.FileName)
+	store := state.New(path)
+	store.Select(state.KindCrypto, "/etc/pki/crypto.yaml")
+	require.NoError(t, store.Save())
+	var m kit.Workspace = New(kit.NewTheme(true), Options{Info: info, Store: store})
+	assert.Contains(t, plain(m), "ASCII in this run; the setting is box drawing")
+
+	// any key but y keeps the state
+	for _, name := range []string{"n", "esc", "enter", "Y"} {
+		m, _ = press(t, m, "f")
+		var notice *kit.NoticeMsg
+		m, notice = press(t, m, name)
+		require.NotNil(t, notice, name)
+		assert.Equal(t, kit.NoticeMsg{Text: "Nothing was deleted."}, *notice, name)
+		assert.NotContains(t, m.View(78, 19), "Delete the remembered state?")
+		assert.Equal(t, "/etc/pki/crypto.yaml", store.Selected(state.KindCrypto))
+		assert.FileExists(t, path)
+	}
+
+	// y alone does nothing: the question comes first
+	m, notice := press(t, m, "y")
+	assert.Nil(t, notice)
+	assert.FileExists(t, path)
+
+	m, _ = press(t, m, "f")
+	m, notice = press(t, m, "y")
+	require.NotNil(t, notice)
+	assert.Equal(t, kit.NoticeMsg{Text: "The remembered state was deleted."}, *notice)
+	assert.Empty(t, store.Selected(state.KindCrypto))
+	assert.NoFileExists(t, path)
+	assert.Equal(t, []string{"f", "b"}, helps(m.Keys()), "no levels were given: the level cannot be changed")
+	m, notice = press(t, m, "l")
+	assert.Nil(t, notice)
+	assert.NotContains(t, m.View(78, 19), "Log level")
+}
+
+func TestLogLevel(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), state.FileName)
+	var set []string
+	var m kit.Workspace = New(kit.NewTheme(false), Options{
+		Info:     info,
+		Store:    state.New(path),
+		Levels:   levels,
+		Level:    "info",
+		SetLevel: func(level string) { set = append(set, level) },
+	})
+	assert.Contains(t, plain(m), "   Log level   INFO\n")
+
+	m, msgs := drive(t, m, "l")
+	assert.ElementsMatch(t, []tea.Msg{
+		kit.LogLevelMsg{Level: "debug"},
+		kit.NoticeMsg{Text: "The level of the log is DEBUG."},
+	}, msgs)
+	assert.Equal(t, []string{"debug"}, set)
+	assert.Contains(t, plain(m), "   Log level   DEBUG\n")
+	assert.Equal(t, state.Settings{LogLevel: "debug"}, reload(t, path), "the level is remembered")
+
+	// after the last level comes the first
+	m, _ = drive(t, m, "l")
+	m, _ = drive(t, m, "l")
+	assert.Equal(t, []string{"debug", "error", "warning"}, set)
+	assert.Equal(t, state.Settings{LogLevel: "warning"}, reload(t, path))
+	assert.Contains(t, plain(m), "   Log level   WARNING\n")
+}
+
+func TestLogLevelNotInTheList(t *testing.T) {
+	t.Parallel()
+	var set []string
+	var m kit.Workspace = New(kit.NewTheme(false), Options{
+		Info:     info,
+		Store:    state.New(""),
+		Levels:   levels,
+		Level:    "notice\x1b[2J",
+		SetLevel: func(level string) { set = append(set, level) },
+	})
+	text := m.View(78, 19)
+	assert.Contains(t, text, `NOTICE\X1B[2J`, "a name is sanitized")
+	assert.NotContains(t, text, "\x1b[2J")
+
+	m, msgs := drive(t, m, "l")
+	assert.Len(t, msgs, 2)
+	assert.Equal(t, "error", set[len(set)-1], "the first of the list")
+	assert.Contains(t, plain(m), "   Log level   ERROR\n")
+}
+
+func TestBorders(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), state.FileName)
+	var m kit.Workspace = New(kit.NewTheme(false), Options{Info: info, Store: state.New(path)})
+	assert.Contains(t, plain(m), "   Borders     box drawing\n")
+
+	m, notice := press(t, m, "b")
+	require.NotNil(t, notice)
+	assert.Equal(t, kit.NoticeMsg{Text: "Borders are drawn with ASCII characters from the next start."}, *notice)
+	assert.Contains(t, plain(m), "   Borders     box drawing in this run; the setting is ASCII\n")
+	assert.Equal(t, state.Settings{ASCII: true}, reload(t, path))
+
+	// the next start has the setting
+	store, err := state.Load(path)
+	require.NoError(t, err)
+	m = New(kit.NewTheme(store.Settings().ASCII), Options{Info: info, Store: store})
+	assert.Contains(t, plain(m), "   Borders     ASCII\n")
+
+	m, notice = press(t, m, "b")
+	require.NotNil(t, notice)
+	assert.Equal(t, kit.NoticeMsg{Text: "Borders are drawn with box drawing characters from the next start."}, *notice)
+	assert.Contains(t, plain(m), "   Borders     ASCII in this run; the setting is box drawing\n")
+	assert.Equal(t, state.Settings{}, reload(t, path))
+}
+
+func TestSettingNotSaved(t *testing.T) {
+	t.Parallel()
+	// a file in the place of the directory of the state file
+	blocker := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
+	var set []string
+	var m kit.Workspace = New(kit.NewTheme(false), Options{
+		Info:     info,
+		Store:    state.New(filepath.Join(blocker, state.FileName)),
+		Levels:   levels,
+		Level:    "info",
+		SetLevel: func(level string) { set = append(set, level) },
+	})
+	m, msgs := drive(t, m, "l")
+	require.Len(t, msgs, 2)
+	assert.Equal(t, []string{"debug"}, set, "the level is in use for this run")
+	assert.Contains(t, plain(m), "   Log level   DEBUG\n")
+	for _, msg := range msgs {
+		if notice, ok := msg.(kit.NoticeMsg); ok {
+			assert.True(t, notice.Error)
+			assert.Contains(t, notice.Text, "The level of the log is DEBUG. It was not saved: ")
+		}
+	}
+}
+
+func TestForgetTakesTheSettings(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), state.FileName)
+	var m kit.Workspace = New(kit.NewTheme(false), Options{
+		Info:     info,
+		Store:    state.New(path),
+		Levels:   levels,
+		Level:    "info",
+		SetLevel: func(string) {},
+	})
+	m, _ = press(t, m, "b")
+	assert.Equal(t, state.Settings{ASCII: true}, reload(t, path))
+
+	m, _ = press(t, m, "f")
+	m, notice := press(t, m, "y")
+	require.NotNil(t, notice)
+	assert.NoFileExists(t, path)
+	assert.Contains(t, plain(m), "   Borders     box drawing\n")
+	assert.Contains(t, plain(m), "   Log level   INFO\n", "the level of this run stays")
+
+	// a setting saved later does not bring back the forgotten ones
+	_, _ = drive(t, m, "l")
+	assert.Equal(t, state.Settings{LogLevel: "debug"}, reload(t, path))
+}
+
+func TestForgetFails(t *testing.T) {
+	t.Parallel()
+	// a directory with content in the place of the state file
+	path := filepath.Join(t.TempDir(), state.FileName)
+	require.NoError(t, os.MkdirAll(filepath.Join(path, "sub"), 0o700))
+	var m kit.Workspace = New(kit.NewTheme(false), Options{Info: info, Store: state.New(path)})
+
+	m, _ = press(t, m, "f")
+	_, notice := press(t, m, "y")
+	require.NotNil(t, notice)
+	assert.True(t, notice.Error)
+	assert.Contains(t, notice.Text, "delete state")
+}
+
+func TestLongStatePath(t *testing.T) {
+	t.Parallel()
+	path := "/home/" + strings.Repeat("operator/", 10) + ".config/xpkitui/state.yaml"
+	m := New(kit.NewTheme(false), Options{Info: info, Store: state.New(path)})
+	text := tuitest.Plain(m.View(78, 19))
+	assert.Contains(t, text, "/.config/xpkitui/state.yaml\n", "a long path keeps its end")
+	for line := range strings.SplitSeq(text, "\n") {
+		assert.LessOrEqual(t, len(line), 77, line)
+	}
+}
+
+func TestNoStateFile(t *testing.T) {
+	t.Parallel()
+	m := New(kit.NewTheme(false), Options{Info: Info{Version: "v1\x1b[2J"}, Store: state.New("")})
+	text := m.View(78, 19)
+	assert.Contains(t, text, "none: nothing is remembered after this run")
+	assert.Contains(t, text, `v1\x1b[2J`, "a value is sanitized")
+	assert.NotContains(t, text, "\x1b[2J")
+}

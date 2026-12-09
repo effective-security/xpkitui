@@ -1,0 +1,18 @@
+
+ Generate a key: review
+
+   Label                 root
+   Algorithm             ML-DSA
+   Size                  65
+   PIN                   (set, not shown)
+   Token configuration   /work/token.yaml  is read
+   Output folder         /work/out  is there
+
+ Files that are written
+
+   /work/out/root.pem  new
+   /work/out/root.key  exists already
+
+ Nothing was done yet.
+ Press enter to generate the key, or esc to go back to the form.
+

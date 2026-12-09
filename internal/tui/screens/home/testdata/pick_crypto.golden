@@ -1,0 +1,22 @@
+ Pick a crypto configuration, or the configuration of one token
+ /work
+
+ >  out/                                         folder
+    profiles/                                    folder
+    ca-config.yaml                               CA config        profiles: ROOT
+  * crypto.yaml                                  crypto config    default softhsm.yaml, 1 provider
+    notes.txt
+    plan.yaml                                    ceremony plan    root-2026, 1 request
+  * softhsm.yaml                                 token config     SoftHSM SoftHSM v2
+
+
+
+
+
+
+
+
+
+
+
+ 7 entries

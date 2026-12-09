@@ -1,0 +1,234 @@
+package kit
+
+import (
+	"strings"
+	"testing"
+
+	"charm.land/bubbles/v2/key"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// requireSize fails unless view has exactly height lines of exactly width
+// cells.
+func requireSize(t *testing.T, view string, width, height int) {
+	t.Helper()
+	lines := strings.Split(view, "\n")
+	require.Len(t, lines, height)
+	for i, line := range lines {
+		require.Equal(t, width, lipgloss.Width(line), "line %d: %q", i, ansi.Strip(line))
+	}
+}
+
+func TestBodySize(t *testing.T) {
+	t.Parallel()
+	w, h := BodySize(80, 24)
+	assert.Equal(t, 78, w)
+	assert.Equal(t, 19, h)
+	w, h = BodySize(1, 2)
+	assert.Zero(t, w)
+	assert.Zero(t, h)
+}
+
+func TestTooSmall(t *testing.T) {
+	t.Parallel()
+	assert.False(t, TooSmall(80, 24))
+	assert.False(t, TooSmall(200, 60))
+	assert.True(t, TooSmall(79, 24))
+	assert.True(t, TooSmall(80, 23))
+	assert.True(t, TooSmall(0, 0))
+
+	assert.Equal(t, "The terminal is too small.\nxpkitui needs 80 columns and 24 lines.", TooSmallView(79, 24))
+	assert.Equal(t, "The termin", TooSmallView(10, 1))
+	assert.Empty(t, TooSmallView(0, 0), "nothing is drawn before the size is known")
+	assert.Empty(t, TooSmallView(80, 0))
+}
+
+func TestFrame(t *testing.T) {
+	t.Parallel()
+	keys := []key.Binding{
+		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open")),
+		key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "hidden"), key.WithDisabled()),
+		key.NewBinding(key.WithKeys("y")), // no help: not shown
+	}
+	long := strings.Repeat("0123456789", 30)
+
+	for _, ascii := range []bool{false, true} {
+		for _, size := range [][2]int{{80, 24}, {120, 40}, {100, 30}} {
+			width, height := size[0], size[1]
+			f := Frame{
+				Theme:   NewTheme(ascii),
+				Width:   width,
+				Height:  height,
+				Title:   "xpkitui v0.1.2",
+				Context: "SoftHSM/xpki (pkcs11)",
+				Status:  "INFO",
+				Tabs:    []string{"Home", "Keys", "About"},
+				Active:  1,
+				Body:    "first line\n" + long + "\nthird",
+				Keys:    keys,
+				GlobalKeys: []key.Binding{
+					key.NewBinding(key.WithKeys("ctrl+c"), key.WithHelp("ctrl+c", "quit")),
+				},
+			}
+			view := f.View()
+			requireSize(t, view, width, height)
+
+			plain := strings.Split(ansi.Strip(view), "\n")
+			assert.True(t, strings.HasPrefix(plain[0], " xpkitui v0.1.2   SoftHSM/xpki (pkcs11)"), plain[0])
+			assert.True(t, strings.HasSuffix(plain[0], "INFO "), plain[0])
+			assert.Equal(t, "  Home   [Keys]   About", strings.TrimRight(plain[1], " "))
+			corner := "┌"
+			if ascii {
+				corner = "+"
+			}
+			assert.True(t, strings.HasPrefix(plain[2], corner), plain[2])
+			assert.Contains(t, plain[3], "first line")
+			// a line that is too long is cut at the border
+			assert.Equal(t, long[:width-2], string([]rune(plain[4])[1:width-1]))
+			assert.Contains(t, plain[5], "third")
+			assert.Equal(t, " enter open  ctrl+c quit", strings.TrimRight(plain[height-1], " "))
+
+			// a message takes the place of the keys
+			f.Message = "saved"
+			view = f.View()
+			requireSize(t, view, width, height)
+			plain = strings.Split(ansi.Strip(view), "\n")
+			assert.Equal(t, " saved", strings.TrimRight(plain[height-1], " "))
+		}
+	}
+}
+
+func TestFrameOverflow(t *testing.T) {
+	t.Parallel()
+	body := strings.Repeat("line\n", 100)
+	f := Frame{
+		Theme:   NewTheme(true),
+		Width:   80,
+		Height:  24,
+		Title:   "xpkitui " + strings.Repeat("v", 100),
+		Context: strings.Repeat("c", 100),
+		Status:  "status",
+		Tabs:    []string{strings.Repeat("t", 50), strings.Repeat("u", 50)},
+		Body:    body,
+		Message: strings.Repeat("m", 200),
+	}
+	requireSize(t, f.View(), 80, 24)
+
+	// a context that does not fit is cut, the status stays
+	f.Title = "xpkitui v1"
+	view := f.View()
+	requireSize(t, view, 80, 24)
+	assert.True(t, strings.HasSuffix(strings.Split(view, "\n")[0], "status "))
+
+	// wide characters count as two cells
+	f.Body = strings.Repeat("\U000065e5", 100)
+	f.Message = ""
+	requireSize(t, f.View(), 80, 24)
+}
+
+// TestFooterFits checks that the footer shows whole hints: the keys of the
+// workspace that do not fit are left out, the global keys are kept.
+func TestFooterFits(t *testing.T) {
+	t.Parallel()
+	hint := func(name, desc string) key.Binding {
+		return key.NewBinding(key.WithKeys(name), key.WithHelp(name, desc))
+	}
+	f := Frame{
+		Theme:  NewTheme(true),
+		Width:  80,
+		Height: 24,
+		Keys: []key.Binding{
+			hint("enter", "open or pick"),
+			hint("esc", "close"),
+			hint("left", "parent"),
+			key.NewBinding(key.WithKeys("up")), // no help: takes no room
+			hint("/", "filter"),
+			hint(".", "hidden files"),
+			hint("s", "pick this folder"),
+		},
+		GlobalKeys: []key.Binding{hint("f2-f10", "workspaces"), hint("ctrl+c", "quit")},
+	}
+	footer := func(f Frame) string {
+		lines := strings.Split(ansi.Strip(f.View()), "\n")
+		return strings.TrimRight(lines[len(lines)-1], " ")
+	}
+	// 48 cells are left of the global keys: three hints fit, the fourth
+	// does not, and nothing after it is tried
+	requireSize(t, f.View(), 80, 24)
+	assert.Equal(t, " enter open or pick  esc close  left parent  f2-f10 workspaces  ctrl+c quit", footer(f))
+
+	f.Width = 120
+	requireSize(t, f.View(), 120, 24)
+	assert.Equal(t, " enter open or pick  esc close  left parent  / filter  . hidden files  f2-f10 workspaces  ctrl+c quit", footer(f))
+
+	f.Width = 124
+	assert.Equal(t, " enter open or pick  esc close  left parent  / filter  . hidden files  s pick this folder  f2-f10 workspaces  ctrl+c quit", footer(f))
+
+	// no room for a key of the workspace
+	f.Width, f.Keys = 80, []key.Binding{hint("enter", strings.Repeat("long ", 20))}
+	assert.Equal(t, " f2-f10 workspaces  ctrl+c quit", footer(f))
+}
+
+func TestFit(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "ab   ", fit("ab", 5))
+	assert.Equal(t, "abcde", fit("abcdefg", 5))
+	assert.Equal(t, "", fit("abc", 0))
+	styled := NewTheme(false).Error.Render("abcdefg")
+	assert.Equal(t, "abc", ansi.Strip(fit(styled, 3)))
+	assert.Equal(t, 3, lipgloss.Width(fit(styled, 3)))
+}
+
+func TestFitPath(t *testing.T) {
+	t.Parallel()
+	const path = "/etc/pki/ceremony/root-ca.yaml"
+	assert.Equal(t, path, FitPath(path, 80))
+	assert.Equal(t, path, FitPath(path, len(path)))
+	assert.Equal(t, ".../ceremony/root-ca.yaml", FitPath(path, 25))
+	assert.Equal(t, "...l", FitPath(path, 4))
+	assert.Equal(t, "/et", FitPath(path, 3))
+	assert.Empty(t, FitPath(path, 0))
+	assert.Empty(t, FitPath(path, -1))
+
+	// the escapes of a hostile path count, and none is cut in a way that
+	// leaves a control character
+	hostile := "/tmp/\x1b[2J/\n/root-ca.yaml"
+	for width := range 40 {
+		got := FitPath(hostile, width)
+		assert.LessOrEqual(t, lipgloss.Width(got), width)
+		assert.Equal(t, got, SanitizeLine(got), "width %d", width)
+	}
+	assert.Equal(t, `/tmp/\x1b[2J/\x0a/root-ca.yaml`, FitPath(hostile, 40))
+
+	// wide characters
+	wide := "/tmp/\U000065e5\U0000672c\U000065e5\U0000672c/a.pem"
+	for width := range 20 {
+		assert.LessOrEqual(t, lipgloss.Width(FitPath(wide, width)), width)
+	}
+}
+
+func TestKeyMap(t *testing.T) {
+	t.Parallel()
+	km := DefaultKeyMap()
+	require.Len(t, km.Workspaces, MaxWorkspaces)
+	assert.Equal(t, "f2", km.Workspaces[0].Help().Key)
+	assert.Equal(t, "f10", km.Workspaces[MaxWorkspaces-1].Help().Key)
+	assert.Equal(t, []string{"ctrl+c"}, km.Quit.Keys())
+}
+
+func TestNotify(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, NoticeMsg{Text: "done"}, Notify("done")())
+	assert.Equal(t, NoticeMsg{Text: assert.AnError.Error(), Error: true}, NotifyError(assert.AnError)())
+}
+
+func TestTheme(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, lipgloss.NormalBorder(), NewTheme(false).Border)
+	ascii := NewTheme(true)
+	assert.True(t, ascii.ASCII)
+	assert.Equal(t, lipgloss.ASCIIBorder(), ascii.Border)
+}
