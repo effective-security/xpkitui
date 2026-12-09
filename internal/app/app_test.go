@@ -1,0 +1,282 @@
+package app
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/cockroachdb/errors"
+	"github.com/effective-security/xpkitui/internal/state"
+	"github.com/effective-security/xpkitui/internal/tuitest"
+	"github.com/effective-security/xpkitui/internal/version"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// result is what a run of the program left behind.
+type result struct {
+	code   int
+	out    string
+	errOut string
+	screen string
+	// opened and released count the uses of the terminal.
+	opened   int
+	released int
+	// logs is the directory under which the run kept its log files.
+	logs string
+}
+
+// screenBuffer is the output of a terminal that a test reads while the
+// program writes.
+type screenBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (s *screenBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.Write(p)
+}
+
+func (s *screenBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.String()
+}
+
+// step is a part of what an operator does: wait until something is true,
+// then type keys.
+type step struct {
+	until func(screen string) bool
+	keys  string
+}
+
+// operator is the input of a terminal: it types the keys of each step when
+// the condition of the step holds, as a person who reads the screen does.
+type operator struct {
+	screen *screenBuffer
+	steps  []step
+	// late is set when a condition did not come true in time.
+	late bool
+}
+
+func (o *operator) Read(p []byte) (int, error) {
+	if len(o.steps) == 0 {
+		return 0, io.EOF
+	}
+	next := o.steps[0]
+	o.steps = o.steps[1:]
+	deadline := time.Now().Add(10 * time.Second)
+	for next.until != nil && !next.until(o.screen.String()) {
+		if time.Now().After(deadline) {
+			// quit, so that the test fails and does not hang
+			o.late, o.steps = true, nil
+			return copy(p, "\x03"), nil
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	return copy(p, next.keys), nil
+}
+
+// start runs the program on a terminal that is a buffer, with the keys
+// typed ahead.
+func start(t *testing.T, statePath, keys string, args ...string) result {
+	t.Helper()
+	return startWith(t, func() error { return nil }, statePath, []step{{keys: keys}}, args...)
+}
+
+func startWith(t *testing.T, harden func() error, statePath string, steps []step, args ...string) result {
+	t.Helper()
+	// the logs of a test are its own, and its streams stay as they are
+	res := result{logs: t.TempDir()}
+	var out, errOut bytes.Buffer
+	var screen screenBuffer
+	input := &operator{screen: &screen, steps: steps}
+	defer func() {
+		require.False(t, input.late, "a step waited for the screen in vain:\n%s", tuitest.Plain(screen.String()))
+	}()
+	res.code = run(config{
+		args:   append([]string{"xpkitui"}, args...),
+		out:    &out,
+		errOut: &errOut,
+		open: func() (terminal, error) {
+			res.opened++
+			return terminal{in: input, out: &screen, release: func() { res.released++ }}, nil
+		},
+		harden:    harden,
+		statePath: statePath,
+		logBase:   res.logs,
+		options:   []tea.ProgramOption{tea.WithWindowSize(80, 24), tea.WithoutSignalHandler()},
+	})
+	res.out, res.errOut, res.screen = out.String(), errOut.String(), screen.String()
+	return res
+}
+
+func TestVersion(t *testing.T) {
+	t.Parallel()
+	res := start(t, "", "", "--version")
+	assert.Equal(t, exitOK, res.code)
+	assert.Equal(t, version.Current().String()+"\n", res.out)
+	assert.Empty(t, res.errOut)
+	assert.Zero(t, res.opened, "the terminal is not used")
+}
+
+func TestHelp(t *testing.T) {
+	t.Parallel()
+	res := start(t, "", "", "--help")
+	assert.Equal(t, exitOK, res.code)
+	assert.Contains(t, res.out, "Usage: xpkitui")
+	assert.Contains(t, res.out, "--ascii")
+	assert.Zero(t, res.opened)
+}
+
+func TestCommandLineErrors(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{
+		{"--nosuchflag"},
+		// an input of an operation is picked in the program: there is no
+		// flag for it
+		{"--cfg", "/etc/pki/hsm.yaml"},
+		{"--crypto=/etc/pki/crypto.yaml"},
+		{"one", "two"},
+	} {
+		res := start(t, "", "", args...)
+		assert.NotEqual(t, exitOK, res.code, args)
+		assert.Contains(t, res.errOut, "xpkitui: error:", args)
+		assert.Empty(t, res.out, args)
+		assert.Zero(t, res.opened, args)
+	}
+
+	// a path that does not exist
+	res := start(t, "", "", filepath.Join(t.TempDir(), "gone.yaml"))
+	assert.Equal(t, exitError, res.code)
+	assert.Contains(t, res.errOut, "gone.yaml: no such file or directory")
+	assert.Zero(t, res.opened)
+}
+
+// TestPathArgument checks that the program starts in the browser when it
+// is given a file or a folder.
+func TestPathArgument(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	token := filepath.Join(dir, "softhsm.yaml")
+	require.NoError(t, os.WriteFile(token, []byte("manufacturer: SoftHSM\nmodel: v2\npin: 4321-the-pin\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a-notes.txt"), []byte("notes\n"), 0o600))
+	statePath := filepath.Join(t.TempDir(), state.FileName)
+
+	listed := func(screen string) bool { return strings.Contains(screen, "softhsm.yaml") }
+
+	// a folder
+	res := startWith(t, func() error { return nil }, statePath, []step{{until: listed, keys: "\x03"}}, dir)
+	assert.Equal(t, exitOK, res.code, res.errOut)
+	screen := tuitest.Plain(res.screen)
+	assert.Contains(t, screen, "Look at a folder")
+	assert.Contains(t, screen, "softhsm.yaml")
+	assert.Contains(t, screen, "token config")
+	assert.NotContains(t, res.screen, "4321-the-pin")
+
+	// a file: enter picks it, as the cursor is on it
+	saved := func(string) bool {
+		_, err := os.Stat(statePath)
+		return err == nil
+	}
+	res = startWith(t, func() error { return nil }, statePath, []step{
+		{until: listed, keys: "\r"},
+		{until: saved, keys: "\x03"},
+	}, token)
+	assert.Equal(t, exitOK, res.code, res.errOut)
+	assert.Contains(t, tuitest.Plain(res.screen), "Files in use")
+	store, err := state.Load(statePath)
+	require.NoError(t, err)
+	assert.Equal(t, token, store.Selected(state.KindCrypto), "the pick was saved")
+	assert.Equal(t, dir, store.Folder(state.KindFolder))
+	raw, err := os.ReadFile(statePath)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "the-pin")
+}
+
+func TestRunAndQuit(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), state.FileName)
+	store := state.New(path)
+	store.Select(state.KindCrypto, "/etc/pki/crypto-of-the-test.yaml")
+	require.NoError(t, store.Save())
+
+	// ctrl+c
+	res := start(t, path, "\x03")
+	assert.Equal(t, exitOK, res.code, res.errOut)
+	assert.Empty(t, res.out, "the screen is not drawn on the standard output")
+	assert.Empty(t, res.errOut)
+	assert.Equal(t, 1, res.opened)
+	assert.Equal(t, 1, res.released)
+
+	screen := tuitest.Plain(res.screen)
+	assert.Contains(t, screen, "xpkitui "+version.Current().Build)
+	assert.Contains(t, screen, "[Home]")
+	assert.Contains(t, screen, "/etc/pki/crypto-of-the-test.yaml", "the state of the last run is shown")
+	assert.Contains(t, screen, "┌")
+
+	// --ascii
+	res = start(t, path, "\x03", "--ascii")
+	assert.Equal(t, exitOK, res.code, res.errOut)
+	screen = tuitest.Plain(res.screen)
+	assert.Contains(t, screen, "+-----")
+	assert.NotContains(t, screen, "┌")
+}
+
+func TestStateProblems(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), state.FileName)
+	require.NoError(t, os.WriteFile(path, []byte("version: 99\n"), 0o600))
+
+	res := start(t, path, "\x03")
+	assert.Equal(t, exitOK, res.code, "the program runs without its state")
+	assert.Contains(t, tuitest.Plain(res.screen), "The remembered state was not loaded")
+
+	// both problems of a start are on the screen
+	res = startWith(t, func() error { return errors.New("not permitted") }, path, []step{{keys: "\x03"}})
+	assert.Equal(t, exitOK, res.code)
+	screen := tuitest.Plain(res.screen)
+	assert.Contains(t, screen, "Core files are not disabled: not permitted; The remembered state")
+}
+
+func TestNoTerminal(t *testing.T) {
+	t.Parallel()
+	var errOut bytes.Buffer
+	code := run(config{
+		args:   []string{"xpkitui"},
+		out:    io.Discard,
+		errOut: &errOut,
+		open:   func() (terminal, error) { return terminal{}, errors.New("xpkitui needs a terminal: no tty") },
+		harden: func() error { return nil },
+		// nothing of the test is read from or written to the folders of
+		// the user
+		statePath: filepath.Join(t.TempDir(), state.FileName),
+		logBase:   t.TempDir(),
+	})
+	assert.Equal(t, exitError, code)
+	assert.Equal(t, "xpkitui needs a terminal: no tty\n", errOut.String())
+}
+
+func TestOpenState(t *testing.T) {
+	// not parallel: the test changes the environment
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	store, notice := openState("")
+	assert.Empty(t, notice)
+	assert.Equal(t, filepath.Join(dir, "xpkitui", state.FileName), store.Path())
+
+	// no configuration directory: the state is kept for the run
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("HOME", "")
+	store, notice = openState("")
+	assert.Contains(t, notice, "Nothing will be remembered")
+	assert.Empty(t, store.Path())
+}

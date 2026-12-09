@@ -1,0 +1,64 @@
+package kit
+
+import (
+	"context"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/cockroachdb/errors"
+)
+
+// ErrBusy is the reason an operation was not started: another one runs.
+var ErrBusy = errors.New("another operation is running")
+
+// Operation is work that takes time: a call into a library that may wait
+// for a device or the network. The root model runs one operation at a
+// time, on a goroutine of its own, and keeps the function that cancels it.
+//
+// A workspace starts one with StartOperation and knows that it runs until
+// the message of Run or of Failed comes back to it.
+type Operation struct {
+	// Title says what runs, for the header and the log: "Generate key".
+	Title string
+	// Run does the work and returns the message with the result. It gives
+	// ctx to every call that takes one; when ctx has ended, the result is
+	// the error of the context. The message goes to every workspace, so
+	// its type belongs to the workspace that starts the operation.
+	Run func(ctx context.Context) tea.Msg
+	// Failed makes the message that is given in place of the result when
+	// Run gave none: the operation was not started because another one
+	// runs (ErrBusy), or Run panicked. The footer has the reason in both
+	// cases; without Failed the workspaces get no message.
+	Failed func(err error) tea.Msg
+}
+
+// StartOperationMsg asks the root model to run an operation.
+type StartOperationMsg struct {
+	// Operation is what to run.
+	Operation Operation
+}
+
+// StartOperation returns the command that runs op.
+func StartOperation(op Operation) tea.Cmd {
+	return func() tea.Msg { return StartOperationMsg{Operation: op} }
+}
+
+// CancelOperationMsg asks the root model to end the context of the
+// operation that runs. The operation still returns its result.
+type CancelOperationMsg struct{}
+
+// CancelOperation returns the command that cancels the running operation.
+// A workspace gives it for esc while its operation runs.
+func CancelOperation() tea.Cmd {
+	return func() tea.Msg { return CancelOperationMsg{} }
+}
+
+// LogLevelMsg tells the root model the level of the log, for the header.
+type LogLevelMsg struct {
+	// Level is the name of the level.
+	Level string
+}
+
+// SetLogLevel returns the command that shows level in the header.
+func SetLogLevel(level string) tea.Cmd {
+	return func() tea.Msg { return LogLevelMsg{Level: level} }
+}

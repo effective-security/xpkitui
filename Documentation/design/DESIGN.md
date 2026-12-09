@@ -1,0 +1,891 @@
+# xpkitui: design
+
+**Status:** Accepted, 2026-12-08. Implementation has started;
+[PLAN.md](../../PLAN.md) says which parts exist.
+
+Facts about `xpki` refer to module `github.com/effective-security/xpki/v2` at
+commit `b4ab8ad` (`.VERSION` v2.1), read on 2026-12-08.
+
+## 1. Purpose and scope
+
+`xpkitui` is a terminal UI for `xpki`. It has three jobs:
+
+1. **Key ceremony.** Guide an operator through creating root and CA keys and
+   certificates on an HSM or KMS, validate every input before a key is
+   touched, and leave an evidence package: the plan, the configuration, the
+   `xpki` logs, the transcript of what was done, and the results. The first
+   user is `trustyca`, whose Root, Level 1 and Level 2 CAs are created today
+   by `.project/gen_certs.sh` around `hsm-tool`. A key and its certificate
+   are made in two separate executions, and every signature is approved by a
+   typed word. Specified in [ceremony.md](ceremony.md).
+2. **Configuration and profiles.** Load, validate, generate and edit the
+   files a ceremony depends on: token configurations, the crypto
+   configuration of an application, CSR profiles and CA configurations with
+   certificate profiles.
+3. **Everything `hsm-tool` and `xpki-tool` do**, interactively: keys, CSRs,
+   certificates, CRLs and OCSP.
+
+A second release adds a version check and self-upgrade (section 13).
+
+### Why validation is the center of the design
+
+A root certificate cannot be corrected after the ceremony. The development
+root of `trustyca` shows the kind of mistake that has to be caught before:
+its CSR profile says
+
+```yaml
+common_name: "Test Trusty Root CA"
+names:
+  - C: US
+    L: WA
+    O: trusty.com
+```
+
+and the certificate it produced has the subject `CN=Test Trusty Root CA`.
+The keys of `csr.X509Name` are lowercase (`c`, `l`, `o`); the YAML decoder
+ignores the uppercase ones without an error. `xpkitui` reads the same files
+with the same library, and in addition decodes them strictly and shows the
+certificate a profile produces before any key exists (section 7).
+
+### Goals
+
+| ID  | Goal                                                                                                                                                                                       |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| G1  | A ceremony is planned, rehearsed without an HSM, run as separate request and signing sessions, a root in one step, with an approval before every signature, and leaves verifiable evidence |
+| G2  | Every command and flag of `hsm-tool` and `xpki-tool` has a place in the UI, and a test fails when `xpki` adds one that has none                                                            |
+| G3  | A token or crypto configuration can be written by answering questions and is proven by loading it and listing its keys                                                                     |
+| G4  | A CSR profile or CA configuration is checked strictly, edited without losing its comments, and previewed as a certificate                                                                  |
+| G5  | Secrets are not displayed, logged or written to evidence                                                                                                                                   |
+| G6  | The same binary works on a development machine with the in-memory provider and in a ceremony room on a Linux console                                                                       |
+| G7  | Total test coverage stays above the CI gate of 50%. Not every line of a screen can be tested; the packages without UI are tested as library code                                           |
+
+### Non-goals
+
+- A CA service, an RA, or anything that keeps running. `trustyca` is that.
+- Scripting. `hsm-tool` and `xpki-tool` stay the interface for automation.
+  `xpkitui` is interactive: the operator picks files and answers questions
+  instead of composing flags.
+- HSM administration: token initialization, M-of-N authentication, key
+  backup and cloning belong to the vendor tools.
+- Remote or multi-user operation.
+- Storing secrets. PINs are typed or referenced, never saved by `xpkitui`.
+- CRL signing for an offline root and key rollover ceremonies. They are
+  natural next steps and are listed in section 15.
+
+## 2. Position
+
+```mermaid
+flowchart LR
+    op([operator]) --> tui
+    subgraph xpkitui
+        tui["internal/tui<br/>screens, kit, forms"] --> ops["internal/ops<br/>operations"]
+        tui --> cer["internal/ceremony<br/>plan, engine"]
+        cer --> ops
+        cer --> ev["internal/evidence<br/>transcript, manifest"]
+        ops --> prov["internal/provider<br/>sessions, PINs"]
+        tui --> conf["internal/pkiconf<br/>configs, profiles, lint"]
+        cer --> conf
+        log["internal/logcapture"] --> ev
+    end
+    subgraph lib ["xpki/v2"]
+        cp["cryptoprov, loader"]
+        csr
+        authority
+        certutil
+        prn["x/print, oid"]
+    end
+    prov --> lib
+    ops --> lib
+    conf --> lib
+    cp --> hsm[("PKCS#35;11 token")]
+    cp --> kms[("AWS KMS, Cloud KMS")]
+    xlog["xlog"] --> log
+```
+
+`xpkitui` links the `xpki` packages and calls them in its own process. It
+does not run `hsm-tool` or `xpki-tool` and does not need them installed.
+Nothing under `xpki/v2/cmd` is part of the program; one test reads the
+command definitions there (section 4.1).
+
+The framework is Bubble Tea v2 ([framework.md](framework.md)). Command line
+parsing is `kong` with `effective-security/x/ctl`, as in the `xpki` CLIs.
+
+## 3. Architecture
+
+### 3.1 Packages
+
+| Package                  | Role                                                                                                                     | Imports Bubble Tea |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------ | ------------------ |
+| `cmd/xpkitui`            | `main`: parse the command line, call `internal/app`. No logic                                                            | no                 |
+| `internal/app`           | Wiring: settings, log capture, terminal, the program, shutdown                                                           | yes                |
+| `internal/tui`           | Root model: workspace routing, modal stack, global keys, messages                                                        | yes                |
+| `internal/tui/kit`       | Layout, focus ring, modal, file browser, table and viewer wrappers, theme, key map, `Sanitize`                           | yes                |
+| `internal/tui/form`      | Form builder; the only importer of huh                                                                                   | yes                |
+| `internal/tui/screens/*` | One package per workspace: `home`, `providers`, `keys`, `certs`, `inspect`, `profiles`, `ceremony`, `logs`               | yes                |
+| `internal/tuitest`       | Test helpers: message pump, golden files, fixed terminal sizes                                                           | yes (tests)        |
+| `internal/ops`           | One typed operation per CLI command: a request, a result, and the calls into the `xpki` packages                         | no                 |
+| `internal/provider`      | Provider sessions: load token configs, supply PINs, open and close `cryptoprov.Crypto`, list tokens                      | no                 |
+| `internal/pkiconf`       | Token config, crypto config, CSR profile and CA config: load, strict lint, generate, comment-preserving save, preview    | no                 |
+| `internal/ceremony`      | Plan schema, validation, preflight, the step engine and its state                                                        | no                 |
+| `internal/evidence`      | Session directory, hash-chained transcript, manifest, report, verification                                               | no                 |
+| `internal/logcapture`    | The `xlog` formatter that feeds the log file and the log pane; redirection of file descriptors 1 and 2                   | no                 |
+| `internal/state`         | The state file: remembered selections, recent files and folders, settings                                                | no                 |
+| `internal/filekind`      | What a file is, by its content: the kind and the one-line summary the browser shows. It recognizes and does not validate | no                 |
+| `internal/version`       | Build version (exists)                                                                                                   | no                 |
+| `internal/testenv`       | Fixture gating for integration tests (exists, from `xpki`)                                                               | no                 |
+| `internal/upgrade`       | Release 2: version check and upgrade                                                                                     | no                 |
+
+Dependency direction is one way: `tui` → `ceremony`, `ops`, `pkiconf` →
+`provider` → `xpki`. Packages that do not import Bubble Tea never do; a
+check in `make lint` enforces it, as `scripts/check-provider-deps.sh` does
+for the provider packages of `xpki`.
+
+The rule that follows: **a screen holds no PKI logic.** It turns form values
+into a request of `ops`, `pkiconf` or `ceremony`, starts it as a command, and
+renders the typed result. Everything that decides something is testable
+without a terminal, with `inmemcrypto` and `testca`.
+
+### 3.2 Runtime model
+
+```mermaid
+sequenceDiagram
+    participant O as operator
+    participant U as Update (one goroutine)
+    participant C as command (goroutine)
+    participant X as xpki
+    participant L as logcapture
+    O->>U: key press
+    U->>C: start operation (request, ctx)
+    C->>X: library call
+    X-->>L: xlog records
+    L-->>U: logLinesMsg (batched)
+    X-->>C: result or error
+    C-->>U: resultMsg
+    U->>O: View
+```
+
+- All UI state is changed in `Update`, on one goroutine. No locks in UI code.
+- An operation is a `tea.Cmd`: it runs on its own goroutine with a
+  `context.Context` and returns one result message. A workspace hands it to
+  the root model (`kit.StartOperation`), which keeps the cancel function.
+  `esc` in the workspace whose operation runs cancels the context
+  (`kit.CancelOperation`); the operation still returns, and its result is
+  shown. `xpki` v2 takes a context on every provider call and on the
+  signing path.
+- One operation runs at a time. A PKCS#11 session and an operator both
+  benefit from that, and the transcript stays linear. A second operation is
+  refused while one runs, and the header names the one that runs.
+- A panic inside an operation (a vendor module, a wrapper) does not end the
+  program: it is logged with its trace and shown as the failure of the
+  operation, so that a ceremony session can still be closed with its
+  evidence.
+- `ctrl+c` while an operation runs asks first. The second press cancels the
+  context and quits; it does not wait for a library that does not return.
+- Log records reach the UI through `Program.Send`, batched (one message per
+  50 ms at most), so a burst of DEBUG lines cannot starve key presses.
+- A message filter (`tea.WithFilter`) passes operator decisions (confirm,
+  cancel, choice) to the transcript when a ceremony session is open.
+
+### 3.3 Provider sessions
+
+`internal/provider` owns the `*cryptoprov.Crypto` of the program.
+
+- **Open** takes what the operator picked in the browser (section 5.5): a
+  crypto configuration (`loader.CryptoConfig`: `default`, `providers`,
+  `pkcs11_manufacturers`), or one token configuration as the default
+  provider and any number of additional ones. They are what `--cfg` and
+  `--crypto` are to `hsm-tool`. The in-memory provider needs no file.
+- **PINs.** A token configuration whose `pin` is empty is asked for
+  interactively. To pass a typed PIN, `provider` reads the file with
+  `cryptoprov.LoadTokenConfig`, wraps the returned `TokenConfig` with the
+  PIN, and calls the exported loader of the provider type:
+  `crypto11.LoadProvider`, `awskmscrypto.KmsLoader`,
+  `gcpkmscrypto.KmsLoader`, `inmemcrypto.Loader`. `SoftHSM` and the names in
+  `pkcs11_manufacturers` are PKCS#11. The providers are then joined with
+  `cryptoprov.New` and `Add`. Nothing is written to disk. (Upstream request
+  U1 would replace the type switch by one call.)
+- **One login attempt per decision.** A wrong PIN decrements the retry
+  counter of a token, and a locked token ends a ceremony. `provider` never
+  retries a login by itself; the UI shows the PKCS#11 error and the operator
+  starts each further attempt deliberately.
+- **Module trust.** Loading a PKCS#11 module runs its code in this process.
+  Before the first load of a module path the UI shows the path, owner, mode
+  and SHA-256 of the file and asks for confirmation; a ceremony records
+  them.
+- **Close** on exit and before another configuration is opened: every
+  provider with `Close() error` is closed, as `cryptoprov.Load` does on
+  failure.
+- **Reduced builds.** A provider the build left out fails with
+  `cryptoprov.ErrProviderExcluded`; the message is shown as it is, and the
+  About screen lists what the binary was built with (cgo, `xpki_without_*`).
+
+### 3.4 Terminal, output and logs
+
+- The UI is drawn on the controlling terminal, opened explicitly. File
+  descriptors 1 and 2 are redirected to files while the screen is on, so
+  that a PKCS#11 module that prints (some vendor libraries do) cannot
+  corrupt the screen, and what it printed is kept. The descriptors point at
+  the files themselves, with no pipe and no copy in the program: what was
+  written is there after a crash, the trace of a panic of Go included. The
+  streams are restored before the program prints its last words.
+- `xlog` gets its JSON formatter over a writer of `internal/logcapture`.
+  The writer appends each line to the log file and keeps the last lines in
+  memory for the Logs workspace. The standard `log` package already goes
+  through `xlog`.
+- In a ceremony session these files are in the session directory. Otherwise
+  each run has its own set under `xpkitui/logs` in `os.UserCacheDir()`, and
+  the sets of the last ten runs are kept.
+- Levels: `INFO` by default, `DEBUG` during a ceremony, selectable in About
+  and remembered (the `-D` and `-l` of `hsm-tool`).
+- The capture layer replaces every PIN typed in this run by `<redacted>`
+  before a line is stored. `xpki` does not log PINs or keys; this is the
+  second line of defense, for a vendor library or a future regression. A
+  secret shorter than four characters is not replaced, since it cannot be
+  told from ordinary text, and the operator is told so.
+- What a library writes to file descriptor 1 or 2 does not pass the capture
+  layer. A ceremony session scans these two files for the PINs of the run
+  before it is sealed, and replaces what it finds.
+- Everything that comes from outside the program and is drawn on the screen
+  goes through `kit.Sanitize`: file content, certificate fields, key labels,
+  error text, log lines. Control characters and escape sequences are shown
+  as visible escapes, so a certificate subject cannot move the cursor or
+  repaint a confirmation dialog.
+
+## 4. Operations: parity with the CLIs
+
+### 4.1 Why not run or import the CLIs
+
+| Approach                                                | Problem                                                                                                                                                                                                                       |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Run `hsm-tool` and `xpki-tool` as processes             | Two more binaries to install and trust; text output to parse; a PKCS#11 login per command; the PIN must be in a file                                                                                                          |
+| Import `xpki/v2/cmd/*/cli` and call the command structs | Text output only; `Cli.Context()` is always `context.Background()`, so nothing can be cancelled; providers load from file paths only; `AfterApply` replaces the global `xlog` formatter; `cmd` packages are not a library API |
+| **Call the library packages through `internal/ops`**    | The orchestration of each command is written again: 20 to 80 lines each, since `authority.NewRoot`, `NewIssuer`, `Issuer.Sign`, `csr.Provider`, `certutil` bundler and `x/print` do the work                                  |
+
+The third is chosen: every operation is a call into `cryptoprov`, `csr`,
+`authority`, `certutil` and `x/print`, made in the process of `xpkitui`.
+
+- **The parity test** keeps "every command" true. A test of `internal/ops`
+  builds the `kong` model of both CLIs from the exported command structs of
+  `xpki/v2/cmd/hsm-tool/cli` and `cmd/xpki-tool/cli`, and compares every
+  command and flag with a table in `ops` that names the request field with
+  the same function. A command or flag without an entry fails the test, so
+  a dependency update that adds `--something` to `hsm-tool` cannot be merged
+  until the UI offers it or the table says why not. The import is in a
+  `_test.go` file: the test reads Go types and runs no binary, and nothing
+  of `cmd` is linked into `xpkitui`.
+- **What is shown and recorded is the request:** the operation and its
+  parameters, on the review page of a form and in a ceremony transcript. It
+  never contains a secret. `xpkitui` does not print command lines of the
+  CLIs: none is run, and a line that was not run is not evidence.
+
+### 4.2 Shape of an operation
+
+```go
+// Package ops
+type GenerateKeyRequest struct {
+    Provider ProviderRef // default, or manufacturer and model
+    Label    string      // a trailing * adds a time stamp and random suffix
+    Algo     string      // RSA, ECDSA, ML-DSA
+    Size     int
+    Purpose  csr.KeyPurpose
+    Output   string      // optional file
+    Force    bool
+}
+
+type GenerateKeyResult struct {
+    KeyID  string
+    Label  string // as created
+    URI    string // pkcs11: URI of a key that stays in the provider
+    KeyPEM []byte // only for an exportable key (in-memory provider)
+    Public string // PEM
+}
+
+func (r *Runner) GenerateKey(ctx context.Context, req *GenerateKeyRequest) (*GenerateKeyResult, error)
+func (req *GenerateKeyRequest) Validate() error  // no provider needed
+```
+
+An operation in which a key signs also takes an approval (section 5.6).
+
+Every operation follows this pattern: a request that validates without a
+provider (so a form can show errors as the operator types), a typed result,
+and errors wrapped with `cockroachdb/errors`. Results that the
+CLIs print as text (`cert info`, `crl info`) carry the parsed object and
+render it with `x/print`, so the text is the same as the CLI's.
+
+### 4.3 Commands
+
+| CLI command               | Operation                            | Workspace and action                                                    | Library calls                                                                           |
+| ------------------------- | ------------------------------------ | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `hsm key list`            | `ListKeys`                           | Keys: the table and its filter bar                                      | `KeyManager.ListKeys` by page, `TokenManager.ListTokens`                                |
+| `hsm key info`            | `KeyInfo`                            | Keys: detail pane                                                       | `KeyManager.KeyInfo`                                                                    |
+| `hsm key generate`        | `GenerateKey`                        | Keys: Generate                                                          | `csr.KeyRequest.Generate`, `IdentifyKey`, `ExportKey`                                   |
+| `hsm key remove`          | `DestroyKey`                         | Keys: Destroy                                                           | `KeyManager.DestroyKey`                                                                 |
+| `csr create`              | `CreateCSR`                          | Certificates: New request                                               | `csr.KeyRequest.Generate`, `csr.Provider.SignRequest`                                   |
+| `csr gen-cert`            | `CreateCSR`, `SignCSR`, `CreateRoot` | Certificates: Issue, which runs New request and Sign a request in a row | The calls of both; `authority.NewRoot` for a self-signed one                            |
+| `csr sign`                | `SignCSR`                            | Certificates: Sign a request                                            | `authority.NewIssuer`, `Issuer.Sign`                                                    |
+| `xpki-tool csr-info`      | `CSRInfo`                            | Inspect                                                                 | `x509.ParseCertificateRequest`, `print.CertificateRequest`                              |
+| `xpki-tool cert info`     | `CertInfo`                           | Inspect                                                                 | `certutil.ParseChainFromPEM`, `print.Certificates`                                      |
+| `xpki-tool cert validate` | `ValidateCert`                       | Inspect: Validate                                                       | `certutil.NewBundlerFromPEM`, `ChainFromPEMContext`, `BuildBundle`, OCSP and CRL checks |
+| `xpki-tool crl info`      | `CRLInfo`                            | Inspect                                                                 | `x509.ParseRevocationList`, `print.CertificateList`                                     |
+| `xpki-tool crl fetch`     | `FetchCRL`                           | Inspect: Fetch CRL                                                      | HTTP with context and timeout                                                           |
+| `xpki-tool ocsp info`     | `OCSPInfo`                           | Inspect                                                                 | `certutil.ParseOCSPResponse`, `print.OCSPResponse`                                      |
+| `xpki-tool ocsp fetch`    | `FetchOCSP`                          | Inspect: Fetch OCSP                                                     | `certutil.CreateOCSPRequest`, `ParseOCSPResponseForCert`, `VerifyOCSPResponder`         |
+
+The flag by flag mapping is in the [appendix](#appendix-flags-to-fields).
+
+Where the UI does more than the CLI:
+
+- **A request and its signature are two operations.** `csr gen-cert` creates
+  a key and signs its certificate in one command. Here that is New request
+  followed by Sign a request, and Issue runs the two in a row for a
+  certificate that needs no ceremony. A ceremony does not offer Issue: its
+  two halves are separate sessions ([ceremony.md](ceremony.md), section 2).
+- **Every signature needs a typed approval** (section 5.6).
+- **Inspect detects the kind of a file** (certificate or chain, CSR, CRL,
+  OCSP response, private key reference) and opens the matching view. Input
+  is a file or pasted PEM, which stands for the `-` (stdin) of the CLIs.
+- **Destroy asks for the key label to be typed**, after showing the key, its
+  token and the certificates of the session that use it.
+- **Keys shows a page at a time** and loads the next on demand
+  (`ListKeysRequest.PageSize`, `NextPageToken`), so an account with
+  thousands of KMS keys does not block the screen.
+- **A CA key exported in plain is called out.** When the selected provider
+  returns key bytes for a CA profile, the result screen says so in the
+  warning color; a ceremony refuses it outside a rehearsal.
+
+## 5. User interface
+
+### 5.1 Layout
+
+The minimum terminal is 80 by 24. Below that the UI shows a message and
+nothing else.
+
+```text
+ xpkitui v0.1.42    SoftHSM/xpki_ceremony (pkcs11, local)         INFO  12:04Z
+ Ceremony  Providers  [Keys]  Certificates  Inspect  Profiles  Logs
++------------------------------------------------------------------------------+
+| Token: xpki_ceremony (serial 5d2c…)   Filter: type=RSA,ECDSA,ML-DSA  state=… |
+|                                                                              |
+|   ID                 Label                       Type    Size  Usage  State  |
+| > 9f3a…c21           prod_root_20261208_ab12     ML-DSA    65  sign   enabled|
+|   77b0…e04           prod_l1_ca_20261208_9c1f    ML-DSA    44  sign   enabled|
+|                                                                              |
++------------------------------------------------------------------------------+
+| ID     9f3a…c21                    URI  pkcs11:manufacturer=SoftHSM;model=…  |
+| Meta   parameter_set=ML-DSA-65                                               |
++------------------------------------------------------------------------------+
+ enter details  g generate  d destroy  / filter  r reload  ? help  ctrl+c quit
+```
+
+- **Header:** version, the default provider (manufacturer, model, type,
+  region) or `no provider`, the log level, the time in UTC. During a
+  ceremony the header carries the session name and a marker that cannot be
+  missed (`CEREMONY` or `REHEARSAL`).
+- **Workspace bar**, **body**, and a **footer** with the keys of the focused
+  element and a one-line status.
+- **Modals** (confirmation, PIN, file picker, error) are drawn over the body
+  with the Lip Gloss compositor. One modal has the focus; `esc` closes it.
+
+### 5.2 Workspaces
+
+| Workspace    | Content                                                                                                                                                                                                                          |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Home         | First screen: the selections in use (crypto configuration, CA configuration, ceremony plan) with open and change, recent files and folders, and the common entries: start a ceremony, open a configuration, look at a folder     |
+| Ceremony     | Plans (new from a template, open), rehearsal, execution, sessions (resume, verify). [ceremony.md](ceremony.md)                                                                                                                   |
+| Providers    | Loaded providers and their tokens; open a configuration; the configuration wizard; validate; disconnect                                                                                                                          |
+| Keys         | Section 5.1                                                                                                                                                                                                                      |
+| Certificates | New request, Sign a request, and Issue, which runs both in a row. Each is a form, a review page with the approval of section 5.6, and a result page                                                                              |
+| Inspect      | The folder browser of section 5.5 with the kind and a summary of every file; certificate, CSR, CRL and OCSP views with a chain tree; Validate, Fetch CRL, Fetch OCSP. Pasted PEM is accepted too                                 |
+| Profiles     | CSR profiles and CA configurations: open, lint, edit, preview, save                                                                                                                                                              |
+| Logs         | The `xpki` log of this run: level filter, follow, the whole record of a line; search                                                                                                                                             |
+| About        | Version, build information, compiled providers, settings (log level, ASCII borders from the next start; HTTP timeout and proxy with the fetches of Inspect), Forget (delete the remembered state); in release 2 the update check |
+
+### 5.3 Keys
+
+Bindings live in one key map (`internal/tui/kit`), are shown in the footer
+and on the help screen (`?`), and are the same on every screen:
+
+| Key                    | Action                                                               |
+| ---------------------- | -------------------------------------------------------------------- |
+| `tab`, `shift+tab`     | Next and previous element or field                                   |
+| arrows, `pgup`, `pgdn` | Move in a list, table, tree or viewer                                |
+| `enter`                | Open, confirm the focused button                                     |
+| `esc`                  | Close the modal, leave the form, cancel the running operation        |
+| `f2` to `f10`          | Workspaces, in the order of the bar                                  |
+| `/`                    | Filter or search in the focused list or viewer                       |
+| `?` (or `f1`)          | The list of the keys; `f1` while a field is typed in                 |
+| `ctrl+l`               | Toggle the log pane under the body                                   |
+| `ctrl+c`               | Quit, after confirmation when an operation runs or a session is open |
+
+Function keys are used for the workspaces because letters and digits must
+type into fields. The compatibility pass (PLAN, M7) checks them on the Linux
+console, a serial `vt220`, `tmux` and `screen`; the workspace bar can also be
+reached with `tab` from the top of a screen.
+
+No action depends on the mouse or on color alone. With `NO_COLOR` or a
+terminal without colors, state is carried by text (`[FAILED]`, `[ok]`);
+`--ascii` replaces box drawing characters.
+
+### 5.4 Forms
+
+Forms are built with `internal/tui/form` from a declaration: fields, their
+validation and how options depend on other fields.
+
+- Validation is the `Validate()` of the request the form fills, per field
+  and on submit, so the form and the operation cannot disagree.
+- Dependent options: the sizes of an algorithm (RSA 2048, 3072, 4096; ECDSA
+  256, 384, 521; ML-DSA 44, 65, 87), the profiles of the loaded CA
+  configuration, the tokens of the selected provider.
+- A file or folder is picked, not typed into the form: its field opens the
+  browser of section 5.5 in the folder used last for that kind of file,
+  with the last choice selected. A location is typed in the browser, which
+  completes names.
+- A secret field is masked: its characters are drawn as `*`, and the
+  review page says only whether it is set. Its value is registered with
+  `logcapture` for redaction before the form hands its values over.
+- No field reads the clipboard of the system (`ctrl+v` of a text input
+  would run a program for that). Text is pasted by the terminal, and what
+  is typed or pasted loses every character that could not be drawn safely.
+- Every form ends in a **review page**: the values, the files that are read
+  (and whether they are there) and the files to be written (and whether
+  they exist). Nothing that changes a provider or a file runs before it,
+  and it cannot be confirmed while a file is missing or the request is not
+  valid.
+
+### 5.5 Files, folders and remembered selections
+
+The CLIs take their inputs as flags. `xpkitui` takes them by selection: no
+input of an operation is a start-up flag.
+
+**The browser.** One component is used wherever a file or folder is needed:
+as a modal of a form, and as the left side of Inspect.
+
+- It lists a folder and moves through folders; `/` filters by name.
+- `g` opens a line in which a location is typed or pasted: a folder is
+  opened, and a file is shown in its folder with the cursor on it. `tab`
+  completes a name, `~` is the home folder, and a location that is not
+  absolute is in the folder the browser shows.
+- It recognizes what a file is by its content, not its name: token
+  configuration, crypto configuration, CA configuration, CSR profile,
+  ceremony plan, certificate or chain, CSR, CRL, OCSP response, key
+  reference, and the directory of a ceremony session.
+- Next to the name it shows the kind and a one-line summary: the subject and
+  expiry of a certificate, the common name and key of a CSR profile, the
+  manufacturer and model of a token configuration, the profile names of a CA
+  configuration.
+- A picker of a form marks the kind it asks for and dims the rest.
+- The kinds are recognized by `internal/filekind`, which the browser is
+  given as a function: `internal/tui/kit` knows nothing about PKI.
+- A preview pane shows the selected file as its workspace would: the parsed
+  certificate, the lint findings of a profile.
+- To recognize a file the browser reads its beginning. The whole file is
+  parsed for the summary when it is small, and otherwise only when it is
+  selected: a CRL can be many megabytes. Browsing loads nothing into a
+  provider.
+
+**Selections.** The files in use are the selections of the program: the
+crypto configuration (or the token configurations), the CA configuration,
+the CSR profile folder, the output folder and the ceremony plan. Home shows
+them, and every form starts from them.
+
+**The working folder.** When the program was given a path, or a folder was
+looked at with `o`, that folder is the one the run works in: Home shows it,
+and the browser of every selection starts in it, whatever was remembered
+from an earlier run. Once the browser of a selection was left in another
+folder, it comes back to that one. Without a working folder a browser
+starts in the folder remembered for its selection, then in the folder of
+the file in use, then where a browser was left last.
+
+**What is remembered.** `xpkitui` keeps a state file, `xpkitui/state.yaml`
+under `os.UserConfigDir()` (`~/.config` on Linux), with mode 0600:
+
+- the selections;
+- for each kind of file, the files used last, most recent first, and the
+  folder the browser was in;
+- the last values of form fields that are choices: the certificate profile,
+  the key algorithm and size, the token;
+- the settings of About.
+
+Rules:
+
+- Paths and choices only. Never a PIN, never the content of a file.
+- Remembered is not loaded. On start, opening the last crypto configuration
+  is the default action of Home, one key press away. It is not done for the
+  operator: it loads a PKCS#11 module and may spend a login attempt.
+- A remembered file is read and linted again each time it is used. One that
+  is gone is shown as missing and is not replaced by another silently.
+- A ceremony does not depend on the state file. Its plan names every file
+  and the session records their digests; the state only remembers which plan
+  was open.
+- The file is written atomically when a selection changes. When it cannot be
+  written, `xpkitui` works without remembering and says so once. Forget in
+  About deletes it.
+
+The command line is `xpkitui [path]`, with a file or folder to open in the
+browser. The flags are `--version`, `--help` and `--ascii`, which is needed
+when the screen is unreadable before About can be reached. `xpkitui ceremony
+verify <directory>`, and in release 2 `version --check` and `upgrade`, are
+commands without the UI.
+
+### 5.6 Approval before a signature
+
+No key signs because a button had the focus. Before every operation in which
+a key of a provider signs, the operator types the word `approve`:
+
+- creating a certificate request: the new key signs the request;
+- creating a root: the new key signs its request and its own certificate,
+  with one approval for both, since the library does both in one call;
+- signing a certificate: the issuing key signs.
+
+The prompt is the last element of the review page. It shows what is signed
+(subject, names, profile, validity, and the SHA-256 of the request), the key
+that signs (provider, label, ID, and the subject of its certificate; for a
+key that is created, the provider and the label it gets), and one input
+line. Anything but the word, compared without regard to case, leaves
+the prompt open and starts nothing. `esc` cancels.
+
+- One approval is one signature. There is no "approve all", and an approval
+  is not remembered.
+- An approval belongs to the request it was typed for. `ops` computes a
+  digest of the request; a function that signs takes the approval as an
+  argument and returns `ErrNotApproved` when it is missing or was given for
+  another request. So a screen cannot skip the prompt, and the rule is
+  tested without a UI:
+
+  ```go
+  // Approve returns the approval of req when word is the approval word.
+  func Approve(req Signing, word string) (Approval, error)
+
+  func (r *Runner) SignCSR(ctx context.Context, req *SignCSRRequest, a Approval) (*SignCSRResult, error)
+  ```
+
+- Entering a PIN is not an approval. The login opens the token; each
+  signature is approved on its own.
+- In a ceremony session every approval is a record of the transcript: the
+  step, the key and the digest of what was approved.
+
+## 6. Provider configuration
+
+The files are those of `xpki`:
+
+- a **token configuration**, JSON (`Manufacturer`, `Model`, `Path`,
+  `TokenSerial`, `TokenLabel`, `Pin`, `Attributes`) or YAML (`manufacturer`,
+  `model`, `path`, `token_serial`, `token_label`, `pin`, `attributes`);
+- a **crypto configuration** (`cryptoprov/loader.CryptoConfig`): `default`,
+  `providers`, `pkcs11_manufacturers`, with locations relative to the file.
+  It is what `trustyca` embeds as `crypto_provider`.
+
+### 6.1 Validate an existing configuration
+
+Three levels, each shown with its result:
+
+| Level  | Checks                                                                                                                                                                                                                      |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Syntax | Strict decoding: an unknown key is an error with its line. JSON or YAML by extension, as the library decides                                                                                                                |
+| Static | The rules below. No provider is loaded                                                                                                                                                                                      |
+| Live   | Load the provider, log in, list the tokens, list one page of keys. The result is the table of providers with type and region and the token list, which is what `hsm-tool hsm key list` proves in `make hsmconfig` of `xpki` |
+
+Static rules:
+
+- **PKCS#11:** `path` names a file that exists and is not writable by group
+  or others; a serial or a label is set; a `file:` PIN exists and has mode
+  0600. A `path` that is not absolute is a warning: the dynamic loader then
+  decides which file is loaded.
+- **AWS KMS:** `attributes` parse by the rules of the provider. Without
+  `Region` the SDK chain decides the region, which is reported as a note.
+- **Cloud KMS:** `Keyring` is `projects/P/locations/L/keyRings/R`.
+- **All:** a manufacturer that no provider registers must be in
+  `pkcs11_manufacturers`. Two configurations with the same manufacturer and
+  model are an error (`ErrDuplicateProvider`).
+
+### 6.2 The configuration wizard
+
+1. Provider type: PKCS#11 token, AWS KMS, Google Cloud KMS, in memory.
+2. Type specific questions:
+   - **PKCS#11:** module path (the file picker starts in the usual library
+     directories); the token, chosen from the tokens the module reports
+     (upstream request U2; until it exists, label or serial are typed); the
+     manufacturer name, with the note that a name other than `SoftHSM` is
+     added to `pkcs11_manufacturers`; the PIN source: ask at load
+     (recommended for a ceremony), `file:<path>`, or a literal in the file
+     (with a warning).
+   - **AWS KMS:** region, optional endpoint, model name, and the listing
+     attributes (`TagSearch`, `TaggingEndpoint`, `LabelSearch`,
+     `DescribeConcurrency`, `MetadataCacheSize`) under "advanced".
+     Credentials come from the SDK
+     chain and are not asked for.
+   - **Google Cloud KMS:** key ring resource name, optional endpoint.
+3. Format (YAML or JSON) and location; optionally add it to a crypto
+   configuration as default or additional provider.
+4. Review: the file content and the validation of section 6.1, the live
+   level included.
+5. Save: atomically, mode 0600, never over an existing file without
+   confirmation. The saved file becomes the selection.
+
+## 7. Profiles
+
+Two kinds of file:
+
+- a **CSR profile** (`csr.CertificateRequest`): `common_name`, `names` (`c`,
+  `st`, `l`, `o`, `ou`, `email`, `serial_number`), `serial_number`, `san`,
+  `key` (`label`, `algo`, `size`, `purpose`), `extensions`;
+- a **CA configuration** (`authority.Config`): `profiles`, a map of
+  certificate profiles (`issuer_label`, `usages`, `ca_constraint`, `expiry`,
+  `backdate`, `extensions`, `allowed_extensions`, the `allowed_*` name
+  policies, `allowed_fields`, `policies`, `allowed_key_algorithms`, roles),
+  and optionally `authority.issuers`.
+
+### 7.1 Lint
+
+`pkiconf` loads a file the way the library does (`authority.LoadConfig`
+with its environment expansion, or the decoder of `hsm-tool csr` for a CSR
+profile), and then again strictly. Findings have a severity, a location and
+a suggestion.
+
+| Rule                                                                                                 | Severity | Source                                    |
+| ---------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------- |
+| Unknown key; a key that differs from a known one only by case names the known one                    | error    | strict decode                             |
+| The library rejects the file                                                                         | error    | `LoadConfig`, `Validate`, `GetValue`      |
+| Key algorithm, size and purpose are not a valid combination                                          | error    | `csr.KeyRequest.Validate`                 |
+| A SAN is invalid                                                                                     | error    | `csr.ParseSAN`                            |
+| An ML-DSA key with a key usage RFC 9881 forbids                                                      | error    | the rule of `authority`                   |
+| A profile used for a CA step has no `ca_constraint.is_ca`, or lacks `cert sign`                      | error    | plan and profile together                 |
+| Path length along a planned chain: an issuer with `max_path_len: 0` signs a CA                       | error    | plan and profiles together                |
+| `issuer_label` names no issuer of the file or plan                                                   | warning  | `Config`                                  |
+| A subordinate `expiry` is longer than what is left of its issuer (the library clips it)              | warning  | `validityWindow`                          |
+| Subject without organization or country on a CA                                                      | warning  | convention                                |
+| An RSA key below 3072 bits or an ECDSA P-256 key for a root                                          | warning  | convention                                |
+| `${NAME}` in an AIA template, which the loader expands as an environment variable (use `:ISSUER_ID`) | warning  | the note in `trustyca` DESIGN section 5.1 |
+
+### 7.2 Preview
+
+A profile is previewed by issuing with it: `pkiconf` generates the key in
+`inmemcrypto`, creates the request, signs it with the profile (self-signed,
+or under an in-memory issuer built from the planned chain), and shows the
+certificate with `print.Certificate` and its extensions. The preview is
+labeled as such; its key never leaves the process. The serial number and the
+key differ from the real ones; subject, validity, usages, constraints and
+extensions are what the ceremony will produce. The uppercase `O:` of section
+1 is visible here as a certificate without an organization, next to the lint
+error that explains it.
+
+### 7.3 Editing and saving
+
+- **Form view** for the fields above; **source view** (a text area) for
+  everything else, with the lint running on every change. `ctrl+e` opens
+  `$EDITOR` on a copy and reads the result back.
+- **Comments survive.** A YAML file is kept as a `yaml.Node` tree
+  (`go.yaml.in/yaml/v3`); a form change patches the node of its field, so
+  comments and key order stay. When a change cannot be expressed as a patch
+  the file is written from the structure, and the diff shows the loss.
+- **Save shows a diff first**, writes through a temporary file and a rename,
+  and keeps the previous version as `.bak`.
+- A file that belongs to an open ceremony session is read-only.
+
+## 8. Ceremony
+
+The ceremony is specified in [ceremony.md](ceremony.md). In short:
+
+- A certificate that another key signs is made in **two executions**. A
+  **request session** creates a key and its certificate request. A
+  **signing session**, started separately, loads a request, takes the
+  issuing key the operator selects, and signs.
+- A **root** is made in **one step** of a request session: its key and its
+  self-signed certificate. No other key signs it, so a second session would
+  separate nothing. A request session loads no key and a signing session
+  creates none.
+- Every signature needs the **approval** of section 5.6.
+- A **plan** (YAML) names the crypto configuration, the CA configuration,
+  the roots, the requests (which key is created where, with which CSR
+  profile) and the signings (which request, which issuer, which certificate
+  profile).
+- **Prepare** writes and lints the plan. **Rehearse** runs all of it in
+  memory and shows every certificate it produces. A **session** runs its
+  half against the real providers, one approved step at a time, checks the
+  results and seals its evidence. **Verify** checks a sealed session later,
+  without a provider.
+- The **evidence** of a session is a directory: the frozen plan and its
+  files, the outputs, a hash-chained transcript, the `xpki` log, a manifest
+  with the digest of every file, and a report to print and sign. A signing
+  session records which request session its requests came from.
+
+## 9. Security
+
+The threats that shape the design, in the order of likelihood:
+
+| Threat                                                       | Measure                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The operator makes a mistake that a certificate then carries | Strict lint, preview, rehearsal, review pages, typed confirmation for destruction, one login attempt per decision                                                                                                                                                                                         |
+| A secret leaks                                               | PINs are masked, never in a request, the transcript, the state file or a copied configuration (a literal `pin` is replaced by `<redacted>`, a `file:` reference is kept); redaction in `logcapture`; no clipboard; core dumps disabled (`RLIMIT_CORE` 0) on start                                         |
+| Evidence is altered afterwards                               | Hash chain over the transcript, anchors of the log in the transcript, digests in the manifest, the final hash shown on screen and printed in the report for the witnesses to keep                                                                                                                         |
+| A configuration makes the program load hostile code          | Module path confirmation with digest (section 3.3); a ceremony records it                                                                                                                                                                                                                                 |
+| Content draws on the terminal                                | `kit.Sanitize` (section 3.4)                                                                                                                                                                                                                                                                              |
+| A key signs what nobody decided                              | A request and its signature are separate sessions: a request session loads no key and signs only with the key a step has just created (a request, or a root with its certificate); a signing session creates no key. Every signature needs the typed approval, which `ops` enforces and a session records |
+| A private key lands in a file                                | Key files are mode 0600 in a 0700 directory; a CA key in plain is refused in a real ceremony; the output of a provider-held key is its `pkcs11:` URI                                                                                                                                                      |
+| Unexpected network traffic                                   | `xpkitui` makes no request the operator did not start: no telemetry, no automatic update check. A ceremony session disables the fetch operations unless its plan enables them                                                                                                                             |
+| A compromised release                                        | Release 2: signed checksums verified against a key in the binary (section 13)                                                                                                                                                                                                                             |
+
+Known limits, stated so that nobody assumes otherwise: a PIN is a Go string
+while it is in use and cannot be reliably erased from memory; the evidence
+proves what this program recorded, not that the machine it ran on was
+honest; the hash chain detects changes only for someone who holds the final
+hash from the ceremony.
+
+## 10. Errors and recovery
+
+- Errors are `cockroachdb/errors`, wrapped with context, compared with
+  `errors.Is`. The UI shows the message chain; the stack goes to the log.
+- Known conditions get a sentence that says what to do:
+  `cryptoprov.ErrProviderExcluded`, `ErrKeyNotFound`, `ErrNotSupported`,
+  `ErrDuplicateProvider`, `CKR_PIN_INCORRECT`, `CKR_PIN_LOCKED`, a missing
+  token, an expired AWS credential.
+- A panic in the UI restores the terminal first (Bubble Tea does), then the
+  program writes the panic to the log file and, in a session, to the
+  transcript.
+- Files are written atomically. An interrupted ceremony is resumed from its
+  transcript ([ceremony.md](ceremony.md), "Failure and resume").
+
+## 11. Testing
+
+| Layer                        | How                                                                                                                                                                            |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ops`, `pkiconf`, `ceremony` | Unit tests with `inmemcrypto` and `testca`; table tests for validation; a function that signs fails without the approval of its request; a signing session cannot create a key |
+| `state`                      | Round trip; a missing file; a directory that cannot be written; no secret field is stored                                                                                      |
+| `evidence`                   | Round trip and tamper tests: a changed byte in any file, a removed or reordered transcript record                                                                              |
+| Screens                      | `Update` driven by messages; `View` against golden files at 80 by 24 and 120 by 40 with the color profile fixed; helpers in `internal/tuitest`                                 |
+| Whole program                | A few `teatest` runs: start, open the in-memory provider, generate a key, quit; a full rehearsal                                                                               |
+| Parity                       | The `kong` model test of section 4.1                                                                                                                                           |
+| PKCS#11                      | The softhsm2pqc fixture of `xpki` (`make hsmconfig`), gated by `internal/testenv`: provider session, key operations, a complete ceremony of the `trustyca` hierarchy           |
+| AWS KMS                      | local-kms containers as in `xpki` (`make start-local-kms`), gated the same way: a ceremony with the root on the token and the issuing CAs in KMS                               |
+| Reduced builds               | `make test-tags`: the three `xpki_without_*` tags and `CGO_ENABLED=0`                                                                                                          |
+| Race detector                | `make test RACE=true` before changes to `logcapture`, `provider` and the message path                                                                                          |
+
+The CI gate is total coverage above 50% (`MIN_TESTCOV` in
+`.github/workflows/unittest.yml`, decided 2026-12-08): not every line of a
+screen can be tested. The gate is a floor and not the measure. The packages
+that create keys, certificates and evidence (`ops`, `provider`, `pkiconf`,
+`ceremony`, `evidence`) are tested as library code, and every task of the
+plan names the tests it needs. No test runs `hsm-tool` or `xpki-tool`.
+
+`main.go` is excluded from coverage by the existing `COVERAGE_EXCLUSIONS`
+and contains nothing but the call into `internal/app`.
+
+## 12. Build and distribution
+
+- PKCS#11 needs cgo. The default build has every provider. A static build
+  without cgo (`CGO_ENABLED=0`) is a KMS-only variant.
+- Targets of the first release: linux/amd64 and linux/arm64 with cgo, and
+  darwin/arm64. Windows is not a target of the first release: the fixtures
+  and CI of `xpki` are Linux only, and the redirection of section 3.4 and
+  the terminal handling would need their own implementation and tests.
+- The binary is installed with
+  `go install github.com/effective-security/xpkitui/cmd/xpkitui@latest`, so
+  `main` moves from `cmd/` to `cmd/xpkitui/`.
+- Release builds use `-trimpath` and the version from `.VERSION` and the
+  commit count through `internal/version`, publish SHA-256 checksums, and
+  sign them. The signature scheme is an open decision (section 15, D4).
+
+## 13. Release 2: version check and upgrade
+
+- **Check.** `xpkitui version --check`, and "Check for updates" on the About
+  screen. It asks the GitHub releases API of `effective-security/xpkitui`
+  for the latest release and compares it with `internal/version`. It runs
+  only when asked.
+- **Upgrade.** `xpkitui upgrade` downloads the archive for the platform and
+  the checksum file, verifies the signature of the checksum file with a
+  public key compiled into the running binary, verifies the archive digest,
+  and replaces the executable with a rename, keeping the previous one as
+  `xpkitui.old`. It then exits and asks to be started again.
+- **Offline.** `xpkitui upgrade --from <archive> --checksums <file>` does
+  the same verification with files brought on removable media, for machines
+  without a network.
+- It refuses when the executable is not writable (installed by a package
+  manager) and prints the manual steps, and it refuses while a ceremony
+  session is open: the version of the tool is part of the evidence.
+
+## 14. Requests to xpki
+
+None of them blocks the work; the workaround is in the last column. U6,
+signing a request with its own key for a key that exists, was withdrawn on
+2026-12-08: a root is made in one step with `authority.NewRoot`.
+
+| ID  | Request                                                                                                                               | Needed for                         | Without it                                                            |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | --------------------------------------------------------------------- |
+| U1  | `cryptoprov.LoadProviderFromConfig(TokenConfig)`: the registry lookup of `LoadProvider` for a configuration that is not a file        | PIN prompt                         | `internal/provider` chooses the exported loader by provider type      |
+| U2  | `crypto11`: list the slots and tokens of a module path without a token selector and without login, through the shared module handling | Token selection in the wizard      | The operator types the token label or serial                          |
+| U3  | Strict decoding of CSR profiles in `hsm-tool csr` (unknown keys are errors)                                                           | The same safety outside `xpkitui`  | `xpkitui` lints; `hsm-tool` keeps ignoring `C:`                       |
+| U4  | Move `OCSPValidation`, `CRLValidation` and the token selection of `hsm key` from `cmd/*/cli` to library packages                      | One implementation for CLI and TUI | `ops` has its own copy, guarded by the parity test                    |
+| U5  | `KeyInfo.Meta` of `crypto11` with `CKA_EXTRACTABLE`, `CKA_SENSITIVE` and `CKA_NEVER_EXTRACTABLE`                                      | Direct proof in the evidence       | The post-check relies on `ExportKey` returning a URI and no key bytes |
+
+Reported to `trustyca`, not to `xpki`: the uppercase `names` keys of
+`etc/dev/certs/csr_profile/*.yaml` (section 1).
+
+## 15. Open decisions
+
+| ID  | Decision                                                                                                                   | Recommendation                                                                                                                                                          |
+| --- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | Framework                                                                                                                  | Bubble Tea v2 ([framework.md](framework.md))                                                                                                                            |
+| D2  | First version number                                                                                                       | Decided 2026-12-08: `.VERSION` is `v0.1`                                                                                                                                |
+| D3  | Sign the manifest of a ceremony, and with which key                                                                        | Not with a CA key created in the ceremony (a CA key signs certificates and CRLs only). Optional detached signature by an operator supplied key, after the first release |
+| D4  | Signature scheme for release checksums                                                                                     | Decide before release 1, since release 2 verifies with a key compiled into release 1                                                                                    |
+| D5  | Where the plan templates of `trustyca` live                                                                                | Built into `xpkitui` as the first template, and the plan itself in the `trustyca` repository next to `gen_certs.sh`                                                     |
+| D6  | CRL signing ceremony for an offline root; key rollover                                                                     | After the first release; not offered by `hsm-tool` today                                                                                                                |
+| D7  | Hardware and environment of the first real ceremony: HSM model, KMS, operating system and terminal of the ceremony machine | Name them before M2. Until then the references are softhsm2pqc, Kryoptic and local-kms, the fixtures of `xpki`, on a Linux console                                      |
+
+## Appendix: flags to fields
+
+The tables are the completeness check of goal G2: the function of every
+flag has a place in the UI. None of them is a flag of `xpkitui`. A flag that
+names a file is a selection made in the browser and remembered (section
+5.5); the others are fields of a form.
+
+Global flags of `hsm-tool`:
+
+| Flag          | In the UI                                                                                                                                     |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--cfg`       | Providers: Open configuration, picked in the browser and remembered: a token configuration, a crypto configuration, or the in-memory provider |
+| `--crypto`    | Providers: additional configurations, picked the same way                                                                                     |
+| `--plain-key` | "Key location: provider or in memory (plain PEM)" on Generate, New request and Issue                                                          |
+| `-D`, `-l`    | About: log level, remembered                                                                                                                  |
+| `--version`   | About, and `xpkitui --version`                                                                                                                |
+
+| Command            | Flag or argument                                                        | Field                                                                 |
+| ------------------ | ----------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `hsm key list`     | `--token`, `--serial`                                                   | Token selector                                                        |
+|                    | `--prefix`, `--label`, `--usage`, `--type`, `--tag`, `--state`, `--all` | Filter bar                                                            |
+|                    | `--limit`                                                               | Page size; further pages on demand                                    |
+| `hsm key info`     | `<id>`                                                                  | The selected row                                                      |
+|                    | `--token`, `--serial`                                                   | Token selector                                                        |
+|                    | `--public`, `--tags`                                                    | Sections of the detail pane, loaded when opened                       |
+| `hsm key generate` | `--algo`, `--size`, `--purpose`, `--label`                              | Form fields; sizes follow the algorithm                               |
+|                    | `--output`, `--force`                                                   | Output file; the overwrite confirmation on the review page            |
+| `hsm key remove`   | `<id>`, `--token`, `--serial`                                           | The selected row and token; typed confirmation                        |
+| `csr create`       | `--csr-profile`, `--key-label`, `--output`                              | Profile picker (linted, with preview), label, output prefix           |
+| `csr gen-cert`     | `--self-sign`                                                           | "Signed by: itself or a CA"                                           |
+|                    | `--ca-cert`, `--ca-key`                                                 | Issuer certificate and key (a file with a PEM key or a `pkcs11:` URI) |
+|                    | `--ca-config`, `--profile`                                              | CA configuration picker; the profile is chosen from its profiles      |
+|                    | `--csr-profile`, `--key-label`, `--san`                                 | Profile picker, label, SAN list                                       |
+|                    | `--pem-info`, `--output`                                                | Options of the result                                                 |
+| `csr sign`         | `<csr>`                                                                 | Request file or pasted PEM, shown parsed before signing               |
+|                    | `--ca-cert`, `--ca-key`, `--ca-config`, `--profile`, `--san`            | As for Issue                                                          |
+|                    | `--aia-url`, `--ocsp-url`, `--crl-url`                                  | "Issuer URLs" group                                                   |
+|                    | `--pem-info`, `--output`                                                | Options of the result                                                 |
+
+Global flag of `xpki-tool`: `--timeout` is the HTTP timeout in About.
+
+| Command         | Flag or argument                        | Field                                                                        |
+| --------------- | --------------------------------------- | ---------------------------------------------------------------------------- |
+| `csr-info`      | `<csr>`                                 | Inspect: file or paste                                                       |
+| `cert info`     | `<in>`                                  | Inspect: file or paste                                                       |
+|                 | `--not-after`, `--no-expired`           | Filter of the certificate list                                               |
+|                 | `--extensions`                          | "Extensions" toggle of the view                                              |
+|                 | `--out`                                 | "Save as" of the view                                                        |
+| `cert validate` | `<cert>`, `--ca`, `--root`              | Certificate, intermediates and roots pickers; system roots when no root file |
+|                 | `--revocation`, `--with-aia`, `--proxy` | Options of Validate; disabled in a ceremony session                          |
+|                 | `--out`                                 | "Save chain"                                                                 |
+| `crl info`      | `<in>`                                  | Inspect: file                                                                |
+| `crl fetch`     | `<cert>`, `--all`, `--proxy`            | Fetch CRL on a certificate view                                              |
+|                 | `--output`, `--print`                   | The result is shown; "Save to folder"                                        |
+| `ocsp info`     | `<in>`, `--issuer`                      | Inspect: file; issuer picker to verify the signature                         |
+| `ocsp fetch`    | `<cert>`, `--ca`, `--proxy`             | Fetch OCSP on a certificate view                                             |
+|                 | `--out`                                 | The result is shown; "Save to folder"                                        |

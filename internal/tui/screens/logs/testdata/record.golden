@@ -1,0 +1,9 @@
+ Log record 6
+
+ Time       2026-12-08T17:03:59Z
+ Level      ERROR
+ Package    pkcs11
+ Function   login
+ Message    C_Login failed: CKR_PIN_INCORRECT
+ pin        <redacted>
+ src        session.go:120

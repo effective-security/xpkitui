@@ -1,0 +1,17 @@
+
+ Files in use
+
+ > Crypto configuration  /work/crypto.yaml
+   CA configuration      /work/gone/ca-config.yaml  [missing]
+   CSR profile folder    (none)
+   Ceremony plan         (none)
+   Output folder         /work
+
+ Used last
+
+   Certificate           /work/removed.pem  [missing]
+                         /work/three.pem
+                         /work/two.pem
+   Certificate request   /work/ca.csr
+
+ A remembered file is opened when you ask for it, not at the start.

@@ -1,0 +1,19 @@
+ Pick a crypto configuration
+ /work
+
+ >  certs/                                       folder
+    Plans/                                       folder
+    zeta/                                        folder
+  * aws-kms.yaml                                 crypto config    default softhsm.yaml, 2 providers
+  * crypto.yaml                                  crypto config    default softhsm.yaml, 2 providers
+    Notes.txt
+    root.pem                                     certificate      CN=Test Root CA, CA, expires 2046-12-08
+
+
+
+
+
+
+
+
+ 7 entries, 1 hidden

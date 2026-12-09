@@ -1,0 +1,263 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/alecthomas/kong"
+	"github.com/cockroachdb/errors"
+	"github.com/effective-security/x/ctl"
+	"github.com/effective-security/xlog"
+	"github.com/effective-security/xpkitui/internal/state"
+	"github.com/effective-security/xpkitui/internal/tui"
+	"github.com/effective-security/xpkitui/internal/tui/kit"
+	"github.com/effective-security/xpkitui/internal/tui/screens/about"
+	"github.com/effective-security/xpkitui/internal/tui/screens/home"
+	"github.com/effective-security/xpkitui/internal/tui/screens/logs"
+	"github.com/effective-security/xpkitui/internal/version"
+)
+
+// The exit codes of the program.
+const (
+	exitOK    = 0
+	exitError = 1
+)
+
+// cli is the command line. No flag names an input of an operation: files
+// and folders are picked in the program and remembered.
+type cli struct {
+	Version ctl.VersionFlag `name:"version" help:"Print version information and quit" hidden:""`
+	ASCII   bool            `name:"ascii" help:"Draw borders with ASCII characters, for a terminal without box drawing characters"`
+	Path    string          `arg:"" optional:"" help:"File or folder to look at"`
+}
+
+// terminal is where the program draws and reads keys.
+type terminal struct {
+	in  io.Reader
+	out io.Writer
+	// release gives the terminal back.
+	release func()
+}
+
+// config is what a run of the program is given.
+type config struct {
+	args []string
+	// out and errOut get the output of --help and --version and the errors
+	// of the start. The screen is not drawn on them.
+	out    io.Writer
+	errOut io.Writer
+	// open returns the terminal of the screen.
+	open func() (terminal, error)
+	// harden protects the memory of the process before the screen starts.
+	harden func() error
+	// statePath is the location of the state file; when it is empty, the
+	// default location is used.
+	statePath string
+	// logBase is the directory under which the run keeps its log files;
+	// when it is empty, the default location is used.
+	logBase string
+	// redirect points file descriptors 1 and 2 at files of the run while
+	// the screen is on, so that a library that prints does not write over
+	// it. A test keeps its own streams.
+	redirect bool
+	// options are more options of the program, for tests.
+	options []tea.ProgramOption
+}
+
+// Main runs xpkitui with the given command line, the first element of which
+// is the name of the program, and returns its exit code. The screen is drawn
+// on the controlling terminal, whatever the standard streams are: out and
+// errOut get only what the program prints without a screen.
+func Main(args []string, out, errOut io.Writer) int {
+	return run(config{
+		args:     args,
+		out:      out,
+		errOut:   errOut,
+		open:     controllingTerminal,
+		harden:   disableCoreDumps,
+		redirect: true,
+	})
+}
+
+// controllingTerminal opens the terminal the program was started from. The
+// program does not use its standard streams for the screen: they may be
+// redirected, and what a library writes to them must not reach the screen.
+func controllingTerminal() (terminal, error) {
+	in, out, err := tea.OpenTTY()
+	if err != nil {
+		return terminal{}, errors.WithMessage(err, "xpkitui needs a terminal")
+	}
+	return terminal{in: in, out: out, release: func() {
+		_ = in.Close()
+		_ = out.Close()
+	}}, nil
+}
+
+func run(cfg config) int {
+	var flags cli
+	// kong calls exit for --help, --version and an error on the command
+	// line, and goes on when exit returns: the first code is the result
+	exited, code := false, exitOK
+	exit := func(c int) {
+		if !exited {
+			exited, code = true, c
+		}
+	}
+	parser, err := kong.New(&flags,
+		kong.Name("xpkitui"),
+		kong.Description("Terminal UI for xpki: key ceremonies, provider configurations, profiles, keys and certificates."),
+		kong.Writers(cfg.out, cfg.errOut),
+		kong.Exit(exit),
+		kong.Vars{"version": version.Current().String()},
+	)
+	if err != nil {
+		// the command line definition is wrong: a programming error
+		_, _ = fmt.Fprintln(cfg.errOut, err)
+		return exitError
+	}
+	_, err = parser.Parse(cfg.args[1:])
+	if !exited {
+		parser.FatalIfErrorf(err)
+	}
+	if exited {
+		return code
+	}
+
+	var lookDir, lookFocus string
+	if flags.Path != "" {
+		if lookDir, lookFocus, err = locate(flags.Path); err != nil {
+			_, _ = fmt.Fprintln(cfg.errOut, "xpkitui:", err)
+			return exitError
+		}
+	}
+
+	// what went wrong before the screen: shown on it, in one line
+	var notices []string
+	if err := cfg.harden(); err != nil {
+		notices = append(notices, "Core files are not disabled: "+err.Error())
+	}
+	store, notice := openState(cfg.statePath)
+	if notice != "" {
+		notices = append(notices, notice)
+	}
+	settings := store.Settings()
+	log, logNotices := startLog(cfg, settings.LogLevel)
+	notices = append(notices, logNotices...)
+	// ends what waits in the background when the screen is gone
+	ctx, cancel := context.WithCancel(context.Background())
+	stop := func() {
+		cancel()
+		logger.KV(xlog.NOTICE, "status", "stopped")
+		log.stop()
+	}
+
+	theme := kit.NewTheme(flags.ASCII || settings.ASCII)
+	current := version.Current()
+	logger.KV(xlog.NOTICE,
+		"status", "started",
+		"version", current.Build,
+		"runtime", current.Runtime,
+		"platform", runtime.GOOS+"/"+runtime.GOARCH,
+	)
+	for _, notice := range notices {
+		logger.KV(xlog.WARNING, "start", notice)
+	}
+	homeScreen := home.New(theme, store)
+	if lookDir != "" {
+		// the program was given a path: it starts in the browser
+		homeScreen = homeScreen.Look(lookDir, lookFocus)
+	}
+	model := tui.New(tui.Options{
+		Version:  current.Build,
+		Theme:    theme,
+		Notice:   strings.Join(notices, "; "),
+		Context:  ctx,
+		LogLevel: log.level,
+		Clock:    time.Now,
+		Workspaces: []kit.Workspace{
+			homeScreen,
+			logs.New(theme, logs.Options{
+				Context: ctx,
+				Source:  log.capture,
+				Dir:     log.dir,
+			}),
+			about.New(theme, about.Options{
+				Info: about.Info{
+					Version:  current.Build,
+					Runtime:  current.Runtime,
+					Platform: runtime.GOOS + "/" + runtime.GOARCH,
+				},
+				Store:    store,
+				Levels:   logLevels,
+				Level:    log.level,
+				SetLevel: setLevel,
+			}),
+		},
+	})
+
+	term, err := cfg.open()
+	if err != nil {
+		// the streams are the ones of the start again before a word is
+		// written to them
+		stop()
+		_, _ = fmt.Fprintln(cfg.errOut, err)
+		return exitError
+	}
+	options := append([]tea.ProgramOption{tea.WithInput(term.in), tea.WithOutput(term.out)}, cfg.options...)
+	_, err = tea.NewProgram(model, options...).Run()
+	term.release()
+	if err != nil {
+		logger.KV(xlog.ERROR, "reason", "screen", "err", err.Error())
+	}
+	stop()
+	if err != nil {
+		_, _ = fmt.Fprintln(cfg.errOut, "xpkitui:", err)
+		if log.dir != "" {
+			// what the program and the libraries wrote before the end
+			_, _ = fmt.Fprintln(cfg.errOut, "The log of the run is in", log.dir)
+		}
+		return exitError
+	}
+	return exitOK
+}
+
+// locate returns the folder to look at for a path of the command line, and
+// the name of the entry in it when the path is a file.
+func locate(path string) (dir, focus string, err error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", "", errors.WithMessage(err, path)
+	}
+	stat, err := os.Stat(abs)
+	if err != nil {
+		return "", "", errors.WithStack(err)
+	}
+	if stat.IsDir() {
+		return abs, "", nil
+	}
+	return filepath.Dir(abs), filepath.Base(abs), nil
+}
+
+// openState loads the remembered state. The program runs without it: a
+// state that cannot be located or read is empty, and the reason is returned
+// to be shown once.
+func openState(path string) (*state.Store, string) {
+	if path == "" {
+		var err error
+		if path, err = state.DefaultPath(); err != nil {
+			return state.New(""), "Nothing will be remembered: " + err.Error()
+		}
+	}
+	store, err := state.Load(path)
+	if err != nil {
+		return store, "The remembered state was not loaded: " + err.Error()
+	}
+	return store, ""
+}
