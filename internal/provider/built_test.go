@@ -43,6 +43,7 @@ func TestBuilt(t *testing.T) {
 
 	memory := built[len(built)-1]
 	assert.Empty(t, memory.Excluded, "the provider in memory is in every build")
+	assert.Equal(t, built[0].Excluded, PKCS11Excluded(), "the reason the wizard gives is the one of About")
 }
 
 // excluded returns why each provider that is left out is.

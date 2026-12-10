@@ -24,13 +24,27 @@ const (
 	busyLines = 2
 )
 
-// The texts of a review.
+// The texts of a review: what the certificate on the page is, and what of
+// it is not what will be signed.
 const (
-	// noSubject stands for the subject of a certificate that gets none.
+	// validityText follows the validity of a certificate that is not
+	// signed yet.
+	validityText = ", when signed in this minute"
+	// noSubject stands for the subject of a certificate that has none.
 	noSubject = "(none: the profile does not take the subject of the request)"
-	// ocspNoCheckText says what the profile of an OCSP responder marks.
-	ocspNoCheckText = "the certificate says that it is not checked with OCSP"
+	// fullTitle is the title of the text of the certificate.
+	fullTitle       = "The certificate in full"
+	signPreviewText = "The certificate as the library signs it now. This one was signed in the memory of this " +
+		"program, by a key that stands in for the key of the CA: its serial number and its signature are its " +
+		"own, and its dates are of this minute. Nothing else differs from what the key of the CA signs."
+	rootPreviewText = "The certificate as the library signs it now. This one was made in the memory of this " +
+		"program, since the key of the root does not exist yet: its key, the identifiers of that key (SKID, " +
+		"IKID), its serial number and its signature are its own, and its dates are of this minute. Nothing " +
+		"else differs from the root that is made."
 )
+
+// certIndent is the indent of the text of a certificate.
+const certIndent = 3
 
 // timeLayout is how a time of a certificate is shown, in UTC.
 const timeLayout = "2006-01-02 15:04 MST"
@@ -222,33 +236,51 @@ func (m Model) newKeyLines(k ops.NewKey, width int) []string {
 	return append(lines, value("Type", k.Algo+" "+strconv.Itoa(k.Size))...)
 }
 
-// profileLines describes the profile and the validity of a certificate.
-func (m Model) profileLines(p ops.ProfileInfo, notBefore, notAfter time.Time, width int) []string {
-	value := func(name, text string) []string {
-		return m.theme.ValueLines(name, text, nameWidth, width)
-	}
+// profileLine names the profile of a certificate.
+func (m Model) profileLine(p ops.ProfileInfo, width int) []string {
 	name := p.Name
 	if p.Description != "" {
 		name += ": " + p.Description
 	}
-	lines := value("Profile", name)
-	lines = append(lines, value("Usages", strings.Join(p.Usages, ", "))...)
-	lines = append(lines, value("CA", caText(p.CA, p.MaxPathLen))...)
-	if len(p.Policies) > 0 {
-		text := strings.Join(p.Policies, ", ")
-		if p.PoliciesCritical {
-			text += " (critical)"
-		}
-		lines = append(lines, value("Policies", text)...)
-	}
-	if p.OCSPNoCheck {
-		lines = append(lines, value("OCSP", ocspNoCheckText)...)
-	}
-	lines = append(lines, m.extensionLines("Sets", p.Extensions, width)...)
-	return append(lines, value("Validity", stamp(notBefore)+" to "+stamp(notAfter)+", when signed now")...)
+	return m.theme.ValueLines("Profile", name, nameWidth, width)
 }
 
-// extensionLines lists extensions that nothing else on the page describes:
+// summaryLines says in a few lines what the certificate of a review is:
+// its subject, its names, whether it is one of a CA, and its validity.
+// They are read from that certificate; the whole of it is under the page
+// (previewLines).
+func (m Model) summaryLines(c ops.CertInfo, width int) []string {
+	value := func(name, text string) []string {
+		return m.theme.ValueLines(name, text, nameWidth, width)
+	}
+	lines := value("Subject", cmp.Or(c.Subject, noSubject))
+	if len(c.Names) > 0 {
+		lines = append(lines, value("Names", strings.Join(c.Names, ", "))...)
+	}
+	lines = append(lines, value("CA", caText(c.CA, c.MaxPathLen))...)
+	return append(lines, value("Validity", stamp(c.NotBefore)+" to "+stamp(c.NotAfter)+validityText)...)
+}
+
+// previewLines draws the certificate of a review as Inspect prints one,
+// under the text that says what it is: the whole of it, on as many lines
+// as it needs, since it is what is approved. Its fields come from files:
+// every line is sanitized.
+func (m Model) previewLines(p ops.CertPreview, what string, width int) []string {
+	lines := []string{"", m.section(fullTitle)}
+	lines = append(lines, m.theme.HintLines(what, width)...)
+	lines = append(lines, "")
+	indent := strings.Repeat(" ", certIndent)
+	room := max(width-certIndent-1, 1)
+	for line := range strings.SplitSeq(strings.TrimRight(p.Text, "\n"), "\n") {
+		for part := range strings.SplitSeq(ansi.Hardwrap(kit.SanitizeLine(line), room, true), "\n") {
+			lines = append(lines, indent+part)
+		}
+	}
+	return lines
+}
+
+// extensionLines lists the extensions of a request that nothing else on
+// the page describes:
 // the identifier, the name of a known one, and the whole content in hex,
 // on as many lines as it needs: what is approved is not cut.
 func (m Model) extensionLines(name string, list []ops.Extension, width int) []string {
@@ -276,7 +308,9 @@ func (m Model) fileLines(files []string, width int) []string {
 }
 
 // reviewLines is what the operator approves: what is signed, the key
-// that signs, and the files that are written.
+// that signs, the files that are written, and for a certificate the whole
+// of it as the library signs it now. The page may be longer than the
+// screen: it scrolls, and the first lines say what matters most.
 func (m Model) reviewLines(width int) []string {
 	value := func(name, text string) []string {
 		return m.theme.ValueLines(name, text, nameWidth, width)
@@ -302,14 +336,14 @@ func (m Model) reviewLines(width int) []string {
 		r := p.root
 		lines = append(lines, m.warningLines(r.Warnings, width)...)
 		lines = append(lines, m.section("What is signed: a request, and the certificate of the key itself"))
-		lines = append(lines, value("Subject", r.Subject)...)
-		lines = append(lines, value("Issuer", "the subject: the certificate signs itself")...)
-		lines = append(lines, m.extensionLines("Takes", r.Extensions, width)...)
-		lines = append(lines, m.profileLines(r.Profile, r.NotBefore, r.NotAfter, width)...)
+		lines = append(lines, m.summaryLines(r.Preview.Certificate, width)...)
+		lines = append(lines, value("Issuer", r.Preview.Certificate.Issuer)...)
+		lines = append(lines, m.profileLine(r.Profile, width)...)
 		lines = append(lines, value("Approval ID", r.Digest)...)
 		lines = append(lines, "")
 		lines = append(lines, m.newKeyLines(r.Key, width)...)
 		lines = append(lines, m.fileLines(r.Writes, width)...)
+		lines = append(lines, m.previewLines(r.Preview, rootPreviewText, width)...)
 
 	case p.sign != nil:
 		r := p.sign
@@ -319,21 +353,10 @@ func (m Model) reviewLines(width int) []string {
 		}
 		lines = append(lines, m.warningLines(r.Warnings, width)...)
 		lines = append(lines, m.section("What is signed: a certificate"))
-		lines = append(lines, value("Subject", cmp.Or(r.Subject, noSubject))...)
-		lines = append(lines, value("Names", strings.Join(r.Names, ", "))...)
-		lines = append(lines, m.extensionLines("Takes", r.Extensions, width)...)
+		lines = append(lines, m.summaryLines(r.Preview.Certificate, width)...)
 		lines = append(lines, value("Public key", r.PublicKey)...)
 		lines = append(lines, value("Request", "SHA-256 "+r.RequestDigest)...)
-		lines = append(lines, m.profileLines(r.Profile, r.NotBefore, r.NotAfter, width)...)
-		for _, url := range []struct{ name, value string }{
-			{"CA cert at", r.AiaURL},
-			{"OCSP at", r.OcspURL},
-			{"CRL at", r.CrlURL},
-		} {
-			if url.value != "" {
-				lines = append(lines, value(url.name, url.value)...)
-			}
-		}
+		lines = append(lines, m.profileLine(r.Profile, width)...)
 		lines = append(lines, value("Approval ID", r.Digest)...)
 		lines = append(lines, "")
 		lines = append(lines, m.section("The key that signs"))
@@ -349,6 +372,7 @@ func (m Model) reviewLines(width int) []string {
 		lines = append(lines, value("CA key ID", r.Issuer.SKID)...)
 		lines = append(lines, value("CA valid", stamp(r.Issuer.NotBefore)+" to "+stamp(r.Issuer.NotAfter))...)
 		lines = append(lines, m.fileLines(r.Writes, width)...)
+		lines = append(lines, m.previewLines(r.Preview, signPreviewText, width)...)
 	}
 	return lines
 }

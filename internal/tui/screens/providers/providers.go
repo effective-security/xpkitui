@@ -15,6 +15,7 @@ import (
 	"github.com/effective-security/xpki/v2/cryptoprov"
 
 	"github.com/effective-security/xpkitui/internal/filekind"
+	"github.com/effective-security/xpkitui/internal/pkiconf"
 	"github.com/effective-security/xpkitui/internal/provider"
 	"github.com/effective-security/xpkitui/internal/state"
 	"github.com/effective-security/xpkitui/internal/tui/form"
@@ -72,6 +73,20 @@ const (
 	stageConfirm
 	// stagePIN asks for the PINs the configuration does not have.
 	stagePIN
+	// stageKind asks what kind of provider a new configuration is for.
+	stageKind
+	// stageWizard asks what a new configuration needs, in a form.
+	stageWizard
+	// stageModule asks whether the PKCS#11 module of a new configuration
+	// may be loaded to list its tokens.
+	stageModule
+	// stageTokens shows the tokens of that module, to choose one.
+	stageTokens
+	// stagePlan shows the files of a new configuration and their check,
+	// before they are written.
+	stagePlan
+	// stageFindings shows the result of the check of a configuration.
+	stageFindings
 )
 
 var (
@@ -101,6 +116,15 @@ type Options struct {
 	// Dir is the folder the run works in, when the program was given one:
 	// the browser starts there.
 	Dir string
+	// ModuleFolder returns the folder the wizard looks for a PKCS#11
+	// module in first. It is called in a command and may look at folders.
+	// Without it the usual folders of the system are tried
+	// (pkiconf.ModuleFolder).
+	ModuleFolder func() string
+	// NoPKCS11 is why the build has no PKCS#11 provider
+	// (provider.Compiled.Excluded), empty when it has one: without it the
+	// wizard cannot list the tokens of a module.
+	NoPKCS11 string
 }
 
 // session is what the workspace shows of the providers that are open.
@@ -146,8 +170,12 @@ type Model struct {
 	store   *state.Store
 	manager *provider.Manager
 	redact  func(secret string)
-	width   int
-	height  int
+	// library returns the folder a PKCS#11 module is looked for in.
+	library func() string
+	// noPKCS11 is why the build has no PKCS#11 provider, or empty.
+	noPKCS11 string
+	width    int
+	height   int
 
 	stage stage
 	// seq is the number of the last operation of the workspace; the
@@ -187,6 +215,15 @@ type Model struct {
 	session session
 	cursor  int
 
+	// wizard is the configuration wizard, in stageKind, stageWizard,
+	// stageModule, stageTokens and stagePlan.
+	wizard wizard
+
+	// validation is the result of the check that is shown in
+	// stageFindings, and scroll its first line on the screen.
+	validation *pkiconf.Validation
+	scroll     int
+
 	// warned is set when the operator was told that the state is not
 	// saved.
 	warned bool
@@ -195,11 +232,13 @@ type Model struct {
 // New returns the Providers workspace. No provider is opened.
 func New(theme kit.Theme, opts Options) Model {
 	return Model{
-		theme:   theme,
-		store:   opts.Store,
-		manager: opts.Manager,
-		redact:  opts.Redact,
-		base:    opts.Dir,
+		theme:    theme,
+		store:    opts.Store,
+		manager:  opts.Manager,
+		redact:   opts.Redact,
+		library:  opts.ModuleFolder,
+		noPKCS11: opts.NoPKCS11,
+		base:     opts.Dir,
 	}
 }
 
@@ -379,7 +418,7 @@ func (m Model) Update(msg tea.Msg) (kit.Workspace, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		if m.stage == stagePIN {
+		if m.stage == stagePIN || m.stage == stageWizard {
 			var cmd tea.Cmd
 			m.form, cmd = m.form.Update(msg)
 			return m, cmd
@@ -404,13 +443,43 @@ func (m Model) Update(msg tea.Msg) (kit.Workspace, tea.Cmd) {
 	case sessionMsg:
 		return m.changed(msg)
 
+	case moduleFolderMsg:
+		m.wizard.modules = msg.dir
+		return m, nil
+
+	case plannedMsg:
+		return m.planned(msg)
+
+	case moduleMsg:
+		return m.described(msg)
+
+	case tokensMsg:
+		return m.listed(msg)
+
+	case writtenMsg:
+		return m.written(msg)
+
+	case validatedMsg:
+		return m.validated(msg)
+
 	case kit.PickedMsg:
+		if m.stage == stageWizard {
+			// a file of the form of the wizard
+			var cmd tea.Cmd
+			m.form, cmd = m.form.Update(msg)
+			return m, cmd
+		}
 		if msg.ID != browserID || m.stage != stageBrowse {
 			return m, nil
 		}
 		return m.picked(msg.Path)
 
 	case kit.BrowserClosedMsg:
+		if m.stage == stageWizard {
+			var cmd tea.Cmd
+			m.form, cmd = m.form.Update(msg)
+			return m, cmd
+		}
 		if msg.ID != browserID || m.stage != stageBrowse {
 			return m, nil
 		}
@@ -419,6 +488,9 @@ func (m Model) Update(msg tea.Msg) (kit.Workspace, tea.Cmd) {
 		return m, m.save
 
 	case form.SubmittedMsg:
+		if msg.ID == wizardID && m.stage == stageWizard {
+			return m.submitWizard(msg.Values)
+		}
 		if msg.ID != formID || m.stage != stagePIN {
 			return m, nil
 		}
@@ -433,6 +505,11 @@ func (m Model) Update(msg tea.Msg) (kit.Workspace, tea.Cmd) {
 		return m.connect(pins)
 
 	case form.CancelledMsg:
+		if msg.ID == wizardID && m.stage == stageWizard {
+			// back to the kinds of provider: nothing was written
+			m.form, m.stage = form.Model{}, stageKind
+			return m, nil
+		}
 		if msg.ID != formID || m.stage != stagePIN {
 			return m, nil
 		}
@@ -446,7 +523,7 @@ func (m Model) Update(msg tea.Msg) (kit.Workspace, tea.Cmd) {
 		var cmd tea.Cmd
 		m.browser, cmd = m.browser.Update(msg)
 		return m, cmd
-	case stagePIN:
+	case stagePIN, stageWizard:
 		var cmd tea.Cmd
 		m.form, cmd = m.form.Update(msg)
 		return m, cmd
@@ -465,6 +542,16 @@ func (m Model) Update(msg tea.Msg) (kit.Workspace, tea.Cmd) {
 		return m, nil
 	case m.stage == stageConfirm:
 		return m.confirm(press)
+	case m.stage == stageKind:
+		return m.kindKey(press)
+	case m.stage == stageModule:
+		return m.moduleKey(press)
+	case m.stage == stageTokens:
+		return m.tokenKey(press)
+	case m.stage == stagePlan:
+		return m.planKey(press)
+	case m.stage == stageFindings:
+		return m.findingsKey(press)
 	}
 	return m.listKey(press)
 }
@@ -573,6 +660,10 @@ func (m Model) listKey(press tea.KeyPressMsg) (kit.Workspace, tea.Cmd) {
 		m.additional = nil
 	case key.Matches(press, memoryKey):
 		return m.inspect(provider.InMemory)
+	case key.Matches(press, newKey):
+		return m.startWizard()
+	case key.Matches(press, validateKey):
+		return m.validate()
 	case key.Matches(press, closeKey):
 		if m.session.open {
 			manager := m.manager
@@ -637,16 +728,16 @@ func (m Model) Typing() bool {
 	switch m.stage {
 	case stageBrowse:
 		return m.browser.Typing()
-	case stagePIN:
+	case stagePIN, stageWizard:
 		return m.form.Typing()
 	}
 	return false
 }
 
-// Modal reports whether the form of the PINs is shown: tab and shift+tab
-// move between its fields.
+// Modal reports whether a form is shown, of the PINs or of the wizard:
+// tab and shift+tab move between its fields.
 func (m Model) Modal() bool {
-	return m.stage == stagePIN
+	return m.stage == stagePIN || m.stage == stageWizard
 }
 
 // Keys are the keys of the workspace in its state.
@@ -656,22 +747,42 @@ func (m Model) Keys() []key.Binding {
 		return []key.Binding{cancelKey}
 	case m.stage == stageBrowse:
 		return m.browser.Keys()
-	case m.stage == stagePIN:
+	case m.stage == stagePIN, m.stage == stageWizard:
 		return m.form.Keys()
 	case m.stage == stageConfirm:
 		return []key.Binding{confirmKey, leaveKey}
+	case m.stage == stageKind:
+		return []key.Binding{chooseKey, upKey, quitKey}
+	case m.stage == stageModule:
+		if m.wizard.module == nil {
+			return nil
+		}
+		return []key.Binding{listKey, typeKey}
+	case m.stage == stageTokens:
+		return []key.Binding{chooseKey, upKey, typeKey}
+	case m.stage == stagePlan:
+		switch plan := m.wizard.plan; {
+		case plan == nil || m.wizard.saving:
+			return nil
+		case plan.Report.Findings.HasErrors():
+			return []key.Binding{backKey, scrollKey}
+		}
+		return []key.Binding{writeKey, backKey, scrollKey}
+	case m.stage == stageFindings:
+		return []key.Binding{doneKey, againKey, scrollKey}
 	}
 	// the most important first: the footer shows what fits
 	var keys []key.Binding
-	if m.session.open {
-		keys = append(keys, closeKey, reloadKey)
+	switch {
+	case m.session.open:
+		keys = append(keys, closeKey, reloadKey, validateKey)
 		if len(m.session.infos) > 1 {
 			keys = append(keys, upKey)
 		}
-	} else if m.store.Selected(state.KindCrypto) != "" {
-		keys = append(keys, openKey)
+	case m.store.Selected(state.KindCrypto) != "":
+		keys = append(keys, openKey, validateKey)
 	}
-	keys = append(keys, pickKey, memoryKey, addKey)
+	keys = append(keys, pickKey, newKey, memoryKey, addKey)
 	if len(m.additional) > 0 {
 		keys = append(keys, clearKey)
 	}
@@ -683,10 +794,22 @@ func (m Model) View(width, height int) string {
 	switch m.stage {
 	case stageBrowse:
 		return m.browser.View(width, height)
-	case stagePIN:
+	case stagePIN, stageWizard:
 		return m.form.View()
 	case stageConfirm:
 		return m.confirmView(width)
+	case stageKind:
+		return m.kindView(width)
+	case stageModule:
+		return m.moduleView(width)
+	case stageTokens:
+		return m.tokensView(width, height)
+	case stagePlan:
+		lines, _ := kit.Scroll(m.planLines(width), m.wizard.scroll, height)
+		return strings.Join(lines, "\n")
+	case stageFindings:
+		lines, _ := kit.Scroll(m.validationLines(width), m.scroll, height)
+		return strings.Join(lines, "\n")
 	}
 	var lines []string
 	if m.session.open {
@@ -724,9 +847,9 @@ func (m Model) closedView(width int) []string {
 	}
 	lines = append(lines, m.added(width)...)
 	lines = append(lines, "")
-	text := "Nothing is picked yet. Press o to pick a crypto configuration or the configuration of one token, or m for a provider that keeps its keys in memory."
+	text := "Nothing is picked yet. Press o to pick a crypto configuration or the configuration of one token, n to write a new one, or m for a provider that keeps its keys in memory."
 	if m.store.Selected(state.KindCrypto) != "" {
-		text = "enter opens the configuration. The file of a PKCS#11 module is shown before it is loaded, and a PIN the configuration does not have is asked for. Nothing is opened before you ask."
+		text = "enter opens the configuration, and v checks its files without opening it. The file of a PKCS#11 module is shown before it is loaded, and a PIN the configuration does not have is asked for. Nothing is opened before you ask."
 	}
 	return append(lines, m.theme.HintLines(text, width)...)
 }
@@ -861,22 +984,35 @@ func (m Model) confirmView(width int) string {
 			users = append(users, providerName(t.Manufacturer, t.Model))
 		}
 	}
+	lines = append(lines, m.moduleLines(module, width)...)
+	lines = append(lines, m.theme.ValueLines("Used by", strings.Join(users, ", "), nameWidth, width)...)
+	lines = append(lines, m.moduleWarning(module)...)
+	lines = append(lines, "", " y loads the module. esc leaves it, and nothing is opened.")
+	return strings.Join(lines, "\n")
+}
+
+// moduleLines is the file of a PKCS#11 module, as the operator has to see
+// it to decide whether it is loaded.
+func (m Model) moduleLines(module provider.Module, width int) []string {
 	owner := cmp.Or(module.Owner, unknownText)
 	if module.UID != "" {
 		owner += " (uid " + module.UID + ")"
 	}
-	lines = append(lines, m.theme.ValueLines("Path", module.Path, nameWidth, width)...)
+	lines := m.theme.ValueLines("Path", module.Path, nameWidth, width)
 	if module.Resolved != module.Path {
 		lines = append(lines, m.theme.ValueLines("Links to", module.Resolved, nameWidth, width)...)
 	}
 	lines = append(lines, m.theme.ValueLines("Owner", owner, nameWidth, width)...)
 	lines = append(lines, m.theme.ValueLines("Mode", module.Mode.String(), nameWidth, width)...)
 	lines = append(lines, m.theme.ValueLines("Size", strconv.FormatInt(module.Size, 10)+" bytes", nameWidth, width)...)
-	lines = append(lines, m.theme.ValueLines("SHA-256", module.SHA256, nameWidth, width)...)
-	lines = append(lines, m.theme.ValueLines("Used by", strings.Join(users, ", "), nameWidth, width)...)
-	if module.OthersCanWrite() {
-		lines = append(lines, "", " "+m.theme.Warn.Render("Warning: others than the owner can write this file."))
+	return append(lines, m.theme.ValueLines("SHA-256", module.SHA256, nameWidth, width)...)
+}
+
+// moduleWarning says that the file of a module can be replaced by
+// somebody who is not its owner.
+func (m Model) moduleWarning(module provider.Module) []string {
+	if !module.OthersCanWrite() {
+		return nil
 	}
-	lines = append(lines, "", " y loads the module. esc leaves it, and nothing is opened.")
-	return strings.Join(lines, "\n")
+	return []string{"", " " + m.theme.Warn.Render("Warning: others than the owner can write this file.")}
 }

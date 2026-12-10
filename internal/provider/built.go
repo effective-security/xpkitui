@@ -56,3 +56,10 @@ func Built() []Compiled {
 		},
 	}
 }
+
+// PKCS11Excluded returns why this build has no PKCS#11 provider:
+// ExcludedByTag or ExcludedNoCGO, and nothing when it has one. Without the
+// provider a module is not loaded, also not to list its tokens.
+func PKCS11Excluded() string {
+	return pkcs11Excluded
+}

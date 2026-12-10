@@ -1,0 +1,26 @@
+
+ New configuration: PKCS#11 token: review
+
+   PKCS#11 module        <dir>/libtoken.so  is read
+   Manufacturer          SoftHSM
+   Model                 root
+   Label of the token    ceremony
+   Serial of the token   (none)
+   PIN                   is asked for when the configuration is opened
+   File of the PIN       (none)
+   PIN to write          (empty)
+   Format                YAML
+   Folder                <dir>  is there
+   Name                  pkcs11-token
+   A file that exists    is kept: nothing is written
+   Crypto configuration  none: only the file of the token
+   Existing crypto file  (none)
+   New crypto file       (none)
+
+ Files that are written
+
+   <dir>/pkcs11-token.yaml  new
+
+ Nothing was done yet.
+ Press enter to check the configuration, or esc to go back to the form.
+

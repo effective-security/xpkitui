@@ -6,14 +6,11 @@
  What is signed: a certificate
    Subject      C=US, O=example.org, CN=localhost
    Names        www.example.org, 10.0.0.1
+   CA           no
+   Validity     <time> to <time>, when signed in this minute
    Public key   ECDSA 256
    Request      SHA-256 <hex>
    Profile      server: a TLS server
-   Usages       signing, server auth
-   CA           no
-   Validity     <time> to <time>, when signed now
-   CA cert at   http://ca.example.org/<hex>.crt
-   CRL at       http://ca.example.org/crl
    Approval ID  <hex>
 
  The key that signs
@@ -26,6 +23,18 @@
  Files that are written
    <dir>/server.pem
 
+ The certificate in full
+ The certificate as the library signs it now. This one was signed in the memory of this program, by a key that stands in for the key of the CA: its serial number and its signature are its own, and
+ its dates are of this minute. Nothing else differs from what the key of the CA signs.
 
+   SKID: <hex>
+   IKID: <hex>
+   Subject: C=US, O=example.org, CN=localhost
+   Serial: <hex>
+   Issuer: C=US, O=example.org, CN=Test Root CA
+   Public Key Algorithm: ECDSA
+   Signature Algorithm: ECDSA-SHA256
+
+ Lines 1 to 33 of 79. up and down scroll.
  Type approve to sign with this key:
  > _

@@ -1,0 +1,22 @@
+
+ New configuration: review
+
+   Token configuration   <dir>/aws-kms.yaml
+   A new file, with mode 0600.
+
+     manufacturer: AWSKMS
+     model: KMS
+     attributes: Region=eu-west-1,TagSearch=true,LabelSearch=scan,DescribeConcurrency=4
+
+   Crypto configuration  <dir>/service.yaml
+   The file is changed. The file as it is now is kept as service.yaml.bak.
+
+       # the providers of the service
+       default: inmem
+     + providers:
+     +   - aws-kms.yaml
+
+ Check  no findings
+
+ Nothing was written yet. enter writes the files; esc goes back to the form. The providers are loaded when you open the configuration: the module is
+ shown and the PIN asked for then, and v checks what they answer.

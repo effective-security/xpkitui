@@ -1,0 +1,20 @@
+
+   File      <dir>/server.yaml
+   Kind      CSR profile   checked as the profile of any certificate
+   State     as it was read
+   Check     1 error
+
+ > error    line 5  unknown key "O": the library refuses the file
+            write "o": the keys of a YAML file are matched with their case
+
+    1 # the profile of a server
+    2 common_name: server.example.com
+    3 names:
+    4   - c: US
+>   5     O: Example
+    6 san:
+    7   - server.example.com
+    8   - 127.0.0.1
+    9 key:
+   10   algo: ECDSA
+   11   size: 256

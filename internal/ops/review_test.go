@@ -8,7 +8,6 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/asn1"
 	"encoding/hex"
 	"encoding/pem"
 	"net"
@@ -16,7 +15,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/effective-security/xpki/v2/authority"
@@ -24,6 +25,7 @@ import (
 	"github.com/effective-security/xpki/v2/cryptoprov"
 	"github.com/effective-security/xpki/v2/csr"
 	"github.com/effective-security/xpki/v2/oid"
+	"github.com/effective-security/xpki/v2/x/print"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -264,67 +266,83 @@ func (f *reviewFiles) sign(request, profile, name string) *SignCSRRequest {
 	}
 }
 
-// agrees asserts that a certificate is what its review said: its subject,
-// its names, whether it is one of a CA, its policies and addresses, and
-// every extension that no other line of the review stands for, with its
-// content.
+// own are the lines of the text of a certificate that are of one
+// signature: the serial number and the dates.
+var own = []string{"Serial:", "Issued:", "Expires:"}
+
+// lasting returns the text of a certificate without the lines of own.
+func lasting(text string) []string {
+	var out []string
+	for line := range strings.SplitSeq(text, "\n") {
+		if !slices.ContainsFunc(own, func(prefix string) bool {
+			return strings.HasPrefix(strings.TrimSpace(line), prefix)
+		}) {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// certText returns the text of a certificate as a review has it.
+func certText(crt *x509.Certificate) string {
+	var text strings.Builder
+	print.Certificate(&text, crt, true)
+	return text.String()
+}
+
+// previewed returns the certificate of a review.
+func previewed(t *testing.T, preview CertPreview) *x509.Certificate {
+	t.Helper()
+	crt, err := certutil.ParseFromPEM(preview.PEM)
+	require.NoError(t, err)
+	// the three forms of the preview are one certificate
+	assert.Equal(t, certInfo(crt), preview.Certificate)
+	assert.Equal(t, certText(crt), preview.Text)
+	return crt
+}
+
+// agrees asserts that a certificate is the one its review showed, the
+// whole of it: the subject, the issuer, the key, the algorithms and every
+// extension in its order with its value, the two key identifiers among
+// them, and so the text the operator read. The serial number and the
+// signature are of each signature; the dates are those of two moments.
 func agrees(t *testing.T, review *SignReview, crt *x509.Certificate) {
 	t.Helper()
-	info := certInfo(crt)
-	assert.Equal(t, review.Subject, info.Subject)
-	assert.Equal(t, append([]string{}, review.Names...), append([]string{}, info.Names...))
-	assert.Equal(t, review.Profile.CA, crt.IsCA)
+	shown := previewed(t, review.Preview)
+	assert.Equal(t, crt.Version, shown.Version)
+	assert.Equal(t, crt.RawSubject, shown.RawSubject)
+	assert.Equal(t, crt.RawIssuer, shown.RawIssuer)
+	assert.Equal(t, crt.RawSubjectPublicKeyInfo, shown.RawSubjectPublicKeyInfo)
+	assert.Equal(t, crt.PublicKeyAlgorithm, shown.PublicKeyAlgorithm)
+	assert.Equal(t, crt.SignatureAlgorithm, shown.SignatureAlgorithm)
+	assert.Equal(t, crt.Extensions, shown.Extensions, "every extension, in its order, with its value")
+	assert.WithinDuration(t, crt.NotBefore, shown.NotBefore, time.Minute)
+	assert.WithinDuration(t, crt.NotAfter, shown.NotAfter, time.Minute)
+	assert.Equal(t, lasting(certText(crt)), lasting(review.Preview.Text), "the text of the review")
 
-	said := []string{}
-	for _, ext := range slices.Concat(review.Extensions, review.Profile.Extensions) {
-		said = append(said, ext.OID+"="+ext.Value)
-	}
-	fromRequest := func(id string) bool {
-		return slices.ContainsFunc(review.Extensions, func(ext Extension) bool { return ext.OID == id })
-	}
-	one := func(url string) []string {
-		if url == "" {
-			return []string{}
-		}
-		return []string{url}
-	}
+	// what is of each signature
+	assert.NotEqual(t, crt.SerialNumber, shown.SerialNumber)
+	assert.NotEqual(t, crt.Signature, shown.Signature)
 
-	// the extensions the review has other lines for
-	described := []asn1.ObjectIdentifier{
-		oid.ExtensionKeyUsage,
-		oid.ExtensionExtendedKeyUsage,
-		oid.ExtensionBasicConstraints,
-		oid.ExtensionSubjectKeyID,
-		oid.ExtensionAuthorityKeyID,
-		oid.ExtensionSubjectAltName,
-	}
-	if !fromRequest(oidAIA) {
-		described = append(described, oid.ExtensionAuthorityInfoAccess)
-		assert.Equal(t, one(review.AiaURL), append([]string{}, crt.IssuingCertificateURL...))
-		assert.Equal(t, one(review.OcspURL), append([]string{}, crt.OCSPServer...))
-	}
-	described = append(described, oid.ExtensionCRLDistributionPoints)
-	assert.Equal(t, one(review.CrlURL), append([]string{}, crt.CRLDistributionPoints...))
-	if !fromRequest(oidPolicies) {
-		described = append(described, oid.ExtensionCertificatePolicies)
-		policies := []string{}
-		for _, id := range crt.PolicyIdentifiers {
-			policies = append(policies, id.String())
-		}
-		assert.Equal(t, append([]string{}, review.Profile.Policies...), policies)
-	}
-	if review.Profile.OCSPNoCheck {
-		described = append(described, oid.OCSPNoCheck)
-	}
+	// the description, which a result has too
+	info, said := certInfo(crt), review.Preview.Certificate
+	info.Serial, said.Serial = "", ""
+	info.NotBefore, said.NotBefore = time.Time{}, time.Time{}
+	info.NotAfter, said.NotAfter = time.Time{}, time.Time{}
+	assert.Equal(t, info, said)
+	assert.Equal(t, review.Issuer.Subject, said.Issuer)
+	assert.Equal(t, review.Issuer.SKID, said.IKID)
+}
 
-	has := []string{}
+// extension returns the content of an extension of a certificate in hex,
+// and whether it is critical; has is false when there is none.
+func extension(crt *x509.Certificate, id string) (value string, critical, has bool) {
 	for _, ext := range crt.Extensions {
-		if !slices.ContainsFunc(described, ext.Id.Equal) {
-			has = append(has, ext.Id.String()+"="+hex.EncodeToString(ext.Value))
+		if ext.Id.String() == id {
+			return hex.EncodeToString(ext.Value), ext.Critical, true
 		}
 	}
-	assert.ElementsMatch(t, said, has, "the extensions of the certificate are the ones of the review")
-	assert.Equal(t, review.Profile.OCSPNoCheck, certutil.HasOCSPNoCheck(crt))
+	return "", false, false
 }
 
 // TestReviewIsTheCertificate signs with profiles that take, add and leave
@@ -338,32 +356,40 @@ func TestReviewIsTheCertificate(t *testing.T) {
 	full := f.request("full", fullLeaf)
 	everyName := []string{"leaf.example.com", "10.0.0.1", "spiffe://example.com/leaf", "ops@example.com"}
 
-	signed := func(t *testing.T, req *SignCSRRequest) (*SignReview, *x509.Certificate) {
+	// signed returns the certificate of the review and the one that was
+	// signed, which agrees with it
+	signed := func(t *testing.T, req *SignCSRRequest) (*x509.Certificate, *x509.Certificate) {
 		t.Helper()
 		review, err := f.r.ReviewSign(ctx, req)
 		require.NoError(t, err)
+		assert.NoFileExists(t, req.Output+ExtCertificate, "the certificate of a review is not written")
 		res, err := f.r.SignCSR(ctx, review.Request, approved(t, review.Request))
 		require.NoError(t, err)
 		crt := certificate(t, res.CertificateFile)
 		agrees(t, review, crt)
-		return review, crt
+		assert.Equal(t, crt.Raw, certificate(t, req.Output+ExtCertificate).Raw)
+		return previewed(t, review.Preview), crt
+	}
+	names := func(crt *x509.Certificate) []string {
+		return certInfo(crt).Names
 	}
 
 	t.Run("a profile that says nothing takes the subject and the names", func(t *testing.T) {
 		t.Parallel()
 		review, crt := signed(t, f.sign(plain, "leaf", "all"))
-		assert.Equal(t, leafSubject, review.Subject)
-		assert.Equal(t, everyName, review.Names)
-		assert.Empty(t, review.Extensions)
-		assert.Empty(t, review.Profile.Extensions)
+		assert.Equal(t, leafSubject, certInfo(review).Subject)
+		assert.Equal(t, everyName, names(review))
+		assert.False(t, review.IsCA)
 		assert.False(t, crt.IsCA)
+		_, _, has := extension(review, "1.2.3.4")
+		assert.False(t, has)
 	})
 
 	t.Run("a profile that takes one field takes no other", func(t *testing.T) {
 		t.Parallel()
 		review, crt := signed(t, f.sign(plain, "uris", "uris"))
-		assert.Empty(t, review.Subject, "the subject of the request is not taken")
-		assert.Equal(t, []string{"spiffe://example.com/leaf"}, review.Names)
+		assert.Empty(t, certInfo(review).Subject, "the subject of the request is not taken")
+		assert.Equal(t, []string{"spiffe://example.com/leaf"}, names(review))
 		assert.Empty(t, crt.Subject.CommonName)
 		assert.Empty(t, crt.DNSNames)
 		assert.Empty(t, crt.IPAddresses)
@@ -375,15 +401,17 @@ func TestReviewIsTheCertificate(t *testing.T) {
 		req := f.sign(plain, "uris", "named")
 		req.SAN = []string{"other.example.com"}
 		review, crt := signed(t, req)
-		assert.Equal(t, []string{"other.example.com"}, review.Names)
+		assert.Equal(t, []string{"other.example.com"}, names(review))
 		assert.Equal(t, []string{"other.example.com"}, crt.DNSNames)
 	})
 
 	t.Run("a CA gets no names", func(t *testing.T) {
 		t.Parallel()
 		review, crt := signed(t, f.sign(plain, "ca", "sub"))
-		assert.Equal(t, leafSubject, review.Subject)
-		assert.Empty(t, review.Names)
+		assert.Equal(t, leafSubject, certInfo(review).Subject)
+		assert.Empty(t, names(review))
+		assert.True(t, review.IsCA)
+		assert.Equal(t, 1, review.MaxPathLen)
 		assert.True(t, crt.IsCA)
 	})
 
@@ -397,97 +425,97 @@ func TestReviewIsTheCertificate(t *testing.T) {
 			return req
 		}
 		review, _ := signed(t, with("leaf", "urls"))
-		id := review.Issuer.SKID
+		id := certInfo(certificate(t, f.ca+ExtCertificate)).SKID
 		require.NotEmpty(t, id)
-		assert.Equal(t, "http://ca.example.com/"+id+".crt", review.AiaURL, "the mark is the key identifier of the CA")
-		assert.Equal(t, "http://ocsp.example.com/"+id, review.OcspURL)
-		assert.Equal(t, "http://ca.example.com/ca.crl", review.CrlURL)
+		assert.Equal(t, []string{"http://ca.example.com/" + id + ".crt"}, review.IssuingCertificateURL,
+			"the mark is the key identifier of the CA, not the one of the key that stands in for it")
+		assert.Equal(t, []string{"http://ocsp.example.com/" + id}, review.OCSPServer)
+		assert.Equal(t, []string{"http://ca.example.com/ca.crl"}, review.CRLDistributionPoints)
 
 		// who answers for the CA is not asked about itself
 		review, crt := signed(t, with("responder", "responder"))
-		assert.NotEmpty(t, review.AiaURL)
-		assert.Empty(t, review.OcspURL)
-		assert.Empty(t, review.CrlURL)
+		assert.NotEmpty(t, review.IssuingCertificateURL)
+		assert.Empty(t, review.OCSPServer)
+		assert.Empty(t, review.CRLDistributionPoints)
+		assert.True(t, certutil.HasOCSPNoCheck(review))
 		assert.Contains(t, crt.ExtKeyUsage, x509.ExtKeyUsageOCSPSigning)
 	})
 
 	t.Run("an extension of the request that the profile allows is shown", func(t *testing.T) {
 		t.Parallel()
 		review, crt := signed(t, f.sign(extended, "open", "open"))
-		assert.Equal(t, []Extension{{
-			OID:   "1.2.3.4",
-			Value: "0c026869",
-		}}, review.Extensions)
+		value, critical, has := extension(review, "1.2.3.4")
+		assert.True(t, has)
+		assert.False(t, critical)
+		assert.Equal(t, "0c026869", value)
 		// the names are an extension the profile allows too: it is never
 		// taken as one, the names are taken as fields
-		assert.Equal(t, everyName, review.Names)
+		assert.Equal(t, everyName, names(review))
 		assert.Len(t, crt.DNSNames, 1)
 	})
 
 	t.Run("the request does not replace what the certificate has from another place", func(t *testing.T) {
 		t.Parallel()
-		ids := func(list []Extension) []string {
+		policies := func(crt *x509.Certificate) []string {
 			out := []string{}
-			for _, ext := range list {
-				out = append(out, ext.OID)
+			for _, id := range crt.PolicyIdentifiers {
+				out = append(out, id.String())
 			}
 			return out
 		}
 
 		// nothing else makes them: the request gives all three
-		review, crt := signed(t, f.sign(full, "open", "full"))
-		assert.Equal(t, []string{"1.2.3.4", oidAIA, oidPolicies}, ids(review.Extensions))
-		assert.Equal(t, "Authority Info Access", review.Extensions[1].Name, "a known extension has its name")
-		assert.Equal(t, []string{requestAIA}, crt.IssuingCertificateURL)
-		require.Len(t, crt.PolicyIdentifiers, 1)
-		assert.Equal(t, requestPolicy, crt.PolicyIdentifiers[0].String())
+		review, _ := signed(t, f.sign(full, "open", "full"))
+		_, _, has := extension(review, "1.2.3.4")
+		assert.True(t, has)
+		assert.Equal(t, []string{requestAIA}, review.IssuingCertificateURL)
+		assert.Equal(t, []string{requestPolicy}, policies(review))
 
 		// the CA has an address: the one of the request is not taken
 		req := f.sign(full, "open", "addressed")
 		req.OcspURL = "http://ocsp.example.com"
-		review, crt = signed(t, req)
-		assert.Equal(t, []string{"1.2.3.4", oidPolicies}, ids(review.Extensions))
-		assert.Empty(t, crt.IssuingCertificateURL)
-		assert.Equal(t, []string{"http://ocsp.example.com"}, crt.OCSPServer)
+		review, _ = signed(t, req)
+		assert.Empty(t, review.IssuingCertificateURL)
+		assert.Equal(t, []string{"http://ocsp.example.com"}, review.OCSPServer)
+		assert.Equal(t, []string{requestPolicy}, policies(review))
 
 		// the profile has policies: the one of the request is not taken
-		review, crt = signed(t, f.sign(full, "policed", "policed"))
-		assert.Equal(t, []string{"1.2.3.4", oidAIA}, ids(review.Extensions))
-		assert.Equal(t, []string{"1.2.3.9"}, review.Profile.Policies)
-		assert.True(t, review.Profile.PoliciesCritical)
-		require.Len(t, crt.PolicyIdentifiers, 1)
-		assert.Equal(t, "1.2.3.9", crt.PolicyIdentifiers[0].String())
+		review, _ = signed(t, f.sign(full, "policed", "policed"))
+		assert.Equal(t, []string{requestAIA}, review.IssuingCertificateURL)
+		assert.Equal(t, []string{"1.2.3.9"}, policies(review))
+		_, critical, has := extension(review, oidPolicies)
+		assert.True(t, has)
+		assert.True(t, critical)
 
 		// the profile sets the extension: its content is the one of the
 		// profile
 		review, _ = signed(t, f.sign(extended, "same", "same"))
-		assert.Empty(t, review.Extensions)
-		assert.Equal(t, []Extension{{
-			OID:   "1.2.3.4",
-			Value: "0500",
-		}}, review.Profile.Extensions)
+		value, _, has := extension(review, "1.2.3.4")
+		assert.True(t, has)
+		assert.Equal(t, "0500", value)
 	})
 
 	t.Run("an extension the profile sets is shown", func(t *testing.T) {
 		t.Parallel()
 		review, _ := signed(t, f.sign(extended, "marked", "marked"))
-		assert.Equal(t, []Extension{{
-			OID:      "1.2.3.5",
-			Critical: true,
-			Value:    "0500",
-		}}, review.Profile.Extensions)
-		assert.Len(t, review.Extensions, 1)
+		value, critical, has := extension(review, "1.2.3.5")
+		assert.True(t, has)
+		assert.True(t, critical)
+		assert.Equal(t, "0500", value)
+		value, _, has = extension(review, "1.2.3.4")
+		assert.True(t, has, "the one of the request is taken as well")
+		assert.Equal(t, "0c026869", value)
 	})
 
 	t.Run("an extension the profile does not allow is not signed", func(t *testing.T) {
 		t.Parallel()
 		req := f.sign(extended, "leaf", "refused")
 		_, err := f.r.ReviewSign(ctx, req)
-		require.ErrorContains(t, err, `the request has the extension 1.2.3.4, which the profile "leaf" does not allow`)
+		require.ErrorContains(t, err, previewFailed)
+		require.ErrorContains(t, err, "extension not allowed: 1.2.3.4")
 		assert.NoFileExists(t, req.Output+ExtCertificate)
 
-		// and the library refuses it: the review does not say more than
-		// the library does
+		// it is the library that refuses it, with the key of the CA as well
 		cfg, err := authority.LoadConfig(f.config)
 		require.NoError(t, err)
 		key, err := cryptoprov.ParsePrivateKeyPEM([]byte(text(t, f.ca+ExtKey)))
@@ -502,14 +530,20 @@ func TestReviewIsTheCertificate(t *testing.T) {
 		require.ErrorContains(t, err, "extension not allowed: 1.2.3.4")
 	})
 
-	t.Run("a profile that says with bytes what the certificate is, is not signed", func(t *testing.T) {
+	t.Run("a profile that says with bytes what the certificate is", func(t *testing.T) {
 		t.Parallel()
-		req := f.sign(plain, "quiet_ca", "quiet")
-		_, err := f.r.ReviewSign(ctx, req)
-		require.ErrorContains(t, err, `profile "quiet_ca" sets the extension 2.5.29.19 (Basic Constraints) as bytes`)
-		require.ErrorContains(t, f.r.checkIssuer(ctx, req), "2.5.29.19")
+		// the settings of the profile say a leaf, its bytes a CA: the
+		// review shows what the bytes make of the certificate
+		review, crt := signed(t, f.sign(plain, "quiet_ca", "quiet"))
+		assert.True(t, review.IsCA)
+		assert.True(t, crt.IsCA)
+		value, critical, has := extension(review, oid.ExtensionBasicConstraints.String())
+		assert.True(t, has)
+		assert.True(t, critical)
+		assert.Equal(t, "30030101ff", value)
 
-		_, err = f.r.ReviewRoot(ctx, &CreateRootRequest{
+		// a root is made with a profile that says so in its settings
+		_, err := f.r.ReviewRoot(ctx, &CreateRootRequest{
 			Plain:      true,
 			CSRProfile: filepath.Join(f.dir, "ca_profile.yaml"),
 			KeyLabel:   "quiet",
@@ -517,15 +551,12 @@ func TestReviewIsTheCertificate(t *testing.T) {
 			Profile:    "quiet_ca",
 			Output:     filepath.Join(f.dir, "quiet_root"),
 		})
-		require.ErrorContains(t, err, "2.5.29.19")
+		require.ErrorContains(t, err, `profile "quiet_ca" is not the profile of a CA`)
 
 		// the list of the profiles has it: a form shows what there is
 		list, err := Profiles(f.config)
 		require.NoError(t, err)
 		assert.Len(t, list, 10)
-		for _, info := range list {
-			assert.Empty(t, info.Extensions, info.Name)
-		}
 	})
 
 	t.Run("an extension of a profile that is not bytes", func(t *testing.T) {
@@ -575,7 +606,7 @@ func TestNamesOfARequestAreChecked(t *testing.T) {
 		review, err := f.r.ReviewSign(ctx, f.sign(twice, "leaf", "twice"))
 		require.NoError(t, err)
 		want := []string{"twice.example.com", "other.example.com", "10.0.0.1", "spiffe://example.com/twice", "ops@example.com"}
-		assert.Equal(t, want, review.Names)
+		assert.Equal(t, want, review.Preview.Certificate.Names)
 		res, err := f.r.SignCSR(ctx, review.Request, approved(t, review.Request))
 		require.NoError(t, err)
 		crt := certificate(t, res.CertificateFile)
@@ -602,7 +633,7 @@ func TestNamesOfARequestAreChecked(t *testing.T) {
 				req.SAN = typed
 				_, err := f.r.ReviewSign(ctx, req)
 				require.ErrorContains(t, err, refusal, profile)
-				require.ErrorContains(t, err, "the request has a name the library does not sign", profile)
+				require.ErrorContains(t, err, previewFailed, profile)
 
 				// the review refuses what the library refuses
 				plan := &signPlan{}
@@ -620,7 +651,7 @@ func TestNamesOfARequestAreChecked(t *testing.T) {
 		// a profile that does not take the DNS names does not check them
 		review, err := f.r.ReviewSign(ctx, f.sign(bad, "uris", "bad_uris"))
 		require.NoError(t, err)
-		assert.Empty(t, review.Names)
+		assert.Empty(t, review.Preview.Certificate.Names)
 		res, err := f.r.SignCSR(ctx, review.Request, approved(t, review.Request))
 		require.NoError(t, err)
 		agrees(t, review, certificate(t, res.CertificateFile))
@@ -798,23 +829,29 @@ func TestRootTakesWhatItsProfileAllows(t *testing.T) {
 	}
 
 	_, err := r.ReviewRoot(ctx, request("ca"))
-	require.ErrorContains(t, err, `the request has the extension 1.2.3.4, which the profile "ca" does not allow`)
+	require.ErrorContains(t, err, previewFailed)
+	require.ErrorContains(t, err, "extension not allowed: 1.2.3.4")
 	assert.Zero(t, keyCount(t, r), "the library would refuse it when the key exists")
 
 	review, err := r.ReviewRoot(ctx, request("open_ca"))
 	require.NoError(t, err)
-	want := []Extension{{
-		OID:   "1.2.3.4",
-		Value: "0c026869",
-	}}
-	assert.Equal(t, want, review.Extensions)
+	shown := previewed(t, review.Preview)
+	value, _, has := extension(shown, "1.2.3.4")
+	assert.True(t, has)
+	assert.Equal(t, "0c026869", value)
+	assert.Zero(t, keyCount(t, r), "the key of the review is not one of the provider")
+
 	res, err := r.CreateRoot(ctx, review.Request, approved(t, review.Request))
 	require.NoError(t, err)
+	assert.Equal(t, 1, keyCount(t, r))
 	crt := certificate(t, res.CertificateFile)
-	assert.Equal(t, review.Subject, certInfo(crt).Subject)
 	assert.True(t, crt.IsCA)
-	described := slices.Concat(replacing, neverTaken)
-	assert.Equal(t, want, extensionList(crt.Extensions, described...))
+	samePreview(t, "root", crt, shown)
+	assert.NotEqual(t, crt.RawSubjectPublicKeyInfo, shown.RawSubjectPublicKeyInfo, "the key of the root did not exist")
+	assert.Equal(t, crt.PublicKeyAlgorithm, shown.PublicKeyAlgorithm)
+	assert.Equal(t, review.Preview.Certificate.Subject, res.Certificate.Subject)
+	assert.Equal(t, review.Preview.Certificate.Issuer, res.Certificate.Issuer)
+	assert.Equal(t, review.Preview.Certificate.MaxPathLen, res.Certificate.MaxPathLen)
 }
 
 // TestRequestIsTriedBeforeItsKey gives a review CSR profiles the library
@@ -879,7 +916,7 @@ func TestRequestIsTriedBeforeItsKey(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, review.Names, parsed.DNSNames)
 	assert.Equal(t, review.Names, res.Names)
-	assert.Equal(t, review.Extensions, extensionList(parsed.Extensions, replacing...))
+	assert.Equal(t, review.Extensions, extensionList(parsed.Extensions, oid.ExtensionSubjectAltName))
 	assert.Equal(t, 1, keyCount(t, r))
 }
 

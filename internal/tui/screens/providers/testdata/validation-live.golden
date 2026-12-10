@@ -1,0 +1,13 @@
+
+ Validation
+
+   Configuration         <dir>/pkcs11-token.yaml
+
+ Syntax                  no findings
+ Static rules            no findings
+ Live                    no findings
+
+   Provider                                  Type     Region          Tokens  Keys on the first page
+   SoftHSM/root                              pkcs11   local           1       0
+
+ The providers were loaded and logged in to, and each was asked for its tokens and for up to 20 keys. Nothing was changed.

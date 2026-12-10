@@ -1,6 +1,7 @@
 ---
 common_name: "Test Trusty Root CA"
 names:
+  # Legacy, not supported Capitalization
   - C: US
     L: WA
     O: trusty.com

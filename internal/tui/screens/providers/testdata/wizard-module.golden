@@ -1,0 +1,13 @@
+
+ Load this PKCS#11 module to list its tokens?
+
+ A module is code that runs in this program. Load it only when the file is the one you expect. It is asked for its tokens and nothing else: no token
+ is logged in to and no PIN is asked for.
+
+   Path            <dir>/libtoken.so
+   Owner           <owner>
+   Mode            -rw-------
+   Size            21 bytes
+   SHA-256         145485fdff8da7bcc4b30a18b2b7884de4db0cd52367626bc8b5dadadd89f063
+
+ y loads the module and lists its tokens. esc goes back to the form, where the label or the serial number is typed.

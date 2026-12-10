@@ -43,6 +43,10 @@ type Options struct {
 	// that needs a token without a PKCS#11 module (package providertest);
 	// the program sets none.
 	Loaders map[cryptoprov.ProviderType]cryptoprov.ProviderLoader
+	// ListTokens replaces the function that lists the tokens of a PKCS#11
+	// module without a login (crypto11.ListModuleTokens). It is for a
+	// test that has no module to load; the program sets none.
+	ListTokens func(ctx context.Context, module string) ([]cryptoprov.TokenInfo, error)
 }
 
 // Manager opens and closes the provider session of the program. It is safe
@@ -51,6 +55,8 @@ type Manager struct {
 	redactor func(secret string)
 	// loaders has the loader of each provider type. A test replaces one.
 	loaders map[cryptoprov.ProviderType]cryptoprov.ProviderLoader
+	// listTokens lists the tokens of a PKCS#11 module without a login.
+	listTokens func(ctx context.Context, module string) ([]cryptoprov.TokenInfo, error)
 
 	// gate serializes Open and Close.
 	gate sync.Mutex
@@ -68,9 +74,14 @@ func New(opts Options) *Manager {
 		cryptoprov.ProviderTypeInMemory: inmemcrypto.Loader,
 	}
 	maps.Copy(loaders, opts.Loaders)
+	list := opts.ListTokens
+	if list == nil {
+		list = crypto11.ListModuleTokens
+	}
 	return &Manager{
-		redactor: opts.Redact,
-		loaders:  loaders,
+		redactor:   opts.Redact,
+		loaders:    loaders,
+		listTokens: list,
 	}
 }
 

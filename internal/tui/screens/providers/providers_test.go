@@ -57,6 +57,9 @@ type fixture struct {
 	early    []string
 	// views are the screens that were drawn.
 	views []string
+	// list answers for the module when it is asked for its tokens, in
+	// the place of the HSM.
+	list func(ctx context.Context, module string) ([]cryptoprov.TokenInfo, error)
 }
 
 func newFixture(t *testing.T, lines ...string) *fixture {
@@ -77,6 +80,12 @@ func newFixture(t *testing.T, lines ...string) *fixture {
 		Redact: f.redact,
 		Loaders: map[cryptoprov.ProviderType]cryptoprov.ProviderLoader{
 			cryptoprov.ProviderTypePKCS11: f.load,
+		},
+		ListTokens: func(ctx context.Context, module string) ([]cryptoprov.TokenInfo, error) {
+			if f.list != nil {
+				return f.list(ctx, module)
+			}
+			return f.hsm.ModuleTokens(ctx, module)
 		},
 	})
 	t.Cleanup(func() { _ = f.manager.Close() })
@@ -117,6 +126,8 @@ func (f *fixture) workspace() kit.Workspace {
 		Manager: f.manager,
 		Redact:  f.redact,
 		Dir:     f.dir,
+		// no folder of the system is looked at
+		ModuleFolder: func() string { return f.dir },
 	})
 	w, _ := screentest.Drive(f.t, m, tea.WindowSizeMsg{Width: viewWidth, Height: viewHeight})
 	return w
@@ -181,7 +192,7 @@ func TestNothingPicked(t *testing.T) {
 	assert.Equal(t, "Providers", w.Title())
 	assert.Nil(t, w.Init())
 	tuitest.Golden(t, "empty", f.view(w))
-	assert.Equal(t, []string{"o pick a configuration", "m keys in memory", "a add a token"}, helps(w.Keys()))
+	assert.Equal(t, []string{"o pick a configuration", "n new configuration", "m keys in memory", "a add a token"}, helps(w.Keys()))
 	assert.False(t, w.(kit.Typist).Typing())
 	assert.False(t, w.(kit.Modal).Modal(), "tab and the digits open another workspace from the list")
 
@@ -209,7 +220,7 @@ func TestOffered(t *testing.T) {
 	f.store.Select(state.KindCrypto, f.config)
 	w := f.workspace()
 	tuitest.Golden(t, "offered", f.view(w))
-	assert.Equal(t, []string{"enter open", "o pick a configuration", "m keys in memory", "a add a token"}, helps(w.Keys()))
+	assert.Equal(t, []string{"enter open", "v validate", "o pick a configuration", "n new configuration", "m keys in memory", "a add a token"}, helps(w.Keys()))
 	assert.Nil(t, f.manager.Session())
 	assert.Zero(t, f.hsm.Logins())
 }
@@ -254,7 +265,7 @@ func TestOpen(t *testing.T) {
 	notices, _ := screentest.Notices(out)
 	assert.Empty(t, notices)
 	tuitest.Golden(t, "open", f.view(w))
-	assert.Equal(t, []string{"d disconnect", "r list tokens", "o pick a configuration", "m keys in memory", "a add a token"}, helps(w.Keys()))
+	assert.Equal(t, []string{"d disconnect", "r list tokens", "v validate", "o pick a configuration", "n new configuration", "m keys in memory", "a add a token"}, helps(w.Keys()))
 	assert.Equal(t, 1, f.hsm.Logins())
 	require.NotNil(t, f.manager.Session())
 
@@ -461,7 +472,7 @@ func TestPick(t *testing.T) {
 	view := f.view(w)
 	assert.Contains(t, view, "SoftHSM/second")
 	assert.Contains(t, view, "Added tokens")
-	assert.Equal(t, []string{"d disconnect", "r list tokens", "up/down move", "o pick a configuration", "m keys in memory", "a add a token", "x remove added"}, helps(w.Keys()))
+	assert.Equal(t, []string{"d disconnect", "r list tokens", "v validate", "up/down move", "o pick a configuration", "n new configuration", "m keys in memory", "a add a token", "x remove added"}, helps(w.Keys()))
 
 	// the details are those of the provider under the cursor
 	assert.Contains(t, view, filepath.Join("<dir>", "ceremony.yaml"))

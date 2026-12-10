@@ -15,6 +15,9 @@
 //     only when the file still has that digest (ErrModuleNotConfirmed,
 //     ErrModuleChanged). A module path that is not absolute is refused,
 //     since the program could not show which file the loader would take.
+//     A module the package loads itself (ModuleTokens) is loaded through
+//     the open file whose digest was checked, not by its path a second
+//     time (heldModule).
 //   - A token is logged in to once for each call of Open. A wrong PIN is the
 //     error of that call; nothing is tried again.
 //   - A PIN, typed or read from a configuration, is given to Options.Redact

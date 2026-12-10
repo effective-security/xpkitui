@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -26,6 +27,7 @@ import (
 	"github.com/effective-security/xpkitui/internal/tui/screens/inspect"
 	"github.com/effective-security/xpkitui/internal/tui/screens/keys"
 	"github.com/effective-security/xpkitui/internal/tui/screens/logs"
+	"github.com/effective-security/xpkitui/internal/tui/screens/profiles"
 	"github.com/effective-security/xpkitui/internal/tui/screens/providers"
 	"github.com/effective-security/xpkitui/internal/version"
 )
@@ -77,9 +79,19 @@ type config struct {
 	// the screen is on, so that a library that prints does not write over
 	// it. A test keeps its own streams.
 	redirect bool
+	// editor is the command of the editor of the operator, for the text
+	// of a profile: empty when none is set.
+	editor string
 	// options are more options of the program, for tests.
 	options []tea.ProgramOption
 }
+
+// The variables of the environment that name the editor of the operator,
+// the first that is set.
+const (
+	envVisual = "VISUAL"
+	envEditor = "EDITOR"
+)
 
 // Main runs xpkitui with the given command line, the first element of which
 // is the name of the program, and returns its exit code. The screen is drawn
@@ -93,6 +105,7 @@ func Main(args []string, out, errOut io.Writer) int {
 		open:     controllingTerminal,
 		harden:   disableCoreDumps,
 		redirect: true,
+		editor:   cmp.Or(os.Getenv(envVisual), os.Getenv(envEditor)),
 	})
 }
 
@@ -200,10 +213,11 @@ func run(cfg config) int {
 		Workspaces: []kit.Workspace{
 			homeScreen,
 			providers.New(theme, providers.Options{
-				Store:   store,
-				Manager: manager,
-				Redact:  func(secret string) { log.redactor.Add(secret) },
-				Dir:     lookDir,
+				Store:    store,
+				Manager:  manager,
+				Redact:   func(secret string) { log.redactor.Add(secret) },
+				Dir:      lookDir,
+				NoPKCS11: provider.PKCS11Excluded(),
 			}),
 			keys.New(theme, keys.Options{
 				Store:   store,
@@ -221,6 +235,12 @@ func run(cfg config) int {
 				Store:  store,
 				Runner: runner,
 				Dir:    lookDir,
+			}),
+			profiles.New(theme, profiles.Options{
+				Store:  store,
+				Runner: runner,
+				Dir:    lookDir,
+				Editor: cfg.editor,
 			}),
 			logs.New(theme, logs.Options{
 				Context: ctx,

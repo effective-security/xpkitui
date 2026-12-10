@@ -5,5 +5,5 @@
 
    Configuration   <dir>/ceremony.yaml
 
- enter opens the configuration. The file of a PKCS#11 module is shown before it is loaded, and a PIN the configuration does not have is asked for.
- Nothing is opened before you ask.
+ enter opens the configuration, and v checks its files without opening it. The file of a PKCS#11 module is shown before it is loaded, and a PIN the
+ configuration does not have is asked for. Nothing is opened before you ask.

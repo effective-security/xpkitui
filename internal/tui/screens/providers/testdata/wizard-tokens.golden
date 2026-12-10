@@ -1,0 +1,10 @@
+
+ Which token is the configuration for?
+
+   Module          <dir>/libtoken.so
+
+   Slot        Label                     Serial                Manufacturer          Model
+ > 1           ceremony                  0001                  SoftHSM project       SoftHSM v2
+   7           root\x1b[2J               0002                  SoftHSM project       SoftHSM v2
+
+ enter takes the label and the serial number of the token for the configuration. esc goes back to the form.

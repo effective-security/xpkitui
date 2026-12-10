@@ -2,14 +2,10 @@ package ops
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto"
 	"crypto/x509"
-	"crypto/x509/pkix"
-	"encoding/asn1"
 	"path/filepath"
-	"slices"
 
 	"github.com/cockroachdb/errors"
 	"github.com/effective-security/xlog"
@@ -17,8 +13,8 @@ import (
 	"github.com/effective-security/xpki/v2/certutil"
 	"github.com/effective-security/xpki/v2/cryptoprov"
 	"github.com/effective-security/xpki/v2/csr"
-	"github.com/effective-security/xpki/v2/oid"
 
+	"github.com/effective-security/xpkitui/internal/pkiconf"
 	"github.com/effective-security/xpkitui/internal/provider"
 )
 
@@ -38,157 +34,41 @@ var ErrKeyMismatch = errors.New("the key is not the key of the certificate")
 type signPlan struct {
 	csrPEM  []byte
 	request *x509.CertificateRequest
-	san     *csr.SAN
 	profile ProfileInfo
-	// rules is the profile as the library has it.
-	rules  *authority.CertProfile
+	// cfg is the CA configuration as the library loaded it.
+	cfg    *authority.Config
 	cert   *x509.Certificate
+	signer crypto.Signer
 	issuer *authority.Issuer
 	key    IssuerKey
-
-	// subject, names and extensions are what the certificate takes from
-	// the request, and the three addresses the ones it gets (taken).
-	subject    string
-	names      []string
-	extensions []Extension
-	aiaURL     string
-	ocspURL    string
-	crlURL     string
 }
 
-// neverTaken are the extensions the library never takes from a request,
-// whatever a profile allows: it makes them of the profile and of the
-// fields of the request the profile takes (csrDeniedExtensions of
-// authority, xpki v2.1.338, 2026-12-09).
-var neverTaken = []asn1.ObjectIdentifier{
-	oid.ExtensionSubjectKeyID,
-	oid.ExtensionKeyUsage,
-	oid.ExtensionSubjectAltName,
-	oid.ExtensionBasicConstraints,
-	oid.ExtensionAuthorityKeyID,
-	oid.ExtensionExtendedKeyUsage,
-	oid.OCSPNoCheck,
-}
-
-// taken works out what a certificate takes from its request, as the
-// library does (authority.Issuer.Sign of xpki v2.1.338, 2026-12-09): the
-// subject and each kind of name when the profile takes that field, all of
-// them when the profile does not say (requestNames); the names of the
-// signature in place of the ones of the request; no name for a CA; and the
-// extensions the profile allows. A name that is not valid and an extension
-// the profile does not allow fail the signature, so they fail the review.
-// The certificate of an OCSP responder that is not checked itself gets no
-// address of an OCSP responder and of a CRL.
-func (plan *signPlan) taken(req *SignCSRRequest) error {
-	plan.subject = ""
-	if takenFields(plan.rules).Subject {
-		plan.subject = certutil.NameToString(&plan.request.Subject)
-	}
-
-	// the names of the request are checked whatever names the certificate
-	// gets in the end
-	from, err := requestNames(plan.rules, plan.request)
+// try signs, in the memory of the program, what the plan signs: a request
+// that exists (what.CSR), or one that is made of a CSR profile with a key
+// of its own (what.Request), before a key of a provider is made for it.
+// The key that signs stands in for the key of the CA
+// (pkiconf.Preview.StandIn), and the call of the library is the one SignCSR
+// makes, so the certificate is the one the key of the CA signs, but for its
+// serial number and its signature, and what the library refuses is refused
+// here: the key of the CA signs nothing for it.
+func (plan *signPlan) try(ctx context.Context, req *SignCSRRequest, what pkiconf.PreviewRequest) (*pkiconf.PreviewCert, error) {
+	preview := pkiconf.NewPreview()
+	issuer, err := preview.StandIn(ctx, plan.cert, csr.DefaultSigAlgo(plan.signer))
 	if err != nil {
-		return err
+		return nil, errors.WithMessage(err, "the certificate can not be tried before it is signed")
 	}
-	switch {
-	case plan.profile.CA:
-		// a CA certificate gets no names
-		plan.names = nil
-	case len(req.SAN) > 0:
-		// the names of the request are replaced, not added to
-		plan.names = names(plan.san.DNSNames, plan.san.IPAddresses, plan.san.URIs, plan.san.EmailAddresses)
-	default:
-		plan.names = names(from.DNSNames, from.IPAddresses, from.URIs, from.EmailAddresses)
+	what.Config = plan.cfg
+	what.Profile = req.Profile
+	what.SAN = req.SAN
+	what.AiaURL = req.AiaURL
+	what.OcspURL = req.OcspURL
+	what.CrlURL = req.CrlURL
+	crt, err := preview.Sign(ctx, issuer, what)
+	if err != nil {
+		return nil, errors.WithMessage(err, previewFailed)
 	}
-
-	plan.aiaURL, plan.ocspURL, plan.crlURL = plan.issuer.AiaURL(), plan.issuer.OcspURL(), plan.issuer.CrlURL()
-	_, usages, _ := plan.rules.Usages()
-	responder := !plan.profile.CA && slices.Contains(usages, x509.ExtKeyUsageOCSPSigning) &&
-		(plan.rules.OCSPNoCheck || plan.rules.FindExtension(oid.OCSPNoCheck) != nil)
-	if responder {
-		plan.ocspURL, plan.crlURL = "", ""
-	}
-
-	// the addresses of the CA are extensions the request does not replace
-	var made []asn1.ObjectIdentifier
-	if plan.aiaURL != "" || plan.ocspURL != "" {
-		made = append(made, oid.ExtensionAuthorityInfoAccess)
-	}
-	if plan.crlURL != "" {
-		made = append(made, oid.ExtensionCRLDistributionPoints)
-	}
-	plan.extensions, err = requestExtensions(plan.rules, plan.profile.Name, plan.request.Extensions, made...)
-	return err
-}
-
-// takenFields says which fields of a request a profile takes: all of them
-// when the profile does not say.
-func takenFields(rules *authority.CertProfile) *csr.AllowedFields {
-	all := csr.AllowedFields{
-		Subject:        true,
-		DNSNames:       true,
-		IPAddresses:    true,
-		EmailAddresses: true,
-		URIs:           true,
-	}
-	return cmp.Or(rules.AllowedCSRFields, &all)
-}
-
-// requestNames returns the names a certificate takes from its request
-// under a profile, as the library does (authority.Issuer.Sign of xpki
-// v2.1.338, 2026-12-09): each kind of name when the profile takes that
-// field. The library checks them as it checks names that are typed
-// (csr.SAN.Validate), and so they are checked here: a name the request has
-// twice is taken once, and a name that is not valid fails the signature,
-// so it is an error. The request is not changed.
-func requestNames(rules *authority.CertProfile, request *x509.CertificateRequest) (*csr.SAN, error) {
-	fields := takenFields(rules)
-	from := &csr.SAN{}
-	if fields.DNSNames {
-		from.DNSNames = request.DNSNames
-	}
-	if fields.IPAddresses {
-		from.IPAddresses = request.IPAddresses
-	}
-	if fields.URIs {
-		from.URIs = request.URIs
-	}
-	if fields.EmailAddresses {
-		from.EmailAddresses = request.EmailAddresses
-	}
-	if err := from.Validate(); err != nil {
-		return nil, errors.WithMessage(err, "the request has a name the library does not sign")
-	}
-	return from, nil
-}
-
-// requestExtensions returns the extensions a certificate takes from its
-// request under a profile, as the library does (authority.Issuer.Sign of
-// xpki v2.1.338, 2026-12-09). The ones of neverTaken are left out. Another
-// one has to be allowed by the profile: one that is not fails the
-// signature, so it is an error here. An allowed one is still left out when
-// the certificate has that extension from another place: the profile sets
-// it as bytes, the profile has policies, or it is one of made, the
-// extensions the CA makes of its addresses.
-func requestExtensions(rules *authority.CertProfile, profile string, request []pkix.Extension, made ...asn1.ObjectIdentifier) ([]Extension, error) {
-	var kept []pkix.Extension
-	for _, ext := range request {
-		if slices.ContainsFunc(neverTaken, ext.Id.Equal) {
-			continue
-		}
-		if !slices.ContainsFunc(rules.AllowedExtensions, csr.OID(ext.Id).Equal) {
-			return nil, errors.Errorf("the request has the extension %s, which the profile %q does not allow: the library does not sign it",
-				ext.Id, profile)
-		}
-		owned := rules.FindExtension(ext.Id) != nil ||
-			slices.ContainsFunc(made, ext.Id.Equal) ||
-			len(rules.Policies) > 0 && ext.Id.Equal(oid.ExtensionCertificatePolicies)
-		if !owned {
-			kept = append(kept, ext)
-		}
-	}
-	return extensionList(kept), nil
+	logPreview(crt, req.Profile)
+	return crt, nil
 }
 
 // issuerKey finds the key a key file stands for: a key in PEM, or the key
@@ -268,9 +148,6 @@ func (r *Runner) issuerKey(ctx context.Context, path string, content []byte) (cr
 func (r *Runner) planSign(ctx context.Context, in *inputs, req *SignCSRRequest) (*signPlan, error) {
 	plan := &signPlan{}
 	var err error
-	if plan.san, err = csr.ParseSAN(req.SAN); err != nil {
-		return nil, errors.WithMessage(err, "subject alternative names")
-	}
 	if plan.csrPEM, err = in.read(req.CSR); err != nil {
 		return nil, errors.WithMessage(err, "certificate request")
 	}
@@ -278,9 +155,6 @@ func (r *Runner) planSign(ctx context.Context, in *inputs, req *SignCSRRequest) 
 		return nil, errors.WithMessagef(err, "%s", req.CSR)
 	}
 	if err := r.planIssuer(ctx, in, req, plan); err != nil {
-		return nil, err
-	}
-	if err := plan.taken(req); err != nil {
 		return nil, err
 	}
 	return plan, nil
@@ -293,7 +167,8 @@ func (r *Runner) planIssuer(ctx context.Context, in *inputs, req *SignCSRRequest
 	if err != nil {
 		return err
 	}
-	if plan.rules, plan.profile, err = signingProfile(cfg, req.Profile); err != nil {
+	plan.cfg = cfg
+	if plan.profile, err = profileInfo(cfg, req.Profile); err != nil {
 		return err
 	}
 
@@ -314,7 +189,7 @@ func (r *Runner) planIssuer(ctx context.Context, in *inputs, req *SignCSRRequest
 	if err != nil {
 		return err
 	}
-	plan.key = key
+	plan.key, plan.signer = key, signer
 	// a key that can not be compared is not taken for the key of the
 	// certificate
 	if pub, ok := signer.Public().(interface{ Equal(crypto.PublicKey) bool }); !ok || !pub.Equal(plan.cert.PublicKey) {
@@ -346,32 +221,43 @@ func (r *Runner) planIssuer(ctx context.Context, in *inputs, req *SignCSRRequest
 
 // checkIssuer reports what would keep a CA from signing, before the
 // request it signs exists: the profile, the certificate of the CA, its
-// key, and the output file. The file of the request is not read.
-func (r *Runner) checkIssuer(ctx context.Context, req *SignCSRRequest) error {
+// key, and the output file. The file of the request is not read: the
+// request is made in memory of the CSR profile it will be made of, with a
+// key of the kind the profile asks for, and signed there (signPlan.try).
+func (r *Runner) checkIssuer(ctx context.Context, req *SignCSRRequest, profile *csr.CertificateRequest) error {
 	if err := req.Validate(); err != nil {
 		return err
 	}
-	return r.planIssuer(ctx, reviewing(), req, &signPlan{})
+	plan := &signPlan{}
+	if err := r.planIssuer(ctx, reviewing(), req, plan); err != nil {
+		return err
+	}
+	_, err := plan.try(ctx, req, pkiconf.PreviewRequest{
+		Request: profile,
+	})
+	return err
 }
 
 // ReviewIssue is ReviewCSR for a certificate that is issued in a row: the
 // request is made first, and follow is the signature that follows it, with
 // a review and an approval of its own when the request exists. Nothing is
 // made for a signature that can not follow, so what would keep the CA from
-// signing is found here, before the request is approved: the profile, the
-// certificate of the CA, its key, and the output file. The file of the
-// request is not read: it does not exist yet.
+// signing is found here, before the request is approved and its key is
+// made: the profile, the certificate of the CA, its key, the output file,
+// and what the library refuses to sign, which a request of the same CSR
+// profile with a key in memory shows. The file of the request is not read:
+// it does not exist yet.
 //
 // No file the request writes is a file of the CA, whatever Force says: a
 // new key that is written over the key of its CA leaves the CA without
 // one. It is checked here, where both requests are known; CreateCSR knows
 // its own only.
 func (r *Runner) ReviewIssue(ctx context.Context, req *CreateCSRRequest, follow *SignCSRRequest) (*CSRReview, error) {
-	review, err := r.ReviewCSR(ctx, req)
+	review, plan, err := r.reviewCSR(ctx, req)
 	if err != nil {
 		return nil, err
 	}
-	if err := r.checkIssuer(ctx, follow); err != nil {
+	if err := r.checkIssuer(ctx, follow, plan.creq); err != nil {
 		return nil, err
 	}
 	// the request is the one file of the signature that is made here
@@ -385,10 +271,12 @@ func (r *Runner) ReviewIssue(ctx context.Context, req *CreateCSRRequest, follow 
 }
 
 // ReviewSign reads what a SignCSRRequest names and returns what the
-// operator approves: the request with its SHA-256, the profile and the
-// validity, the certificate of the CA and its key, and the request with
-// the digests of its files. The key of the CA is found and compared with
-// its certificate. Nothing is signed.
+// operator approves: the certificate as the library signs it now, the
+// request with its SHA-256, the profile, the certificate of the CA and its
+// key, and the request with the digests of its files. The key of the CA is
+// found and compared with its certificate; it signs nothing. The
+// certificate of the review is signed in memory by a key that stands in
+// for it (signPlan.try), and a request the library refuses fails here.
 func (r *Runner) ReviewSign(ctx context.Context, req *SignCSRRequest) (*SignReview, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
@@ -398,18 +286,19 @@ func (r *Runner) ReviewSign(ctx context.Context, req *SignCSRRequest) (*SignRevi
 	if err != nil {
 		return nil, err
 	}
+	preview, err := plan.try(ctx, req, pkiconf.PreviewRequest{
+		CSR: plan.csrPEM,
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	reviewed := req.clone()
 	reviewed.Inputs = in.seen
 	review := &SignReview{
 		Request:       reviewed,
 		Digest:        Digest(reviewed),
-		Subject:       plan.subject,
-		Names:         plan.names,
-		Extensions:    plan.extensions,
-		AiaURL:        plan.aiaURL,
-		OcspURL:       plan.ocspURL,
-		CrlURL:        plan.crlURL,
+		Preview:       previewOf(preview),
 		RequestDigest: sha256Hex(plan.request.Raw),
 		PublicKey:     publicKeyName(plan.request.PublicKey),
 		Profile:       plan.profile,
@@ -417,7 +306,6 @@ func (r *Runner) ReviewSign(ctx context.Context, req *SignCSRRequest) (*SignRevi
 		Key:           plan.key,
 		Writes:        outputs(req.Output, ExtCertificate),
 	}
-	review.NotBefore, review.NotAfter = r.validity(plan.profile, plan.cert.NotAfter)
 
 	now := r.now()
 	if plan.key.Plain {

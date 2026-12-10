@@ -1,0 +1,35 @@
+
+ Preview the certificate
+
+ The certificate (page 1 of 2)
+ │ CA configuration
+ │ > <dir>/ca-config.yaml
+
+   Certificate profile
+   > L1_CA
+     L2_CA
+     ROOT
+     client
+     default
+     peer
+
+   Names of the signature
+   in place of the names of the CSR profile; nothing takes those
+   >
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

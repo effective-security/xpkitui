@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -26,6 +27,10 @@ const (
 	// Serial is the serial number of the token of an HSM that was given no
 	// tokens.
 	Serial = "0001"
+
+	// Label is the label of that token when the module is asked for its
+	// tokens without a token configuration.
+	Label = "ceremony"
 
 	configMode = 0o600
 )
@@ -50,6 +55,7 @@ type HSM struct {
 	mu     sync.Mutex
 	logins int
 	closed int
+	listed int
 }
 
 // Logins returns the number of logins: one for every call of the loader.
@@ -64,6 +70,46 @@ func (h *HSM) Closed() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.closed
+}
+
+// Listed returns the number of times the tokens of the module were listed
+// without a login.
+func (h *HSM) Listed() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.listed
+}
+
+// ModuleTokens lists the tokens of the module without a login, as
+// provider.Options.ListTokens does: Tokens, or one token with the label
+// Label; TokensErr fails it. No token is the current one.
+func (h *HSM) ModuleTokens(ctx context.Context, _ string) ([]cryptoprov.TokenInfo, error) {
+	h.mu.Lock()
+	h.listed++
+	h.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, errors.WithStack(err)
+	}
+	if h.TokensErr != nil {
+		return nil, h.TokensErr
+	}
+	if len(h.Tokens) > 0 {
+		tokens := slices.Clone(h.Tokens)
+		for i := range tokens {
+			tokens[i].Current = false
+		}
+		return tokens, nil
+	}
+	return []cryptoprov.TokenInfo{
+		{
+			SlotID:       1,
+			Description:  "test slot",
+			Label:        Label,
+			Manufacturer: "test",
+			Model:        "token",
+			Serial:       Serial,
+		},
+	}, nil
 }
 
 // Loaders returns the option that makes a provider.Manager load PKCS#11

@@ -1,0 +1,12 @@
+
+   File      <dir>/evil\x1b[31m\u202e.yaml
+   Kind      CSR profile   checked as the profile of any certificate
+   State     as it was read
+   Check     1 error
+
+ > error    not valid YAML: control characters are not allowed
+
+    1 common_name: "evil\e[2J"
+    2 # \x1b[31mred\x1b[0m \u202eabc
+    3 names:
+    4   - o: "x\x07y"

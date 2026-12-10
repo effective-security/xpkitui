@@ -1,0 +1,31 @@
+ What is signed: a certificate
+   Subject      (none: the profile does not take the subject of the request)
+   CA           no
+   Validity     <time> to <time>, when signed in this minute
+   Public key   (none)
+   Request      SHA-256
+   Profile      marked: sets an extension of its own
+   Approval ID  (none)
+
+ The key that signs
+   Kept in      (none)
+   Key ID       (none)
+   Label        (none)
+   Key file     (none)
+   CA           (none)
+   CA key ID    (none)
+   CA valid     <time> to <time>
+
+ Files that are written
+
+ The certificate in full
+ The certificate as the library signs it now. This one was signed in the memory of this program, by a key that stands in for the key of the CA: its serial number and its signature are its own, and
+ its dates are of this minute. Nothing else differs from what the key of the CA signs.
+
+   SKID: 0102
+   Subject:
+   Extensions:
+     - id: 1.2.3.5
+       critical: true
+       content: <hex>
+   <hex>

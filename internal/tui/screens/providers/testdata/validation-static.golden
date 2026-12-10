@@ -1,0 +1,10 @@
+
+ Validation
+
+   Configuration         <dir>/pkcs11-token.yaml
+
+ Syntax                  no findings
+ Static rules            no findings
+ Live                    not run: no provider is open
+
+ The live level asks the providers for their tokens and for a page of their keys. Open the configuration, then validate again.
