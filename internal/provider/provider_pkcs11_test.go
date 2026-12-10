@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/effective-security/xpki/v2/crypto11"
 	"github.com/effective-security/xpki/v2/cryptoprov"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -119,4 +120,48 @@ func TestSoftHSM(t *testing.T) {
 		assert.NotEmpty(t, tokens)
 		require.NoError(t, m.Close())
 	})
+}
+
+// TestSoftHSMModuleTokens lists the tokens of the module of the SoftHSM
+// fixture without a login: the token of the fixture is among them, and no
+// session is opened.
+func TestSoftHSMModuleTokens(t *testing.T) {
+	config := testenv.RequireSoftHSM(t)
+	ctx := context.Background()
+	m := New(Options{})
+	plan, err := m.Inspect(ctx, Source{Config: config})
+	require.NoError(t, err)
+	require.Len(t, plan.Tokens, 1)
+	fixture := plan.Tokens[0]
+	require.NotNil(t, fixture.Module)
+
+	module, err := DescribeModule(fixture.Module.Path)
+	require.NoError(t, err)
+	assert.Equal(t, fixture.Module.SHA256, module.SHA256)
+	tokens, err := m.ModuleTokens(ctx, *module)
+	require.NoError(t, err)
+	var labels []string
+	for _, token := range tokens {
+		labels = append(labels, token.Label)
+		assert.False(t, token.Current, token.Label)
+		assert.True(t, token.Label != "" || token.Serial != "")
+	}
+	assert.Contains(t, labels, fixture.TokenLabel)
+	assert.Nil(t, m.Session())
+
+	// the two paths a module is loaded under give the same tokens: the
+	// name of the open file, and the copy of it
+	held, err := holdModule(fixture.Module.Path)
+	require.NoError(t, err)
+	defer held.release()
+	for _, load := range []func() (string, func(), error){held.loadPath, held.privateCopy} {
+		path, done, err := load()
+		require.NoError(t, err)
+		assert.NotEqual(t, fixture.Module.Path, path, "the path of the module is not used a second time")
+		listed, err := crypto11.ListModuleTokens(ctx, path)
+		done()
+		require.NoError(t, err, path)
+		assert.Len(t, listed, len(tokens), path)
+	}
+	require.NoError(t, held.unchanged())
 }

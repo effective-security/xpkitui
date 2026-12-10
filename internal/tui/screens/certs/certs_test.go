@@ -102,6 +102,9 @@ var (
 	idText     = regexp.MustCompile(`\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b`)
 	hexText    = regexp.MustCompile(`\b[0-9a-f]{16,}\b`)
 	serialText = regexp.MustCompile(`Serial(\s+)\S+`)
+	// the dates in the text of a certificate, which are in the time of the
+	// machine and say how far they are from now
+	datedText = regexp.MustCompile(`(Issued|Expires): .*`)
 )
 
 // fixture is a workspace over the providers of a manager.
@@ -202,11 +205,28 @@ func (f *fixture) view(w kit.Workspace) string {
 	return f.clean(tuitest.Plain(w.View(viewWidth, viewHeight)))
 }
 
+// trimmed returns a text without the spaces at the ends of its lines.
+func trimmed(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimRight(line, " ")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// whole is the page of an approval from its first line to its last, as
+// the operator reads it who scrolls: without what differs from run to run.
+func (f *fixture) whole(w kit.Workspace) string {
+	f.t.Helper()
+	return f.clean(trimmed(tuitest.Plain(strings.Join(w.(Model).reviewLines(viewWidth), "\n"))))
+}
+
 // clean takes out of a text what differs from run to run.
 func (f *fixture) clean(text string) string {
 	text = strings.ReplaceAll(text, f.dir, "<dir>")
 	text = timeText.ReplaceAllString(text, "<time>")
 	text = serialText.ReplaceAllString(text, "Serial${1}<serial>")
+	text = datedText.ReplaceAllString(text, "${1}: <time>")
 	text = idText.ReplaceAllString(text, "<id>")
 	text = hexText.ReplaceAllString(text, "<hex>")
 	// the lines are shorter now: no space is left at their ends
@@ -569,6 +589,12 @@ func TestRootInPlain(t *testing.T) {
 	view := f.view(w)
 	assert.Contains(t, view, "The key of this CA is written to a file in plain: no token protects it.")
 	tuitest.Golden(t, "root_approve", view)
+	// the certificate in full is under the first page
+	full := f.whole(w)
+	assert.Contains(t, full, "since the key of the root does not exist yet")
+	assert.Contains(t, full, "   Subject: C=US, O=example.org, CN=Test Root CA\n")
+	assert.Contains(t, full, "Max Path: 1")
+	tuitest.Golden(t, "root_approve_full", full)
 	assert.Empty(t, f.files())
 
 	w, out = f.approve(w)
@@ -622,6 +648,13 @@ func TestSign(t *testing.T) {
 	assert.NotContains(t, view, "localhost, 127.0.0.1")
 	tuitest.Golden(t, "sign_approve", view)
 	assert.NotContains(t, f.files(), "server.pem")
+	// the certificate in full is under the first page
+	full := f.whole(w)
+	assert.Contains(t, full, "by a key that stands in for the key of the CA")
+	assert.Contains(t, full, "   Issuer: C=US, O=example.org, CN=Test Root CA\n")
+	assert.Contains(t, full, "- www.example.org")
+	assert.Contains(t, full, "- server auth")
+	tuitest.Golden(t, "sign_approve_full", full)
 
 	w, out = f.approve(w)
 	quiet(t, out)
@@ -1135,11 +1168,10 @@ func TestHostileText(t *testing.T) {
 	assert.Contains(t, f.harmless(w), `\x1b[2J`)
 }
 
-// TestReviewOfWhatAProfileTakes draws the lines a review has only for some
-// profiles: the extensions a request has, the ones a certificate takes
-// from its request and from its profile, the addresses of the CA, and a
-// certificate without a subject.
-func TestReviewOfWhatAProfileTakes(t *testing.T) {
+// TestReviewShowsTheWholeCertificate draws what a review has only
+// sometimes: the extensions of a request, and a certificate whose text is
+// longer than the page is wide. What is approved is shown whole.
+func TestReviewShowsTheWholeCertificate(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	const octet = "c7"
@@ -1170,55 +1202,58 @@ func TestReviewOfWhatAProfileTakes(t *testing.T) {
 	assert.Contains(t, drawn, "Has          extension 1.3.6.1.5.5.7.1.1 (Authority Info Access), critical: "+octet)
 	assert.Equal(t, len(long)/len(octet), strings.Count(drawn, octet), "a long content is shown whole, on several lines")
 
+	// the certificate of a signature, as ops prints it
+	certificate := strings.Join([]string{
+		"SKID: 0102",
+		"Subject: ",
+		"Extensions:",
+		"  - id: 1.2.3.5",
+		"    critical: true",
+		"    content: " + long,
+		"",
+	}, "\n")
 	m.pending = pending{sign: &ops.SignReview{
 		Request: &ops.SignCSRRequest{},
-		Names:   []string{"spiffe://example.org/leaf"},
-		Extensions: []ops.Extension{{
-			OID:   "1.2.3.4",
-			Value: "0500",
-		}},
-		Profile: ops.ProfileInfo{
-			Name:             "marked",
-			Policies:         []string{"1.2.3.9", "2.23.140.1.2.1"},
-			PoliciesCritical: true,
-			OCSPNoCheck:      true,
-			Extensions: []ops.Extension{{
-				OID:      "1.2.3.5",
-				Critical: true,
-				Value:    "0101ff",
-			}},
+		Preview: ops.CertPreview{
+			Text: certificate,
 		},
-		AiaURL:  "http://ca.example.org/ca.crt",
-		OcspURL: "http://ocsp.example.org",
-		CrlURL:  "http://ca.example.org/ca.crl",
+		Profile: ops.ProfileInfo{
+			Name:        "marked",
+			Description: "sets an extension of its own",
+		},
 	}}
-	view := f.view(m)
-	assert.Contains(t, view, "Subject      "+noSubject)
-	assert.Contains(t, view, "Takes        extension 1.2.3.4: 0500")
-	assert.Contains(t, view, "Sets         extension 1.2.3.5, critical: 0101ff")
-	assert.Contains(t, view, "Policies     1.2.3.9, 2.23.140.1.2.1 (critical)")
-	assert.Contains(t, view, "OCSP         "+ocspNoCheckText)
-	assert.Contains(t, view, "CA cert at   http://ca.example.org/ca.crt")
-	assert.Contains(t, view, "OCSP at      http://ocsp.example.org")
-	assert.Contains(t, view, "CRL at       http://ca.example.org/ca.crl")
-	tuitest.Golden(t, "sign_approve_extensions", view)
+	// the page is longer than the screen: all of it
+	lines := m.reviewLines(viewWidth)
+	drawn = tuitest.Plain(strings.Join(lines, "\n"))
+	assert.Contains(t, drawn, "Profile      marked: sets an extension of its own")
+	assert.Contains(t, drawn, "The certificate as the library signs it now.")
+	assert.Contains(t, drawn, "by a key that stands in for the key of the CA")
+	assert.Contains(t, drawn, "\n   SKID: 0102\n   Subject:\n   Extensions:\n     - id: 1.2.3.5\n       critical: true\n       content: "+octet)
+	assert.Contains(t, strings.Join(strings.Fields(drawn), ""), "content:"+long,
+		"a long line of the certificate is shown whole, on several lines")
+	assert.Contains(t, drawn, "Subject      "+noSubject)
+	for _, line := range strings.Split(drawn, "\n") {
+		assert.LessOrEqual(t, len(line), viewWidth, line)
+	}
+	tuitest.Golden(t, "sign_approve_long", f.clean(trimmed(drawn)))
 
-	// a root shows what it takes from its own request
+	// a root says what of its certificate is not the root
 	m.pending = pending{root: &ops.RootReview{
 		Request: &ops.CreateRootRequest{},
-		Subject: "CN=root",
-		Extensions: []ops.Extension{{
-			OID:   "1.2.3.4",
-			Value: "0500",
-		}},
+		Preview: ops.CertPreview{
+			Text: "Subject: CN=root\n",
+		},
 	}}
-	assert.Contains(t, f.view(m), "Takes        extension 1.2.3.4: 0500")
+	drawn = tuitest.Plain(strings.Join(m.reviewLines(viewWidth), "\n"))
+	assert.True(t, strings.HasSuffix(drawn, "\n   Subject: CN=root"), drawn)
+	assert.Contains(t, drawn, "since the key of the root does not exist yet")
+	assert.Contains(t, drawn, "(SKID,")
 
 	// a failure of more than one thing has a line for each
 	m.pending = pending{}
 	m.stage, m.approved = stageFailed, true
 	m.failure = "the file of the key was not written\nits certificate was not written"
-	view = f.view(m)
+	view := f.view(m)
 	assert.Contains(t, view, "Reason       the file of the key was not written\n")
 	assert.Contains(t, view, "             its certificate was not written")
 }
@@ -1250,13 +1285,12 @@ func TestHostileValues(t *testing.T) {
 		Value:    hostile,
 	}}
 	profile := ops.ProfileInfo{
-		Name:             hostile,
-		Description:      hostile,
-		Usages:           []string{hostile},
-		Policies:         []string{hostile},
-		PoliciesCritical: true,
-		OCSPNoCheck:      true,
-		Extensions:       extensions,
+		Name:        hostile,
+		Description: hostile,
+	}
+	// the text of a certificate has what its request and its profile say
+	preview := ops.CertPreview{
+		Text: "Subject: " + hostile + "\n  - " + hostile + "\n",
 	}
 	crt := ops.CertInfo{
 		Subject: hostile,
@@ -1283,14 +1317,13 @@ func TestHostileValues(t *testing.T) {
 		"the approval of a root": func(m Model) Model {
 			m.stage = stageApprove
 			m.pending.root = &ops.RootReview{
-				Request:    &ops.CreateRootRequest{},
-				Digest:     hostile,
-				Subject:    hostile,
-				Extensions: extensions,
-				Key:        newKey,
-				Profile:    profile,
-				Writes:     []string{hostile},
-				Warnings:   []string{hostile},
+				Request:  &ops.CreateRootRequest{},
+				Digest:   hostile,
+				Preview:  preview,
+				Key:      newKey,
+				Profile:  profile,
+				Writes:   []string{hostile},
+				Warnings: []string{hostile},
 			}
 			return m
 		},
@@ -1299,12 +1332,7 @@ func TestHostileValues(t *testing.T) {
 			m.pending.sign = &ops.SignReview{
 				Request:       &ops.SignCSRRequest{},
 				Digest:        hostile,
-				Subject:       hostile,
-				Names:         []string{hostile},
-				Extensions:    extensions,
-				AiaURL:        hostile,
-				OcspURL:       hostile,
-				CrlURL:        hostile,
+				Preview:       preview,
 				RequestDigest: hostile,
 				PublicKey:     hostile,
 				Profile:       profile,
@@ -1391,6 +1419,16 @@ func TestHostileValues(t *testing.T) {
 			assert.NotContains(t, view, hostileTitle)
 			assert.NotContains(t, view, hostileReversed)
 			assert.Contains(t, tuitest.Plain(view), `evil\x1b[2J`)
+
+			// and the whole of a page that is longer than the screen
+			whole := strings.Join(m.reviewLines(viewWidth), "\n")
+			assert.NotContains(t, whole, hostileClear)
+			assert.NotContains(t, whole, hostileTitle)
+			assert.NotContains(t, whole, hostileReversed)
+			if m.pending.root != nil || m.pending.sign != nil && m.pending.sign.Preview.Text != "" {
+				assert.Contains(t, tuitest.Plain(whole), `Subject: evil\x1b[2J`)
+				assert.Contains(t, tuitest.Plain(whole), `- evil\x1b[2J`)
+			}
 		})
 	}
 }
@@ -1427,7 +1465,10 @@ func TestSmallScreen(t *testing.T) {
 	assert.NotContains(t, strings.Join(lines, "\n"), "Lines 1 to ")
 	assert.Contains(t, lines[len(lines)-1], "> appr_", "what was typed stays while the text scrolls")
 	w, _ = f.press(w, "end")
-	assert.Contains(t, strings.Join(draw(w), "\n"), filepath.Base(f.dir))
+	page := w.(Model).reviewLines(width)
+	last := strings.TrimSpace(tuitest.Plain(page[len(page)-1]))
+	require.NotEmpty(t, last)
+	assert.Contains(t, strings.Join(draw(w), "\n"), last, "the last line of the certificate")
 	w, _ = f.press(w, "pgup", "up", "home")
 	assert.Zero(t, w.(Model).scroll)
 

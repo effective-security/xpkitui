@@ -1,0 +1,79 @@
+ The key of the CA is in a file in plain: no token protects it.
+
+ What is signed: a certificate
+   Subject      C=US, O=example.org, CN=localhost
+   Names        www.example.org, 10.0.0.1
+   CA           no
+   Validity     <time> to <time>, when signed in this minute
+   Public key   ECDSA 256
+   Request      SHA-256 <hex>
+   Profile      server: a TLS server
+   Approval ID  <hex>
+
+ The key that signs
+   Kept in      a file, in plain: no token has the key
+   Key file     <dir>/root.key
+   CA           C=US, O=example.org, CN=Test Root CA
+   CA key ID    <hex>
+   CA valid     <time> to <time>
+
+ Files that are written
+   <dir>/server.pem
+
+ The certificate in full
+ The certificate as the library signs it now. This one was signed in the memory of this program, by a key that stands in for the key of the CA: its serial number and its signature are its own, and
+ its dates are of this minute. Nothing else differs from what the key of the CA signs.
+
+   SKID: <hex>
+   IKID: <hex>
+   Subject: C=US, O=example.org, CN=localhost
+   Serial: <hex>
+   Issuer: C=US, O=example.org, CN=Test Root CA
+   Public Key Algorithm: ECDSA
+   Signature Algorithm: ECDSA-SHA256
+   Issued: <time>
+   Expires: <time>
+   DNS Names:
+     - www.example.org
+   IP Addresses:
+     - 10.0.0.1
+   CRL Distribution Points:
+     - http://ca.example.org/crl
+   Issuing Certificates:
+     - http://ca.example.org/<hex>.crt
+   Extensions:
+     - id: 2.5.29.15 # Key Usage
+       critical: true
+       content:
+         - signing
+     - id: 2.5.29.37 # Extended Key Usage
+       critical: false
+       content:
+         - server auth
+     - id: 2.5.29.19 # Basic Constraints
+       critical: true
+       content:
+         is_ca: false
+     - id: 2.5.29.14 # Subject Key Identifier
+       critical: false
+       content: <hex>
+     - id: 2.5.29.35 # Authority Key Identifier
+       critical: false
+       content:
+         key_id: <hex>
+     - id: 1.3.6.1.5.5.7.1.1 # Authority Info Access
+       critical: false
+       content:
+         - method: ca issuers
+           location:
+             uri: http://ca.example.org/<hex>.crt
+     - id: 2.5.29.17 # Subject Alt Name
+       critical: false
+       content:
+         - dns: www.example.org
+         - ip: 10.0.0.1
+     - id: 2.5.29.31 # CRL Distribution Points
+       critical: false
+       content:
+         - full_name:
+             - uri: http://ca.example.org/crl

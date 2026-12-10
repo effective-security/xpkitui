@@ -226,7 +226,16 @@ sequenceDiagram
   digest: `Open` loads a module only while its file has the digest that was
   confirmed. A module path that is not absolute is refused, since the
   loader of the system would search for the file and the UI could not show
-  which one it takes.
+  which one it takes. Where `provider` loads the module itself (the tokens
+  of a module for the wizard, section 6.2), the file is opened once, read,
+  and loaded through that open file: under its name in `/proc` on Linux,
+  from a copy of it in a folder of the user elsewhere. So a file or a link
+  that is put in the place of the module after the check is not what
+  runs, and a file that is written into while it is loaded is found
+  afterwards and its answer is dropped. `Open` cannot do that yet: the
+  library loads a module by the path of its configuration, so between the
+  check and the load the folders of the path have to be ones nobody else
+  writes.
 - **Close** on exit and before another configuration is opened: every
   provider with `Close() error` is closed, as `cryptoprov.Load` does on
   failure.
@@ -343,8 +352,8 @@ func (r *Runner) SignCSR(ctx context.Context, req *SignCSRRequest, a Approval) (
 ```
 
 - The review reads the files of the request and creates nothing. It
-  returns what the operator approves (the subject, the names, the profile
-  and the validity, the key that signs, the files that are written, the
+  returns what the operator approves (the certificate as the library signs
+  it now, the profile, the key that signs, the files that are written, the
   warnings) and the request as it will run: the label of a new key is
   decided, so are the provider and the token the key is made on, and the
   request has the SHA-256 of every file that was read.
@@ -356,31 +365,56 @@ func (r *Runner) SignCSR(ctx context.Context, req *SignCSRRequest, a Approval) (
   the provider and on the token of the review, or not at all
   (`ErrTokenNotFound`).
 
-A review describes a certificate; it does not make one (the preview of
-section 7.2 does). So it has to say what the library makes of a profile and
-a request, and to refuse where it could not say it rightly:
+The review of a signature shows the certificate, not a description of it.
+The certificate is signed in the memory of the program by a key that is
+made for it (the preview of section 7.2), with the call of the library the
+operation makes, so the library says what it makes of a profile and a
+request, and what it refuses:
 
-- **What a certificate takes from its request.** The subject and each kind
-  of name are taken when the profile takes that field (`allowed_fields`),
-  all of them when the profile does not say. The names given to the
-  signature replace those of the request, and a CA gets none. The names of
-  the request are checked as the library checks them when it signs: a name
-  the request has twice is shown once. An extension of the request is taken
-  only when the profile allows it (`allowed_extensions`), never when the
-  library makes that extension itself, and not when the profile or the CA
-  sets the same one. The review lists every extension that is taken, and
-  every extension the profile sets as bytes, with the content in hex:
-  nothing else on the page stands for them.
-- **What is refused at the review.** A request with an extension the profile
-  does not allow: the library refuses it when it signs, which for a root is
-  after its key was made. A request with a name that is not valid, which the
-  library refuses whatever names the certificate gets. A profile that sets,
-  as bytes, an extension the review describes in words (the usages, the
-  constraints of a CA, the key identifiers, the names, the addresses of the
-  CA): the bytes would replace what the page says. A CSR profile the library
-  cannot make a request of: the request is made once at the review, with a
-  key that is made for it and thrown away, so that it is found before the
-  key exists.
+- **A request that is signed** (`ReviewSign`). The request is signed with
+  the profile, the names and the addresses of the signature by a key that
+  stands in for the key of the CA: a key of the same kind and size, with a
+  certificate that has the subject, the issuer, the validity and every
+  extension of the certificate of the CA, the identifier of its key among
+  them. The library takes nothing else from the certificate of an issuer,
+  so the certificate of the review differs from the one the key of the CA
+  signs in its serial number and its signature, and in its dates when the
+  minute changes in between. The key of the CA is found and compared with
+  its certificate, as before; it signs nothing before the approval.
+- **A root** (`ReviewRoot`). The root is made once in memory by
+  `authority.NewRoot`, with a key of the kind its CSR profile asks for.
+  The key of the root does not exist yet, so the key of that certificate,
+  the identifiers of the key, the serial number and the signature are of
+  the review. `CreateRoot` makes the root in memory once more before it
+  makes the key, so that a request no review has seen makes no key either.
+- **A certificate that is issued in a row** (`ReviewIssue`). The request
+  does not exist at the first review. One is made in memory of the same
+  CSR profile, with a key of the kind the profile asks for, and signed by
+  the stand-in. Its certificate is not shown: the review of the signature
+  that follows shows the certificate of the request that was written.
+- **What the library refuses is refused at the review:** a rule of a
+  profile about what it signs (the key algorithms, the patterns of names),
+  an extension of the request the profile does not allow, a name that is
+  not valid, an extension whose value does not decode, a key usage an
+  ML-DSA key must not have. The error is the one of the library. It comes
+  before the approval, before the key of a root or of a request that is
+  issued in a row is made, and without a signature of a key of a provider.
+- **A profile that sets an extension as bytes is signed**, whatever the
+  extension: the review shows what the bytes make of the certificate.
+- **What a review has** (`CertPreview`): the certificate in PEM, its text
+  as Inspect prints one with every extension, and its description
+  (subject, issuer, names, CA, validity). It is shown and never written.
+  The library logs every certificate it signs; a line of `ops` with the
+  same serial number says that this one is a preview.
+- **A key nothing stands in for.** The library makes RSA keys of 2048 to
+  4096 bits, ECDSA keys on P-256, P-384 and P-521 and ML-DSA keys in
+  memory. A CA with another key is not signed with here
+  (`pkiconf.ErrNoStandIn`): what it would sign cannot be shown before. A
+  key that names its signature algorithm, as a key of a KMS does, has a
+  stand-in that signs with that algorithm.
+- **A CSR profile the library cannot make a request of** is found at the
+  review as well: the request is made once, with a key that is made for
+  it and thrown away, before the key exists.
 - **A CA configuration is its file.** The digest of the file stands for
   the configuration only when nothing else decides it. The loader of the
   library replaces a variable or a `~` in the path, and takes a value that
@@ -396,19 +430,21 @@ a request, and to refuse where it could not say it rightly:
   its signature is reviewed: the files of the request are not files of
   the CA, so the key of the request is never written over the key of the
   CA that was going to sign it.
-- **What a review does not check.** A profile can refuse what it signs by
-  rules of its own: the key algorithms it allows, the patterns its names
-  must match. The library applies them when it signs, after the approval.
-  Nothing is signed then. A root has its key by then: the error names the
-  label, and the operator destroys the key in the Keys workspace. The
-  library reads the configuration from its path, so the file is read
-  before and after and has to be the same; a file that is changed and
-  changed back in between is not noticed. Both limits need the library
-  (section 14, U8 and U9).
+- **What a review does not show.** The dates of the certificate are those
+  of the minute of the review: the library dates a certificate with the
+  clock of the machine when it signs. The library reads the configuration
+  from its path, so the file is read before and after and has to be the
+  same; a file that is changed and changed back in between is not noticed
+  (section 14, U8). The library has no call that says what it would sign
+  without signing (U9): the review signs in memory instead, and is right
+  as far as the stand-in is the CA to the library, which the tests check.
 
-The tests sign with profiles of each kind and compare every certificate
-with its review. What is said here about the library is true of `xpki`
-v2.1.338, read in its source on 2026-12-09.
+The tests sign with profiles of each kind and compare the whole
+certificate with its review (`TestReviewIsTheCertificate`: the subject,
+the issuer, the key, the algorithms and every extension in its order with
+its value), and sign one request with a key and with its stand-in for RSA,
+ECDSA and ML-DSA keys (`TestStandIn`). What is said here about the library
+is true of `xpki` v2.1.338, read in its source on 2026-12-10.
 
 `CreateCSR` and `CreateRoot` have the same three calls (`ReviewCSR`,
 `ReviewRoot`).
@@ -570,7 +606,7 @@ nothing else.
 | Keys         | Section 5.1                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Certificates | New request, Sign a request, and Issue, which runs both in a row or creates a root. Each is a form, a review page with the approval of section 5.6, and a result page                                                                                                                                                                                                                                                                                                                                                                                  |
 | Inspect      | The folder browser of section 5.5 with the kind and a summary of every file, and the preview of the file under the cursor on a screen of 100 columns or more. A view for a certificate or a chain, a CSR, a CRL and an OCSP response: the text `x/print` gives, with a search; a chain tree over the certificates of a file, a filter and every extension (`f`, `x`); the issuer of an OCSP response (`i`). Validate (`v`), Fetch CRL (`c`), Ask OCSP (`o`), each with a result page; save (`s`). PEM is pasted with `p`, or while the folder is shown |
-| Profiles     | CSR profiles and CA configurations: open, lint, edit, preview, save                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Profiles     | CSR profiles and CA configurations (section 7): the folder browser; a file with the findings of its lint over its text; the form of its fields, its text in a text area or in `$EDITOR`; the preview of its certificate; the difference before a save                                                                                                                                                                                                                                                                                                  |
 | Logs         | The `xpki` log of this run: level filter, follow, the whole record of a line; search                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | About        | Version, build information, compiled providers, settings (log level, ASCII borders from the next start; the timeout and the proxy of the requests of Inspect), Forget (delete the remembered state); in release 2 the update check                                                                                                                                                                                                                                                                                                                     |
 
@@ -731,16 +767,19 @@ a key of a provider signs, the operator types the word `approve`:
 - signing a certificate: the issuing key signs.
 
 The prompt is the last element of the review page. It shows what is signed
-(subject, names, profile with its policies, validity, the addresses of the
-CA, the extensions that are taken from the request or set by the profile as
-bytes, and the SHA-256 of the request), the key that signs (provider,
-label, ID, and the subject of its certificate; for a key that is created,
-the provider, the token and the label it gets), the files that are written,
-and one input line. Anything but the word, compared without
-regard to case, leaves the prompt open and starts nothing. The line takes
-what is typed and not what is pasted. `esc` cancels: the form comes back
-with its values. A review that is longer than the screen scrolls, and the
-line stays.
+(for a certificate: its subject, its names, whether it is one of a CA and
+its validity, read from the certificate of the review, the profile and the
+SHA-256 of the request; for a request: its subject, its names and its
+extensions), the key that signs (provider, label, ID, and the subject of
+its certificate; for a key that is created, the provider, the token and
+the label it gets), the files that are written, for a certificate the
+whole of it as Inspect prints one, with every extension, under a text that
+says what of it is of the review only (section 4.2), and one input line.
+Anything but the word, compared without regard to case, leaves the prompt
+open and starts nothing. The line takes what is typed and not what is
+pasted. `esc` cancels: the form comes back with its values. A review that
+is longer than the screen scrolls, and the line stays: the first lines say
+what matters most, and the certificate in full is the last part.
 
 The review page is made by an operation that reads the files of the form
 and creates nothing (section 4.2). Nothing on it is computed by the
@@ -822,17 +861,50 @@ Static rules:
   `pkcs11_manufacturers`. Two configurations with the same manufacturer and
   model are an error (`ErrDuplicateProvider`).
 
+What the implementation adds to these rules (`internal/pkiconf`):
+
+- A key the library does not know is an error at the syntax level in both
+  files, with the key that was meant when one differs only by its case or
+  by a letter. The library refuses such a key in a crypto configuration.
+  In a token configuration it ignores the key, which is worse: the value
+  the operator wrote is not used. Two keys of a JSON object that differ
+  only by case are a warning (the library takes the last), and text after
+  the first JSON value is a syntax error.
+- **PKCS#11:** a PIN that is written in the file is a warning. A PIN file
+  with any permission for group or others is an error, and so is a module
+  that is not a regular file.
+- **Attributes:** an attribute without a value, one the provider does not
+  know (with the name that was meant) and one that is set twice are
+  warnings: the provider ignores the first two and takes the last of the
+  third. A value AWS KMS refuses (`TagSearch`, `LabelSearch`,
+  `DescribeConcurrency`, `MetadataCacheSize`) is an error.
+- **Crypto configuration:** a name of `pkcs11_manufacturers` that is empty
+  or the name of another provider is an error
+  (`loader.RegisterPKCS11` refuses it), and so is a token configuration it
+  names that cannot be read. A token configuration with a vendor name that
+  is checked alone gets a note: it loads only from a crypto configuration
+  that lists the name.
+- The lint warns about a module path that is not absolute; the program
+  itself refuses to open such a configuration (section 3.3).
+
+The live level does not open anything by itself. It asks the providers of
+the session that is open, when the session is of the configuration that is
+checked; otherwise the result says that the level did not run. So a check
+never logs in a second time, and a token never counts an attempt for it.
+
 ### 6.2 The configuration wizard
 
 1. Provider type: PKCS#11 token, AWS KMS, Google Cloud KMS, in memory.
 2. Type specific questions:
    - **PKCS#11:** module path (the file picker starts in the usual library
-     directories); the token, chosen from the tokens the module reports
+     directories); the token, typed as a label, a serial number or both,
+     or left empty and then chosen from the tokens the module reports
      (`crypto11.ListModuleTokens` of `xpki` v2.1.338, request U2); the
      manufacturer name, with the note that a name other than `SoftHSM` is
      added to `pkcs11_manufacturers`; the PIN source: ask at load
      (recommended for a ceremony), `file:<path>`, or a literal in the file
-     (with a warning).
+     (with a warning). A literal is typed in a field that does not show
+     it, and the review shows a mask in its place.
    - **AWS KMS:** region, optional endpoint, model name, and the listing
      attributes (`TagSearch`, `TaggingEndpoint`, `LabelSearch`,
      `DescribeConcurrency`, `MetadataCacheSize`) under "advanced".
@@ -841,10 +913,55 @@ Static rules:
    - **Google Cloud KMS:** key ring resource name, optional endpoint.
 3. Format (YAML or JSON) and location; optionally add it to a crypto
    configuration as default or additional provider.
-4. Review: the file content and the validation of section 6.1, the live
-   level included.
+4. Review: the content of each file, the changes of a crypto configuration
+   that exists, and the syntax and static levels of section 6.1 for the
+   configuration as it will be. A configuration with an error is not
+   saved.
 5. Save: atomically, mode 0600, never over an existing file without
-   confirmation. The saved file becomes the selection.
+   confirmation; a file that is replaced or changed is kept as
+   `<name>.bak`. The copy has no permission the new file does not have: a
+   configuration others could read may have a PIN, and it loses those
+   permissions before it gets the name. The token configuration and the
+   crypto configuration are saved as one: both are written next to their
+   places first, and when the second cannot be put in its place, the
+   first is taken back, removed when it was new, with its content and its
+   mode when it was replaced. A file that changed after the review is not
+   replaced. The saved file becomes the selection.
+6. The live level runs when the operator opens the saved configuration
+   and validates it. The wizard opens no provider and asks for no PIN. It
+   loads a module for one thing, the list of its tokens, and only after
+   the operator saw its file and said yes, as where every configuration
+   is opened (section 3.3).
+
+The choice of the token: a PKCS#11 form with a module and without a label
+and a serial number is confirmed as it is. Then the file of the module is
+shown with its path, owner, mode, size and SHA-256, with a warning when
+others than the owner can write it; `y` loads the module and asks it for
+its tokens, without selecting one, opening a session or logging in, so no
+retry counter of a PIN changes; `esc` goes back to the form. A module the
+operator said yes to earlier in the run, whose file has the same digest,
+is not asked about again; one whose file changed after the answer is not
+loaded, and the file that is loaded is the one whose digest was checked,
+whatever its path leads to a moment later (section 3.3). A module that
+looks for other libraries next to its own file does not find them this
+way; its tokens are not listed, and the label or the serial number is
+typed. The tokens are a list with slot, label, serial number,
+manufacturer and model; the one that is chosen gives the configuration its
+label and its serial number, and the review follows.
+
+When the tokens cannot be listed, the form asks for the label or the
+serial number and says why, in the hint of the label: the build has no
+PKCS#11 provider (a build without cgo or with the tag
+`xpki_without_pkcs11`, in which no module is ever loaded), the module
+answered with an error, its file could not be read, or it reported no
+token with a label or a serial number. After such an answer the form is
+not sent to the module again.
+
+A crypto configuration in YAML that exists is changed in its text: the
+line of the default provider, or one line more in a list, so that its
+comments and its order stay. When the text cannot be changed that way (a
+list in brackets, an anchor), and for JSON, the file is written from its
+values, and the review says that the comments are lost.
 
 ## 7. Profiles
 
@@ -881,6 +998,43 @@ strictly. Findings have a severity, a location and a suggestion.
 | An RSA key below 3072 bits or an ECDSA P-256 key for a root                                          | warning  | convention                                |
 | `${NAME}` in an AIA template, which the loader expands as an environment variable (use `:ISSUER_ID`) | warning  | the note in `trustyca` DESIGN section 5.1 |
 
+What the implementation adds to these rules:
+
+- **A file alone and a file with its use.** A file does not say what its
+  certificate is for. `LintCSRProfile` and `LintCAConfig` check what a
+  file decides alone; the rules of a CA, of a root, of a key and of an
+  issuer need the use, which the caller gives: `CSROptions.Use` for a CSR
+  profile, and `CAConfigReport.Pair` for a certificate profile with its
+  use, the algorithm of its key and its issuer. A plan (section 8) and the
+  preview (section 7.2) give them. Within one file, a CA profile without
+  `cert sign` and an ML-DSA usage in a profile that also allows other keys
+  are warnings; with the use they are errors.
+- **Unknown keys in a CA configuration** are errors although the library
+  loads the file: it ignores the key, so the certificate is not what the
+  file says.
+- **Every refused profile is named.** `authority.LoadConfig` stops at the
+  first profile it refuses, and which one that is changes from run to run.
+  The lint validates each profile by itself, in the order of the names,
+  and gives each finding the line of its profile.
+- **`issuer_label`.** With issuers in the file, a label that names none is
+  refused by the library, so it is an error. The warning is for the
+  issuers of a plan, when the file has none.
+- **Values from other places.** The loader takes a value that starts with
+  `file://` or `secret://` from another file or from a store of secrets,
+  also when a variable of the environment holds it. The lint does not load
+  or expand such a configuration: it is an error (`outside-value`), the
+  rest of the values is not checked, and no other file is read. `ops`
+  refuses the same configuration for a signature (section 4). A variable
+  of the environment itself is replaced, as the library does.
+- **More rules:** a profile that does not allow the algorithm of the key
+  it is used with (error); a certificate profile that is not in the
+  configuration (error); an extension whose value does not decode (error);
+  a CSR profile without `key` (note: the request gets the default key).
+- **Content that is being edited** is checked as well as a file
+  (`LintCSRProfileData`, `LintCAConfigData`). The library loads a CA
+  configuration from a path only, so the content goes to a copy in a
+  temporary folder of its own, which is removed (section 14, U8).
+
 ### 7.2 Preview
 
 A profile is previewed by issuing with it: `pkiconf` generates the key in
@@ -888,13 +1042,39 @@ A profile is previewed by issuing with it: `pkiconf` generates the key in
 or under an in-memory issuer built from the planned chain), and shows the
 certificate with `print.Certificate` and its extensions. The preview is
 labeled as such; its key never leaves the process. With the preview the
-review of a signature (section 4.2) can show the certificate itself: a
-profile that sets an extension as bytes is no longer refused, and a rule
-of the profile that refuses the request is found before the approval. The serial number and the
-key differ from the real ones; subject, validity, usages, constraints and
-extensions are what the ceremony will produce. The uppercase `O:` of section
-1 is visible here as a certificate without an organization, next to the lint
-error that explains it.
+review of a signature (section 4.2) shows the certificate itself: a
+profile that sets an extension as bytes is signed, and a rule of the
+profile that refuses the request is found before the approval. The serial
+number and the key differ from the real ones; subject, validity, usages,
+constraints and extensions are what the ceremony will produce. The
+uppercase `O:` of section 1 is visible here as a certificate without an
+organization, next to the lint error that explains it.
+
+What the implementation adds:
+
+- A `pkiconf.Preview` owns an `inmemcrypto` provider that nothing else
+  gets. No key of a provider of the operator signs in a preview, which is
+  why it asks for no approval (section 9) and writes nothing.
+- `Preview.Root` calls `authority.NewRoot` and `Preview.Sign` signs with
+  an issuer of `authority.CreateIssuer`, the two calls `ops` makes for a
+  root and for a signature, so the preview and the ceremony go through the
+  same code of the library. `TestPreviewIsTheCertificate` compares them
+  along the hierarchy of `trustyca`: the subject, the issuer, the
+  algorithms, the constraints, the names, and every extension in its order
+  with its value, but for the two key identifiers.
+- A chain is previewed from its root down: each certificate of the preview
+  can be the issuer of the next. An issuer that exists has a stand-in
+  (`Preview.StandIn`): a key of the kind and size of its key, made in
+  memory, with a certificate that has the subject, the issuer, the validity
+  and every extension of its certificate, so that what the stand-in signs
+  has the issuer, the authority key identifier and the addresses the real
+  key gives it. The review of a signature uses it (section 4.2).
+- A request that exists can be signed in a preview in place of a CSR
+  profile. The certificate then has the key of the request and cannot be
+  an issuer of the preview.
+- A CSR profile the library refuses for a key it does not know is
+  previewed as the lint read it, without that key: this is how a file with
+  `O:` shows a certificate without an organization.
 
 ### 7.3 Editing and saving
 
@@ -908,6 +1088,72 @@ error that explains it.
 - **Save shows a diff first**, writes through a temporary file and a rename,
   and keeps the previous version as `.bak`.
 - A file that belongs to an open ceremony session is read-only.
+
+What the implementation adds (`pkiconf.EditFile`):
+
+- **Three ways to change a file, tried in this order.** In the text of a
+  YAML file: the tree says on which line a value is, and only that line is
+  changed, or a line is added or removed. From the tree: the tree is
+  changed and the file is written from it with the encoder of YAML, which
+  keeps the comments and the order of the keys and not the layout (the
+  indentation, the empty lines, the first `---`). A JSON file is always
+  written from its tree, in the order of its keys and with its
+  indentation. The screen says when a file was written from its tree
+  (`Edited.Rewritten`), and the diff shows what that changes.
+- **A result is checked before it is taken.** For every change the values
+  the file must read back as are worked out first; a text or a tree that
+  reads back as anything else is not taken. A change that cannot be made
+  that way, such as one below a YAML alias, is refused.
+- **Where the text is not changed:** an alias or an anchor on the way to
+  the value, a key that is there twice, a scalar over several lines, a
+  list or a mapping in brackets that does not end on its line, the first
+  key of a mapping in a list (its line has the dash of the item), and the
+  last key or item of its parent.
+- **Save** needs the file to be the one that was changed: with another
+  content, or gone, nothing is written. The new file has the mode of the
+  one it replaces; a new file has mode 0600.
+
+What the Profiles workspace adds:
+
+- **One screen for a file:** the findings of the lint, each with its line,
+  over the text of the file with line numbers; the line of the finding
+  under the cursor is marked and in view. `u` says what the certificate of
+  a CSR profile is for (any, a leaf, a CA, a root), which brings the rules
+  of that use. A YAML or JSON file that is neither kind by its content,
+  such as one that is not valid yet, is opened as a CSR profile, and `k`
+  says that it is a CA configuration.
+- **Every change is in memory** until it is saved, and the lint runs after
+  each. `esc` on unsaved changes asks once.
+- **The form** (`e`) has the subject, the names and the key of a CSR
+  profile, or of one certificate profile of a CA configuration (chosen
+  from a list) the description, the validity, the usages, the CA
+  constraint, the issuer label and the allowed key algorithms. A field
+  that was not changed changes nothing in the file.
+- **The text area** (`t`) takes and gives text only. A file with a tab, a
+  control character or a character that changes the direction of text is
+  shown with them escaped and is not put into the text area, and neither
+  is one of more than ten thousand lines: the form and the editor remain.
+  What is pasted loses its control characters; `tab` types two spaces.
+- **The editor** (`ctrl+e`) is the command of `VISUAL` or of `EDITOR`,
+  with its arguments, run on a copy in a new folder that only the operator
+  reads. When the editor ends, the copy is read back as the content in
+  memory and removed with its folder; the file itself is written by `s`
+  only. An editor that fails changes nothing.
+- **The save page** shows the lines around each change, how many lines
+  were removed and added, the result of the lint for the content that is
+  written, and says when the content was written from the structure of
+  the file. A file with errors can be saved: it may be work in progress.
+- **The preview** (`p`) asks for the other file (the CA configuration of a
+  CSR profile, or the reverse), the certificate profile, optionally the
+  names of the signature, and who signs: the certificate itself, or a CA
+  the preview makes from a second CSR profile and certificate profile. It
+  previews the file as it is in memory, shows the findings of the files
+  and of the two profiles together (section 7.1) over the certificate,
+  and prints the certificate as Inspect does, under the word PREVIEW.
+- **Read-only:** the workspace asks whether a file must not be changed
+  when it reads it. Such a file is shown and previewed; `e`, `t`, `ctrl+e`
+  and `s` answer with the reason. Until sessions exist (PLAN.md, M5)
+  nothing gives a reason.
 
 ## 8. Ceremony
 
@@ -1051,13 +1297,13 @@ them the review refuses more than it would have to.
 | ID  | Request                                                                                                                                 | In `xpki` v2.1.338                                                                          | In `xpkitui`                                                                                                                                                                                                                                             |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | U1  | Load a provider from a `TokenConfig` value that is not a file                                                                           | `cryptoprov.LoadProviderFromConfig`                                                         | Not used yet: `internal/provider` chooses the exported loader by provider type                                                                                                                                                                           |
-| U2  | List the slots and tokens of a PKCS#11 module without a token selector and without login                                                | `crypto11.ListModuleTokens`                                                                 | For the wizard (M4.7)                                                                                                                                                                                                                                    |
+| U2  | List the slots and tokens of a PKCS#11 module without a token selector and without login                                                | `crypto11.ListModuleTokens`                                                                 | Used since M4.7: the wizard lists the tokens of a module (section 6.2)                                                                                                                                                                                   |
 | U3  | Strict decoding of CSR profiles, for `hsm-tool csr` as well (unknown keys are errors)                                                   | `csr.DecodeProfile`                                                                         | Used: `ops` reads every CSR profile with it (M3a.1)                                                                                                                                                                                                      |
 | U4  | The revocation checks and the token selection of `hsm key` as library functions                                                         | `certutil.CheckOCSP`, `CheckCRL`, `FetchCRL`; `cryptoprov.SelectTokens`                     | Used in part: `ops.ValidateCert` calls `CheckOCSP` and `CheckCRL`, `FetchOCSP` calls `CheckOCSP`, `FetchCRL` calls `certutil.FetchCRL` (M3b.2). Not used yet: `SelectTokens`; `ops.Runner.store` has its own token selection, guarded by the parity test |
 | U5  | `KeyInfo.Meta` of `crypto11` with `CKA_EXTRACTABLE`, `CKA_SENSITIVE` and `CKA_NEVER_EXTRACTABLE`                                        | `cryptoprov.MetaExtractable`, `MetaNeverExtractable` and the others of `cryptoprov/keys.go` | For the evidence (M5.4)                                                                                                                                                                                                                                  |
 | U7  | Which providers a build has, and why one is left out                                                                                    | `loader.Providers` (`cryptoprov/loader/build.go`)                                           | Not used yet: `internal/provider` repeats the build constraints of `xpki` in `built_*.go`; a test of each reduced build compares them with the loaders                                                                                                   |
-| U8  | Load a CA configuration from its content, and without values from other places (`file://`, `secret://`) unless the caller asks for them | No: `authority.LoadConfig` takes a path and expands every value                             | `ops` reads the file before and after the library does and refuses a path or a value the library would take from another place (`inputs.config`)                                                                                                         |
-| U9  | What `Issuer.Sign` and `NewRoot` would sign, without a signature: the certificate that is to be signed, or the error                    | No: the checks of a profile are a part of the signature                                     | `ops` works out what a certificate takes from its request (`signPlan.taken`, `requestExtensions`), refuses a profile that sets an extension it describes as bytes, and does not check the other rules of a profile                                       |
+| U8  | Load a CA configuration from its content, and without values from other places (`file://`, `secret://`) unless the caller asks for them | No: `authority.LoadConfig` takes a path and expands every value                             | `ops` reads the file before and after the library does and refuses a path or a value the library would take from another place (`inputs.config`); `pkiconf` gives a content that is edited to the library as a file of a temporary folder                |
+| U9  | What `Issuer.Sign` and `NewRoot` would sign, without a signature: the certificate that is to be signed, or the error                    | No: the checks of a profile are a part of the signature                                     | Since M4.8 the review signs in memory, with a key that stands in for the key of the CA (`pkiconf.Preview.StandIn`, `signPlan.try`), and shows that certificate. With U9 no key would be made for a review                                                |
 
 Reported to `trustyca`, not to `xpki`: the uppercase `names` keys of
 `etc/dev/certs/csr_profile/*.yaml` (section 1). With U3 they are no longer

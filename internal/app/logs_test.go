@@ -21,14 +21,14 @@ import (
 )
 
 // The keys of the workspaces, as a terminal sends them. The bar is Home,
-// Providers, Keys, Certificates, Inspect, Logs, About. A workspace has
+// Providers, Keys, Certificates, Inspect, Profiles, Logs, About. A workspace has
 // several keys, because a terminal may keep some of them for itself, and
 // the tests use them all.
 const (
-	keyLogs         = "6"        // the digit of its place on the bar
-	keyLogsAlt      = "\x1b6"    // alt+6
-	keyLogsFunction = "\x1b[18~" // f7
-	keyAbout        = "7"        // the digit of its place on the bar
+	keyLogs         = "7"        // the digit of its place on the bar
+	keyLogsAlt      = "\x1b7"    // alt+7
+	keyLogsFunction = "\x1b[19~" // f8
+	keyAbout        = "8"        // the digit of its place on the bar
 	keyNext         = "\t"       // tab: About comes after Logs
 	keyBefore       = "\x1b[Z"   // shift+tab: before Home, the first, comes About, the last
 )
@@ -60,8 +60,8 @@ func TestRunLog(t *testing.T) {
 	})
 	require.Equal(t, exitOK, res.code, res.errOut)
 	screen := tuitest.Plain(res.screen)
-	assert.Contains(t, screen, "[6 Logs]")
-	assert.Contains(t, screen, "[7 About]")
+	assert.Contains(t, screen, "[7 Logs]")
+	assert.Contains(t, screen, "[8 About]")
 	assert.Contains(t, screen, "status=started platform=")
 	assert.Contains(t, screen, "tab next workspace")
 

@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/bubbles/v2/spinner"
+	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,6 +47,10 @@ type (
 	doneMsg  string
 )
 
+// slowCommand is how long a command of the tests works: longer than the
+// time a drive once gave a command before it took it for a timer.
+const slowCommand = 150 * time.Millisecond
+
 func (c counter) Init() tea.Cmd { return nil }
 
 func (c counter) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -53,13 +60,15 @@ func (c counter) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		one := func() tea.Msg { return doneMsg("one") }
 		two := func() tea.Msg { return doneMsg("two") }
 		none := func() tea.Msg { return nil }
+		// a command that works for longer than a key takes
 		slow := func() tea.Msg {
-			time.Sleep(10 * commandTimeout)
+			time.Sleep(slowCommand)
 			return doneMsg("slow")
 		}
+		timer := tea.Tick(time.Hour, func(time.Time) tea.Msg { return doneMsg("timer") })
 		switch msg {
 		case "batch":
-			return c, tea.Batch(one, nil, slow, two)
+			return c, tea.Batch(one, nil, slow, timer, two)
 		case "sequence":
 			return c, tea.Sequence(one, none, tea.Batch(two, one))
 		case "quit":
@@ -79,7 +88,8 @@ func TestDrive(t *testing.T) {
 	t.Parallel()
 
 	m := Drive(t, counter{}, startMsg("batch"))
-	assert.Equal(t, []string{"start batch", "one", "two"}, m.(counter).got, "the slow command is dropped")
+	assert.Equal(t, []string{"start batch", "one", "slow", "two"}, m.(counter).got,
+		"the slow command is waited for and the timer is dropped")
 
 	// what the commands of a message return is given before the next
 	// message
@@ -87,7 +97,7 @@ func TestDrive(t *testing.T) {
 	assert.Equal(t, []string{"start sequence", "one", "two", "one", "start other"}, m.(counter).got)
 
 	m = Drive(t, counter{}, startMsg("batch"), startMsg("sequence"))
-	assert.Equal(t, []string{"start batch", "one", "two", "start sequence", "one", "two", "one"}, m.(counter).got)
+	assert.Equal(t, []string{"start batch", "one", "slow", "two", "start sequence", "one", "two", "one"}, m.(counter).got)
 
 	m = Drive(t, counter{}, startMsg("quit"), startMsg("never"))
 	assert.Equal(t, []string{"start quit", "one"}, m.(counter).got, "nothing after the quit is delivered")
@@ -107,6 +117,44 @@ type failer struct {
 func (f *failer) Errorf(string, ...any) { f.failed = true }
 func (f *failer) FailNow()              { f.failed = true; panic(f) }
 func (f *failer) Helper()               {}
+
+// TestTimers: the commands of the libraries that wait for a time are known
+// as they are made, in every build (make test, covtest, test RACE=true):
+// with a new version of a library that makes them elsewhere, this test
+// says so, and not a screen test that takes a minute for each key.
+func TestTimers(t *testing.T) {
+	t.Parallel()
+	hour := func(time.Time) tea.Msg { return doneMsg("timer") }
+	assert.True(t, IsTimer(tea.Tick(time.Hour, hour)))
+	assert.True(t, IsTimer(tea.Every(time.Hour, hour)))
+
+	// a text field blinks from the focus on, and after every blink
+	field := textinput.New()
+	focus := field.Focus()
+	require.NotNil(t, focus)
+	assert.True(t, IsTimer(focus), funcName(focus))
+	area := textarea.New()
+	focus = area.Focus()
+	require.NotNil(t, focus)
+	assert.True(t, IsTimer(focus), funcName(focus))
+
+	// the tick of a spinner is a tea.Tick
+	spin := spinner.New()
+	_, tick := spin.Update(spin.Tick())
+	require.NotNil(t, tick)
+	assert.True(t, IsTimer(tick), funcName(tick))
+
+	assert.False(t, IsTimer(nil))
+	assert.False(t, IsTimer(func() tea.Msg { return nil }))
+	assert.False(t, IsTimer(tea.Quit))
+	assert.False(t, IsTimer(tea.Batch(tea.Tick(time.Hour, hour), tea.Quit)), "a batch is taken apart by Run")
+
+	// none of them is run: an hour does not pass
+	assert.Nil(t, Run(tea.Tick(time.Hour, hour)))
+	assert.Nil(t, Run(tea.Batch(tea.Every(time.Hour, hour), field.Focus())))
+	assert.Equal(t, []tea.Msg{doneMsg("work")},
+		Run(tea.Sequence(tea.Tick(time.Hour, hour), func() tea.Msg { return doneMsg("work") })))
+}
 
 func TestDriveDoesNotRest(t *testing.T) {
 	t.Parallel()

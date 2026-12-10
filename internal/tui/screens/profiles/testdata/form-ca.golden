@@ -1,0 +1,35 @@
+
+ Certificate profile L2_CA
+
+ The certificate (page 1 of 2)
+ │ Description
+ │ >
+
+   Expiry
+   how long the certificate is valid: 8760h
+   > 43800h
+
+   Backdate
+   how far before now its validity starts: 30m
+   > 30m
+
+   Usages
+   with commas between them: cert sign, crl sign, signing, server auth
+   > cert sign, crl sign
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -1,6 +1,9 @@
 # Key ceremony: design
 
-**Status:** Accepted, 2026-12-08; not implemented yet. Part of
+**Status:** Accepted, 2026-12-08. Implemented on 2026-12-10: the plan, its
+lint and the plan digest (section 4; `internal/ceremony`, PLAN.md, M5.1).
+The templates, the rehearsal, the sessions, the evidence and the
+verification are not implemented yet. Part of
 [DESIGN.md](DESIGN.md), which has the architecture this document builds on.
 
 ## 1. What a ceremony is here
@@ -133,7 +136,9 @@ stateDiagram-v2
 ## 4. The plan
 
 A plan is a directory with `ceremony.yaml` and the files it names. Paths are
-relative to the plan file. A plan is opened in the browser
+relative to the plan file, and every file is inside the directory: a session
+copies the plan into its evidence, and the plan digest is of these files. A
+plan is opened in the browser
 ([DESIGN.md](DESIGN.md), section 5.5), and the one opened last is remembered.
 
 ```yaml
@@ -261,6 +266,111 @@ On top of the lint of each file ([DESIGN.md](DESIGN.md), section 7.1):
 
 Errors block a rehearsal and a session. Warnings must be acknowledged before
 a session, and the acknowledgment is in the transcript.
+
+Two kinds of error block a session and not a rehearsal, because a rehearsal
+does not meet them. The first is about the machine and not about the plan:
+a PKCS#11 module that is not there or that others can write, and a PIN file
+that is not there or that others can read. A plan is written and rehearsed
+on any machine, a rehearsal loads no provider of the plan, and the session
+runs where the token is. The second is `plain_key` on the request of a CA:
+a rehearsal writes no key.
+
+#### What the implementation adds
+
+Read from `internal/ceremony` on 2026-12-10. The rules have names
+(`plan-version`, `plan-name`, `plan-empty`, `plan-id`, `plan-output`,
+`plan-file`, `plan-provider`, `plan-request`, `plan-issuer`,
+`plan-key-label`, `plain-key`, `key-support`, `plan-bundle`); the rules of a
+profile with its use are the ones of DESIGN.md, section 7.1, and their
+findings are on the line of the plan that names the profile.
+
+- **The file.** The plan file is called `ceremony.yaml`; a plan in a file
+  with another name is an error. It is YAML. The lint takes the file or its
+  directory. A plan needs `version: 1`, a `name` and, in `output.prefix`,
+  nothing but letters, digits, `_`, `-` and `.`, because they are parts of
+  file names; a plan without a root, a request and a signing is an error.
+- **Files.** A path that is absolute or that leaves the directory is an
+  error, also for a token configuration that a crypto configuration names.
+  So is a file that a symbolic link takes from another place: the files of
+  a plan are read from its directory and from nowhere else, because a
+  session copies them into evidence that others get, and a plan may come
+  from somebody else. A link that stays in the directory is followed, and
+  the copy has the content under the name the plan gives it.
+  A PKCS#11 module and a PIN file are named by a token configuration and
+  are no part of a plan. `ca_config` is required when the plan has a root
+  or a signing; a plan with requests only needs none.
+- **Providers.** `default` is the first provider of `crypto`.
+  `<manufacturer>` names a provider when exactly one has it; with two, the
+  model has to be written. A request needs a provider unless it has
+  `plain_key`; with both, the provider is not used, a warning.
+- **IDs.** A root and a request both write `<prefix><id>.csr`, and a root, a
+  signing and a bundle `<prefix><id>.pem`: none of them has the `id` of
+  another that writes the same file. Two that differ only by the case of
+  their letters are refused too, for a file system that does not tell them
+  apart.
+- **Issuers.** An issuer is looked for among the roots, then among the
+  signings. A request the plan does not sign is none, and a chain of
+  issuers that leads back to a signing is an error. For a CA that is not in
+  the plan, `cert` is the certificate of a CA with `cert sign` that has not
+  expired, and `key` a file with a `pkcs11:` URI of a private key whose
+  manufacturer and model are a provider of `crypto`. A file with a private
+  key in its place is an error: the key of a CA stays in its provider, and
+  a session copies the files of the plan. A `csr` file is a request in PEM
+  whose signature verifies with its own key.
+- **Along the chain.** The path length and the validity of a signing as an
+  issuer are what its profile says within what its own issuers allow: the
+  library ends a validity with the one of the issuer, and a chain has no
+  more CAs below a certificate than every certificate above it allows. The
+  validity is worked out for the time of the check.
+- **`issuer_label`.** The rule of DESIGN.md, section 7.1, that the
+  `issuer_label` of a profile names an issuer, is not applied to a plan:
+  the issuer of a signature is made from its certificate and its key,
+  without a label (`ops.SignCSR`), and the IDs of a plan are not labels.
+- **Key labels.** `key_label` is required and has no control character. A
+  CSR profile whose `key` has a `label` gets that label, as it is written
+  and without the `*` (`ops`, read on 2026-12-10): a warning, and that
+  label is the one that must not be used twice.
+- **Keys of a CA in plain.** `plain_key` on a request whose signing makes a
+  CA is an error. A provider that keeps its keys in memory (`inmem`) for
+  the key of a root or of a CA is a warning that has to be acknowledged:
+  the key is written to a file in plain, which is what a development
+  hierarchy is.
+- **What a provider makes** (`xpki` v2.1.338, read on 2026-12-10). AWS KMS:
+  RSA 2048, 3072 and 4096, ECDSA 256, 384 and 521, ML-DSA 44, 65 and 87.
+  Cloud KMS: the same RSA sizes, ECDSA 256 and 384, and ML-DSA with a
+  warning in the place of an error, because the service is expected to
+  change (not for a key in an HSM on 2026-11-12). Both make keys that sign
+  and no key that encrypts. Nothing is said about a PKCS#11 token, which
+  answers when the key is made, nor about `inmem`.
+- **Bundles.** A bundle has at least one certificate, and each is the
+  certificate of a signing; the certificate of a root is a file of its own.
+  One that is named twice is a warning.
+- **Names.** Every `san` of a request and of a signing is one the library
+  parses (`csr.ParseSAN`).
+
+### Plan digest
+
+The plan digest is what binds a rehearsal and the evidence of a session to
+a plan. It is the SHA-256 of a listing with one line for each file of the
+plan, `<sha256>  <path>`, sorted by path, the format of `sha256sum`: the
+plan file and every file it names, a crypto configuration with its token
+configurations.
+
+- The files are taken as a session copies them: a `pin` that is written in
+  a token configuration is `<redacted>`. So the digest of a plan and the
+  digest of its copy in the evidence are the same, and a digest says
+  nothing about a PIN. When the PIN cannot be taken out of the file for
+  sure (it is under an anchor, or written in a second place), the plan has
+  an error and no digest.
+- A file of the directory that the plan does not name is not a part of the
+  plan: it is not in the digest and a session does not copy it. That holds
+  for `rehearsal/`, which is written after the digest it is bound to, and
+  for a PIN file that somebody put next to the plan.
+- The lint reads every file once and the digest is of what it read: a file
+  that changes between the lint and the digest cannot give a plan that was
+  checked and a digest of another.
+- A plan with a file that is not read, or outside the directory, has no
+  digest.
 
 ## 5. Rehearsal
 
@@ -448,7 +558,7 @@ carried to the signing site as it is; it has no private key.
 
 ```text
 request-20261207T150233Z-trustyca-prod/       mode 0700
-  plan/                 the plan directory as it was at the start
+  plan/                 the files of the plan as they were at the start
     ceremony.yaml
     crypto.yaml
     tokens/…            token configurations; a literal pin is replaced

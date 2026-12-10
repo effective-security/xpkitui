@@ -1,0 +1,14 @@
+
+ Validation
+
+   Configuration         <dir>/ceremony.yaml
+
+ Syntax                  1 error
+   error    ceremony.yaml:5  unknown key "Mod\x1b[2Jel": the library ignores it
+            the keys are: attributes, manufacturer, model, path, pin, token_label, token_serial
+ Static rules            1 warning
+   warning  ceremony.yaml:6  the PIN is written in the configuration: everybody who reads the file has it
+            leave pin empty to be asked for it, or name a file with file:<path>
+ Live                    not run: no provider is open
+
+ The live level asks the providers for their tokens and for a page of their keys. Open the configuration, then validate again.

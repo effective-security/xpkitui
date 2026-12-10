@@ -1,0 +1,34 @@
+
+ PREVIEW  the certificate this profile makes
+ Not a certificate of a ceremony: its key was made in the memory of this program and is gone; the serial
+ number and the dates are of this preview.
+
+ ==================================== 1 ====================================
+ SKID: ...
+ IKID:
+ Subject: C=US, L=WA, O=trusty.com, CN=Test Trusty Root CA
+ Serial: ...
+ Issuer: C=US, L=WA, O=trusty.com, CN=Test Trusty Root CA
+ Public Key Algorithm: ML-DSA
+ Signature Algorithm: ML-DSA-65
+ Issued: ...
+ Expires: ...
+ CA: true
+   Basic Constraints Valid: true
+   Max Path: -1
+ Extensions:
+   - id: 2.5.29.15 # Key Usage
+     critical: true
+     content:
+       - cert sign
+       - crl sign
+   - id: 2.5.29.19 # Basic Constraints
+     critical: true
+     content:
+       is_ca: true
+   - id: 2.5.29.14 # Subject Key Identifier
+     critical: false
+     content: <id>
+
+
+

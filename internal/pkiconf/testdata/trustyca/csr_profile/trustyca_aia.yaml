@@ -1,0 +1,11 @@
+---
+common_name: trustyca-aia
+san:
+  - spiffe://trustyca/aia
+names:
+  - C: US
+    L: WA
+    O: Tbilicode
+key:
+  algo: ML-DSA
+  size: 44

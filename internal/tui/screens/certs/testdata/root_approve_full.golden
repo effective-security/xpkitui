@@ -1,0 +1,50 @@
+ The key of this CA is written to a file in plain: no token protects it.
+
+ What is signed: a request, and the certificate of the key itself
+   Subject      C=US, O=example.org, CN=Test Root CA
+   CA           yes, with 1 CA below it
+   Validity     <time> to <time>, when signed in this minute
+   Issuer       C=US, O=example.org, CN=Test Root CA
+   Profile      root: the root of the test hierarchy
+   Approval ID  <hex>
+
+ The key that signs: a new key
+   Kept in      a file, in plain: no token has the key
+   Label        root
+   Type         ECDSA 256
+
+ Files that are written
+   <dir>/root.key
+   <dir>/root.csr
+   <dir>/root.pem
+
+ The certificate in full
+ The certificate as the library signs it now. This one was made in the memory of this program, since the key of the root does not exist yet: its key, the identifiers of that key (SKID, IKID), its
+ serial number and its signature are its own, and its dates are of this minute. Nothing else differs from the root that is made.
+
+   SKID: <hex>
+   IKID:
+   Subject: C=US, O=example.org, CN=Test Root CA
+   Serial: <hex>
+   Issuer: C=US, O=example.org, CN=Test Root CA
+   Public Key Algorithm: ECDSA
+   Signature Algorithm: ECDSA-SHA256
+   Issued: <time>
+   Expires: <time>
+   CA: true
+     Basic Constraints Valid: true
+     Max Path: 1
+   Extensions:
+     - id: 2.5.29.15 # Key Usage
+       critical: true
+       content:
+         - cert sign
+         - crl sign
+     - id: 2.5.29.19 # Basic Constraints
+       critical: true
+       content:
+         is_ca: true
+         max_path_len: 1
+     - id: 2.5.29.14 # Subject Key Identifier
+       critical: false
+       content: <hex>

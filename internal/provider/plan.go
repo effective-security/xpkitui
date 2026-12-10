@@ -225,16 +225,23 @@ func (m *Manager) token(location string, pkcs11 []string, crypto bool) (Token, e
 	return t, nil
 }
 
-// typeOf returns the type of provider that loads cfg. The manufacturer
+// typeOf returns the type of provider that loads cfg.
+func typeOf(cfg cryptoprov.TokenConfig, pkcs11 []string, crypto bool) (cryptoprov.ProviderType, error) {
+	return TypeOf(cfg.Manufacturer(), cfg.Path(), pkcs11, crypto)
+}
+
+// TypeOf returns the type of provider that loads a token configuration
+// with this manufacturer and this path of a module. The manufacturer
 // selects it, as it selects the loader in cryptoprov: the three names of
 // the providers that are not PKCS#11, "SoftHSM", and the names a crypto
-// configuration lists as PKCS#11 manufacturers.
+// configuration lists as PKCS#11 manufacturers (pkcs11). crypto says that
+// the token configuration is one of a crypto configuration.
 //
 // A token configuration that was picked by itself has no such list. With
 // the name of another manufacturer it is PKCS#11 when it names a module;
-// the confirmation of the module is what the operator decides on.
-func typeOf(cfg cryptoprov.TokenConfig, pkcs11 []string, crypto bool) (cryptoprov.ProviderType, error) {
-	manufacturer := cfg.Manufacturer()
+// the confirmation of the module is what the operator decides on. Without
+// a provider the cause is ErrUnknownManufacturer.
+func TypeOf(manufacturer, module string, pkcs11 []string, crypto bool) (cryptoprov.ProviderType, error) {
 	switch {
 	case manufacturer == inmemcrypto.ProviderName:
 		return cryptoprov.ProviderTypeInMemory, nil
@@ -247,11 +254,18 @@ func typeOf(cfg cryptoprov.TokenConfig, pkcs11 []string, crypto bool) (cryptopro
 	case crypto:
 		return "", errors.Wrapf(ErrUnknownManufacturer,
 			"%q is not listed in pkcs11_manufacturers of the crypto configuration", manufacturer)
-	case manufacturer != "" && cfg.Path() != "":
+	case manufacturer != "" && module != "":
 		return cryptoprov.ProviderTypePKCS11, nil
 	default:
 		return "", errors.Wrapf(ErrUnknownManufacturer, "%q", manufacturer)
 	}
+}
+
+// NotPKCS11 reports a manufacturer name of a provider that is not a
+// PKCS#11 token: a crypto configuration can not list it as a PKCS#11
+// manufacturer.
+func NotPKCS11(manufacturer string) bool {
+	return slices.Contains(notPKCS11, manufacturer)
 }
 
 // validatePKCS11 refuses the names that loader.RegisterPKCS11 refuses.

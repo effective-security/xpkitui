@@ -1,0 +1,14 @@
+
+   Save      <dir>/server.yaml
+   Lines     1 removed, 1 added
+   Check     1 error
+ The file has errors: the library refuses it or reads something else than what is written. It is saved as it
+ is.
+ The file that is there is kept with the ending .bak.
+
+    1   # the profile of a server
+    2 - common_name: server.example.com
+    2 + common_name: server.example.com.test
+    3   names:
+    4     - c: US
+      ...

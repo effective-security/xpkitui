@@ -1,0 +1,13 @@
+
+ New configuration
+
+ What kind of provider is the configuration for?
+
+   Provider
+ > PKCS#11 token       a hardware security module, or SoftHSM
+   AWS KMS             keys in the Key Management Service of AWS
+   Google Cloud KMS    keys in a key ring of Cloud KMS
+   In memory           keys that are lost when the program ends
+
+ enter chooses. The wizard asks what the configuration needs, shows the file and its check, and writes nothing before you say so. No token is logged
+ in to.

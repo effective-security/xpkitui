@@ -13,8 +13,8 @@ does not run `hsm-tool` or `xpki-tool`.
 The design is accepted and the implementation has started. What works now:
 
 - The program starts on the controlling terminal, draws its frame and
-  seven workspaces (Home, Providers, Keys, Certificates, Inspect, Logs and
-  About), and quits with `ctrl+c`. `tab` and `shift+tab` go from one
+  eight workspaces (Home, Providers, Keys, Certificates, Inspect, Profiles,
+  Logs and About), and quits with `ctrl+c`. `tab` and `shift+tab` go from one
   workspace to the next, and the digit a workspace has on the bar opens
   it. On a screen that is too narrow for the bar, the bar shows the open
   workspace and its neighbors.
@@ -31,7 +31,14 @@ The design is accepted and the implementation has started. What works now:
   (PKCS#11, AWS KMS, Google Cloud KMS), or the provider that keeps keys in
   memory. Before a PKCS#11 module is loaded, its file is shown with owner,
   mode and SHA-256 and has to be confirmed. A PIN the configuration does
-  not have is typed; it is tried once and kept nowhere.
+  not have is typed; it is tried once and kept nowhere. `v` checks the
+  configuration: the keys the library does not know, with their lines, the
+  rules of each kind of provider, and what the open providers answer. `n`
+  is a wizard that writes a new configuration, alone or in a crypto
+  configuration, and shows the file and its check before it is written.
+  For a PKCS#11 token it can list the tokens of the module to choose from,
+  after the file of the module was shown and confirmed; it logs in to
+  none.
 - Keys does what `hsm-tool hsm key` does: it lists the keys of a token page
   by page with a filter, describes a key, generates one (RSA, ECDSA,
   ML-DSA) and destroys one after its label was typed.
@@ -44,11 +51,13 @@ The design is accepted and the implementation has started. What works now:
   in a file in plain is called out before and after. A file that exists
   is replaced only when the form says so, and a file the operation reads
   is never replaced: a new key is not written over the key of its CA.
-  What is shown is worked out from the profile and the request, so two
-  things are refused for now: a CA configuration with values from other
-  places (`file://`, `secret://`), and a certificate profile that sets
-  the usages, the constraints, the names or the addresses of the CA as
-  the bytes of an extension.
+  What is shown for a certificate is the certificate itself: the program
+  signs it once in its memory, with a key that stands in for the key of
+  the CA, so what the library refuses (a rule of the profile about the
+  key or the names, an extension the profile does not allow) is said
+  before the approval, and before the key of a root is made. A CA
+  configuration with values from other places (`file://`, `secret://`)
+  is refused for now.
 - Inspect does what `xpki-tool` does. It shows a folder with what every
   file is, and a certificate or a chain, a certificate request, a CRL and
   an OCSP response as `xpki-tool` prints them, from a file or from pasted
@@ -59,6 +68,16 @@ The design is accepted and the implementation has started. What works now:
   issuer. The program makes no request the operator did not start, and
   follows a redirect only on the host that was asked. What was shown can
   be saved to a folder.
+- Profiles opens a CSR profile or a CA configuration and checks it as the
+  library reads it: a key the library does not know is shown at its line
+  (a key in capitals, such as `O:`, is one), with the rules of a CA, of a
+  root and of an ML-DSA key. The file is changed in a form of its usual
+  fields, which changes the line of a field and keeps the comments, as
+  text on the screen, or in your editor (`VISUAL` or `EDITOR`, on a copy
+  that is read back). Nothing is written before `s` shows the difference
+  and `enter` confirms it; the file before is kept as `.bak`. `p` previews
+  the certificate a profile makes, self-signed or signed by a CA made for
+  the preview, with keys that exist in the memory of the program only.
 - Logs shows what the libraries logged in this run. The same lines are in
   `xpkitui/logs/<time>-<pid>/xpki.log` under the cache directory of the
   user (`~/.cache` on Linux), next to what was written to the standard
@@ -67,9 +86,8 @@ The design is accepted and the implementation has started. What works now:
   settings: the level of the log, the borders, and the timeout and the
   proxy of a request to the network.
 
-There is no ceremony yet, and no workspace for provider configurations
-and profiles. [PLAN.md](PLAN.md) has the order of work and what is
-finished.
+There is no ceremony yet. [PLAN.md](PLAN.md) has the order of work and
+what is finished.
 
 ## Design
 
@@ -154,6 +172,8 @@ is opened by several keys. `?` lists the keys of the screen.
 | Providers  | `y`                               | Load the PKCS#11 module that is shown; `esc` or `n` does not                                                |
 | Providers  | `r`                               | List the tokens again                                                                                       |
 | Providers  | `d`                               | Disconnect                                                                                                  |
+| Providers  | `v`                               | Check the configuration: syntax, static rules, and the open providers                                       |
+| Providers  | `n`                               | Write a new configuration with the wizard                                                                   |
 | Keys       | `enter`                           | Describe the key; there `p` reads the public key and `t` the tags                                           |
 | Keys       | `/`                               | List the keys whose label starts with what is typed                                                         |
 | Keys       | `f`                               | The form with every filter: label, types, usage, states, tags, page size, token                             |

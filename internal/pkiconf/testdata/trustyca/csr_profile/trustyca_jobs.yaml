@@ -1,0 +1,11 @@
+---
+common_name: trustyca-job
+san:
+  - spiffe://trustyca/jobs
+names:
+  - C: US
+    L: WA
+    O: Tbilicode
+key:
+  algo: ML-DSA
+  size: 44

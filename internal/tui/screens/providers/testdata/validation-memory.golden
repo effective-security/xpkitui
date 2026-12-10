@@ -1,0 +1,13 @@
+
+ Validation
+
+   Configuration         keys in memory, lost when the program ends
+
+ Syntax                  nothing to read: the provider in memory has no file
+ Static rules            nothing to read: the provider in memory has no file
+ Live                    no findings
+
+   Provider                                  Type     Region          Tokens  Keys on the first page
+   inmem                                     inmem    local           -       0
+
+ The providers were loaded and logged in to, and each was asked for its tokens and for up to 20 keys. Nothing was changed.

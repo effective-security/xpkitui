@@ -29,6 +29,7 @@ import (
 	"github.com/effective-security/xpki/v2/csr"
 	"github.com/effective-security/xpki/v2/oid"
 
+	"github.com/effective-security/xpkitui/internal/pkiconf"
 	"github.com/effective-security/xpkitui/internal/provider"
 )
 
@@ -57,12 +58,6 @@ const (
 	// names none, as in hsm-tool.
 	defaultKeyAlgo = csr.AlgoECDSA
 	defaultKeySize = csr.CurveP256
-
-	// defaultBackdate is how far before now a certificate starts when its
-	// profile has no backdate (authority.validityWindow of xpki v2.1.338,
-	// 2026-12-09). It is used for the validity a review shows; the
-	// library decides the one of the certificate.
-	defaultBackdate = 5 * time.Minute
 
 	// keyURIPrefix starts the reference to a key a provider keeps, as
 	// cryptoprov.Crypto.LoadPrivateKey tells it from a key in PEM.
@@ -452,37 +447,20 @@ type CreatedKey struct {
 	File string
 }
 
-// ProfileInfo describes a certificate profile of a CA configuration.
+// ProfileInfo names a certificate profile of a CA configuration, for a
+// form that offers it and for the review that uses it. What the profile
+// makes of a certificate is in the certificate of the review (CertPreview).
 type ProfileInfo struct {
 	// Name is the name of the profile in the configuration.
 	Name string
 	// Description is the description the configuration gives.
 	Description string
-	// Usages are the key usages of the certificate.
-	Usages []string
-	// CA reports the profile of a CA certificate, and MaxPathLen the
-	// number of CA certificates that may follow it; -1 is no limit.
-	CA         bool
-	MaxPathLen int
-	// Expiry is how long the certificate is valid, and Backdate how far
-	// before the signature its validity starts.
-	Expiry   time.Duration
-	Backdate time.Duration
-	// Policies are the identifiers of the certificate policies of the
-	// certificate, and PoliciesCritical says that their extension is
-	// marked critical.
-	Policies         []string
-	PoliciesCritical bool
-	// OCSPNoCheck reports a certificate that says of itself that it is
-	// not checked with OCSP.
-	OCSPNoCheck bool
-	// Extensions are the extensions the profile gives the certificate as
-	// bytes. It is filled for a profile that signs, not in a list.
-	Extensions []Extension
+	// CA reports the profile of a CA certificate.
+	CA bool
 }
 
-// Extension is an extension of a request or a certificate that is shown
-// as it is, since nothing else on the page describes it.
+// Extension is an extension of a certificate request that is shown as it
+// is, since nothing else on the page describes it.
 type Extension struct {
 	// OID is the identifier of the extension, and Name what it is called
 	// when it is a known one.
@@ -540,19 +518,15 @@ type RootReview struct {
 	Request *CreateRootRequest
 	// Digest is the digest of Request.
 	Digest string
-	// Subject is the subject of the certificate, which is its issuer too.
-	Subject string
-	// Extensions are the extensions of the request that the profile lets
-	// into the certificate.
-	Extensions []Extension
+	// Preview is the certificate as the library signs it now, made with
+	// a key in the memory of the program: the key of the root does not
+	// exist yet. Its key, the identifiers of that key, its serial number
+	// and its signature are its own.
+	Preview CertPreview
 	// Key is the key that is created and signs its own certificate.
 	Key NewKey
 	// Profile is the profile of the certificate.
 	Profile ProfileInfo
-	// NotBefore and NotAfter are the validity a certificate gets that is
-	// signed now.
-	NotBefore time.Time
-	NotAfter  time.Time
 	// Writes are the files that are written.
 	Writes []string
 	// Warnings say what the operator should know before approving.
@@ -580,31 +554,17 @@ type SignReview struct {
 	Request *SignCSRRequest
 	// Digest is the digest of Request.
 	Digest string
-	// Subject is the subject the certificate gets, and Names its subject
-	// alternative names: the ones of the request, as far as the profile
-	// takes them. A CA certificate gets no names.
-	Subject string
-	Names   []string
-	// Extensions are the extensions of the request that the profile lets
-	// into the certificate.
-	Extensions []Extension
-	// AiaURL, OcspURL and CrlURL are the addresses of the certificate of
-	// the CA, of its OCSP responder and of its CRL as the certificate gets
-	// them: with the key identifier of the CA where the request has its
-	// mark. Each may be empty.
-	AiaURL  string
-	OcspURL string
-	CrlURL  string
+	// Preview is the certificate as the library signs it now: the request
+	// was signed with a key in the memory of the program that stands in
+	// for the key of the CA. Its serial number and its signature are its
+	// own; everything else is what the key of the CA signs.
+	Preview CertPreview
 	// RequestDigest is the SHA-256, in hex, of the certificate request in
 	// DER, and PublicKey the kind of key it is for.
 	RequestDigest string
 	PublicKey     string
 	// Profile is the profile of the certificate.
 	Profile ProfileInfo
-	// NotBefore and NotAfter are the validity a certificate gets that is
-	// signed now.
-	NotBefore time.Time
-	NotAfter  time.Time
 	// Issuer is the certificate of the CA, and Key its key.
 	Issuer CertInfo
 	Key    IssuerKey
@@ -868,13 +828,19 @@ func outputs(prefix string, extensions ...string) []string {
 // that will be created, and the request with the label of the key and the
 // digests of its files. Nothing is created.
 func (r *Runner) ReviewCSR(ctx context.Context, req *CreateCSRRequest) (*CSRReview, error) {
+	review, _, err := r.reviewCSR(ctx, req)
+	return review, err
+}
+
+// reviewCSR is ReviewCSR, with the plan of the key it found.
+func (r *Runner) reviewCSR(ctx context.Context, req *CreateCSRRequest) (*CSRReview, *keyPlan, error) {
 	if err := req.Validate(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	in := reviewing()
 	plan, err := r.planKey(ctx, in, req.spec(), ExtKey, ExtRequest)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	reviewed := req.clone()
@@ -891,7 +857,7 @@ func (r *Runner) ReviewCSR(ctx context.Context, req *CreateCSRRequest) (*CSRRevi
 		Extensions: extensionList(plan.trial.Extensions, oid.ExtensionSubjectAltName),
 		Key:        plan.info(req.Output),
 		Writes:     outputs(req.Output, ExtKey, ExtRequest),
-	}, nil
+	}, plan, nil
 }
 
 // CreateCSR makes a key and the certificate request the key signs, and
@@ -1038,79 +1004,11 @@ func profileInfo(cfg *authority.Config, name string) (ProfileInfo, error) {
 		return ProfileInfo{}, errors.Errorf("the CA configuration has no profile %q; it has: %s",
 			name, strings.Join(names, ", "))
 	}
-	info := ProfileInfo{
+	return ProfileInfo{
 		Name:        name,
 		Description: profile.Description,
-		Usages:      slices.Clone(profile.Usage),
 		CA:          profile.CAConstraint.IsCA,
-		MaxPathLen:  -1,
-		Expiry:      profile.Expiry.TimeDuration(),
-		Backdate:    profile.Backdate.TimeDuration(),
-		OCSPNoCheck: profile.OCSPNoCheck,
-	}
-	for _, policy := range profile.Policies {
-		info.Policies = append(info.Policies, policy.ID.String())
-	}
-	info.PoliciesCritical = len(info.Policies) > 0 && profile.PoliciesCritical
-	if info.CA && profile.CAConstraint.MaxPathLen >= 0 {
-		info.MaxPathLen = profile.CAConstraint.MaxPathLen
-	}
-	if info.Backdate == 0 {
-		info.Backdate = defaultBackdate
-	}
-	return info, nil
-}
-
-// replacing are the extensions the library makes of a profile and a
-// request: the usages, the constraints of a CA, the key identifiers, the
-// names and the addresses of the issuer. A profile that sets one of them
-// as bytes replaces what the library would make (authority.Issuer.Sign of
-// xpki v2.1.338, 2026-12-09).
-var replacing = []asn1.ObjectIdentifier{
-	oid.ExtensionKeyUsage,
-	oid.ExtensionExtendedKeyUsage,
-	oid.ExtensionBasicConstraints,
-	oid.ExtensionSubjectKeyID,
-	oid.ExtensionAuthorityKeyID,
-	oid.ExtensionSubjectAltName,
-	oid.ExtensionAuthorityInfoAccess,
-	oid.ExtensionCRLDistributionPoints,
-}
-
-// signingProfile returns the profile a certificate is signed with, and
-// its description with the extensions it sets as bytes.
-//
-// A review says what a certificate will be from its profile and its
-// request; it does not make the certificate. So a profile is refused whose
-// certificate would not be what the review says: one that sets, as bytes,
-// an extension that says whether the certificate is one of a CA, what its
-// key may be used for, or which names it has (replacing).
-func signingProfile(cfg *authority.Config, name string) (*authority.CertProfile, ProfileInfo, error) {
-	info, err := profileInfo(cfg, name)
-	if err != nil {
-		return nil, info, err
-	}
-	profile := cfg.Profiles[name]
-	raw := make([]pkix.Extension, 0, len(profile.Extensions))
-	for _, ext := range profile.Extensions {
-		id := asn1.ObjectIdentifier(ext.ID)
-		if slices.ContainsFunc(replacing, id.Equal) {
-			return nil, info, errors.Errorf(
-				"profile %q sets the extension %s (%s) as bytes, in place of what its other settings and the request say: what such a certificate is can not be shown before it is signed, so it is not signed here",
-				name, id, extensionName(id))
-		}
-		value, err := ext.GetValue()
-		if err != nil {
-			return nil, info, errors.WithMessagef(err, "profile %q", name)
-		}
-		raw = append(raw, pkix.Extension{
-			Id:       id,
-			Critical: ext.Critical,
-			Value:    value,
-		})
-	}
-	info.Extensions = extensionList(raw)
-	return profile, info, nil
+	}, nil
 }
 
 // Profiles returns the certificate profiles of a CA configuration, in the
@@ -1132,19 +1030,6 @@ func Profiles(path string) ([]ProfileInfo, error) {
 		out = append(out, info)
 	}
 	return out, nil
-}
-
-// validity returns the validity of a certificate of the profile that is
-// signed now, as the library computes it: from now, rounded to a minute,
-// less the backdate, for the expiry, and not after the certificate of the
-// issuer ends. The zero limit is no limit.
-func (r *Runner) validity(profile ProfileInfo, limit time.Time) (notBefore, notAfter time.Time) {
-	notBefore = r.now().Round(time.Minute).Add(-profile.Backdate).UTC()
-	notAfter = notBefore.Add(profile.Expiry)
-	if !limit.IsZero() && notAfter.After(limit) {
-		notAfter = limit.UTC()
-	}
-	return notBefore, notAfter
 }
 
 // certInfo describes a certificate.
@@ -1187,13 +1072,17 @@ type rootPlan struct {
 	key     *keyPlan
 	cfg     *authority.Config
 	profile ProfileInfo
-	// extensions are the extensions the certificate takes from its
-	// request.
-	extensions []Extension
+	// preview is the certificate as the library signs it, made with a key
+	// in memory.
+	preview *pkiconf.PreviewCert
 }
 
 // planRoot checks everything that can be checked before the key of a root
-// is made.
+// is made. The last check is the root itself, made in the memory of the
+// program with a key of the same kind (pkiconf.Preview.Root, the call of
+// the library CreateRoot makes): what the library refuses in the profile,
+// in the request or in the key is refused here, where no key of a
+// provider exists. It runs in the review and again in the operation.
 func (r *Runner) planRoot(ctx context.Context, in *inputs, req *CreateRootRequest) (*rootPlan, error) {
 	config := source{
 		path: req.CAConfig,
@@ -1210,24 +1099,28 @@ func (r *Runner) planRoot(ctx context.Context, in *inputs, req *CreateRootReques
 	if err != nil {
 		return nil, err
 	}
-	rules, profile, err := signingProfile(cfg, req.Profile)
+	profile, err := profileInfo(cfg, req.Profile)
 	if err != nil {
 		return nil, err
 	}
 	if !profile.CA {
-		// the library finds it out after the key is made
+		// the library would sign such a root
 		return nil, errors.Errorf("profile %q is not the profile of a CA: a self-signed certificate needs one", req.Profile)
 	}
-	// and so it does with an extension the profile does not allow
-	extensions, err := requestExtensions(rules, req.Profile, key.trial.Extensions)
+	preview, err := pkiconf.NewPreview().Root(ctx, pkiconf.PreviewRequest{
+		Config:  cfg,
+		Profile: req.Profile,
+		Request: key.creq,
+	})
 	if err != nil {
-		return nil, err
+		return nil, errors.WithMessage(err, previewFailed)
 	}
+	logPreview(preview, req.Profile)
 	return &rootPlan{
-		key:        key,
-		cfg:        cfg,
-		profile:    profile,
-		extensions: extensions,
+		key:     key,
+		cfg:     cfg,
+		profile: profile,
+		preview: preview,
 	}, nil
 }
 
@@ -1235,9 +1128,10 @@ func (r *Runner) planRoot(ctx context.Context, in *inputs, req *CreateRootReques
 const plainCAWarning = "The key of this CA is written to a file in plain: no token protects it."
 
 // ReviewRoot reads what a CreateRootRequest names and returns what the
-// operator approves: the subject, the key that will be created, the
-// profile and the validity, and the request with the label of the key and
-// the digests of its files. Nothing is created.
+// operator approves: the certificate as the library signs it now, the key
+// that will be created, the profile, and the request with the label of the
+// key and the digests of its files. Nothing is created: the certificate of
+// the review has a key of its own, which is gone with the review.
 func (r *Runner) ReviewRoot(ctx context.Context, req *CreateRootRequest) (*RootReview, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
@@ -1255,15 +1149,13 @@ func (r *Runner) ReviewRoot(ctx context.Context, req *CreateRootRequest) (*RootR
 	reviewed.Label = plan.key.creq.KeyRequest.Label()
 	reviewed.Inputs = in.seen
 	review := &RootReview{
-		Request:    reviewed,
-		Digest:     Digest(reviewed),
-		Subject:    plan.key.subject(),
-		Extensions: plan.extensions,
-		Key:        plan.key.info(req.Output),
-		Profile:    plan.profile,
-		Writes:     outputs(req.Output, ExtKey, ExtRequest, ExtCertificate),
+		Request: reviewed,
+		Digest:  Digest(reviewed),
+		Preview: previewOf(plan.preview),
+		Key:     plan.key.info(req.Output),
+		Profile: plan.profile,
+		Writes:  outputs(req.Output, ExtKey, ExtRequest, ExtCertificate),
 	}
-	review.NotBefore, review.NotAfter = r.validity(plan.profile, time.Time{})
 	if plan.key.plain {
 		review.Warnings = append(review.Warnings, plainCAWarning)
 	}
@@ -1277,8 +1169,9 @@ func (r *Runner) ReviewRoot(ctx context.Context, req *CreateRootRequest) (*RootR
 // or ErrInputChanged when req is not what ReviewRoot returned for the
 // files as they are now.
 //
-// Everything that can be is checked before the key is made: the request is
-// made once with another key, and a file is made in the output folder. When
+// Everything that can be is checked before the key is made: the root is
+// made once in memory with another key, and a file is made in the output
+// folder. When
 // the library fails after that, it does not say whether the key exists: the
 // error names the label to look for. When the root exists, every file is
 // written that can be, and the error says which was not. A key that no

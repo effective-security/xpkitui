@@ -5,11 +5,10 @@
 
  What is signed: a request, and the certificate of the key itself
    Subject      C=US, O=example.org, CN=Test Root CA
-   Issuer       the subject: the certificate signs itself
-   Profile      root: the root of the test hierarchy
-   Usages       cert sign, crl sign
    CA           yes, with 1 CA below it
-   Validity     <time> to <time>, when signed now
+   Validity     <time> to <time>, when signed in this minute
+   Issuer       C=US, O=example.org, CN=Test Root CA
+   Profile      root: the root of the test hierarchy
    Approval ID  <hex>
 
  The key that signs: a new key
@@ -22,6 +21,20 @@
    <dir>/root.csr
    <dir>/root.pem
 
+ The certificate in full
+ The certificate as the library signs it now. This one was made in the memory of this program, since the key of the root does not exist yet: its key, the identifiers of that key (SKID, IKID), its
+ serial number and its signature are its own, and its dates are of this minute. Nothing else differs from the root that is made.
 
+   SKID: <hex>
+   IKID:
+   Subject: C=US, O=example.org, CN=Test Root CA
+   Serial: <hex>
+   Issuer: C=US, O=example.org, CN=Test Root CA
+   Public Key Algorithm: ECDSA
+   Signature Algorithm: ECDSA-SHA256
+   Issued: <time>
+   Expires: <time>
+
+ Lines 1 to 33 of 50. up and down scroll.
  Type approve to create the key and sign its own certificate with it:
  > _

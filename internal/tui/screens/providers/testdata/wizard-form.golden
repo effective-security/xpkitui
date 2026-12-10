@@ -1,0 +1,31 @@
+
+ New configuration: PKCS#11 token
+
+ The module and the token (page 1 of 3)
+ │ PKCS#11 module
+ │ The library of the token. The wizard loads it only to list its tokens, and asks first.
+ │ > (none)
+
+   Manufacturer
+   A name other than SoftHSM is added to pkcs11_manufacturers of a crypto configuration.
+   > SoftHSM
+
+   Model
+   With the manufacturer it names the provider among those that are open.
+   >
+
+   Label of the token
+   The label, the serial number or both select the token of the module. Leave both empty to choose from the tokens the module reports.
+   >
+
+   Serial of the token
+   >
+
+
+
+
+
+
+
+
+

@@ -387,7 +387,11 @@ func TestTrustyCAHierarchy(t *testing.T) {
 		Output:     filepath.Join(dir, "root_ca"),
 	})
 	require.NoError(t, err)
-	assert.Equal(t, rootSubject, review.Subject)
+	shown := previewed(t, review.Preview)
+	assert.Equal(t, rootSubject, review.Preview.Certificate.Subject)
+	assert.Equal(t, rootSubject, review.Preview.Certificate.Issuer)
+	assert.True(t, review.Preview.Certificate.CA)
+	assert.Equal(t, -1, review.Preview.Certificate.MaxPathLen)
 	assert.Regexp(t, `^root_20261208120405_[0-9a-f]{8}$`, review.Key.Label)
 	assert.Equal(t, review.Key.Label, review.Request.Label)
 	assert.Equal(t, "ML-DSA", review.Key.Algo)
@@ -396,15 +400,12 @@ func TestTrustyCAHierarchy(t *testing.T) {
 	assert.Equal(t, filepath.Join(dir, "root_ca.key"), review.Key.File)
 	assert.Equal(t, []string{plainCAWarning}, review.Warnings)
 	assert.Equal(t, ProfileInfo{
-		Name:       profileRoot,
-		Usages:     []string{"cert sign", "crl sign"},
-		CA:         true,
-		MaxPathLen: -1,
-		Expiry:     43800 * time.Hour,
-		Backdate:   30 * time.Minute,
+		Name: profileRoot,
+		CA:   true,
 	}, review.Profile)
-	assert.Equal(t, time.Date(2026, time.December, 8, 11, 34, 0, 0, time.UTC), review.NotBefore)
-	assert.Equal(t, review.NotBefore.Add(43800*time.Hour), review.NotAfter)
+	// the library dates a certificate with the clock of the machine
+	assert.WithinDuration(t, time.Now().Add(-30*time.Minute), review.Preview.Certificate.NotBefore, 2*time.Minute)
+	assert.Equal(t, review.Preview.Certificate.NotBefore.Add(43800*time.Hour), review.Preview.Certificate.NotAfter)
 	assert.Equal(t, []string{
 		filepath.Join(dir, "root_ca.key"),
 		filepath.Join(dir, "root_ca.csr"),
@@ -438,6 +439,7 @@ func TestTrustyCAHierarchy(t *testing.T) {
 	assert.True(t, strings.HasPrefix(pemText, "#   Issuer: "+rootSubject+"\n#   Subject: "+rootSubject+"\n"), pemText)
 	assert.NotContains(t, pemText, privatePEM)
 	rootCrt := certificate(t, ca+ExtCertificate)
+	samePreview(t, "root", rootCrt, shown)
 	require.NoError(t, rootCrt.CheckSignatureFrom(rootCrt))
 	assert.Equal(t, x509.KeyUsageCertSign|x509.KeyUsageCRLSign, rootCrt.KeyUsage)
 
@@ -498,7 +500,8 @@ func TestProfileOfTrustyCAIsRefused(t *testing.T) {
 		Output:     filepath.Join(dir, "root_ca"),
 	})
 	require.ErrorContains(t, err, "invalid CSR profile")
-	assert.ErrorContains(t, err, "line 4")
+	// the line of the first key in capitals, below the comment of the file
+	assert.ErrorContains(t, err, "line 5")
 	assert.ErrorContains(t, err, "field C not found")
 
 	_, err = r.ReviewCSR(ctx, &CreateCSRRequest{
@@ -877,14 +880,15 @@ func TestCertificatesInAProvider(t *testing.T) {
 	assert.Empty(t, signed.Warnings)
 	assert.Equal(t, rootSubject, signed.Issuer.Subject)
 	assert.Equal(t, made.Certificate.SKID, signed.Issuer.SKID)
-	assert.Equal(t, "C=US, L=WA, O=Tbilicode, CN=Test Trusty Level 1 CA", signed.Subject)
+	assert.Equal(t, "C=US, L=WA, O=Tbilicode, CN=Test Trusty Level 1 CA", signed.Preview.Certificate.Subject)
+	assert.Equal(t, rootSubject, signed.Preview.Certificate.Issuer)
 	assert.Equal(t, l1.RequestDigest, signed.RequestDigest)
 	assert.Equal(t, "ML-DSA 44", signed.PublicKey)
-	assert.Empty(t, signed.Names, "a CA certificate gets no names")
+	assert.Empty(t, signed.Preview.Certificate.Names, "a CA certificate gets no names")
 	assert.Equal(t, profileL1, signed.Profile.Name)
-	assert.Equal(t, 1, signed.Profile.MaxPathLen)
-	assert.WithinDuration(t, time.Now().Add(-30*time.Minute), signed.NotBefore, time.Minute)
-	assert.Equal(t, signed.NotBefore.Add(43800*time.Hour), signed.NotAfter)
+	assert.Equal(t, 1, signed.Preview.Certificate.MaxPathLen)
+	assert.WithinDuration(t, time.Now().Add(-30*time.Minute), signed.Preview.Certificate.NotBefore, 2*time.Minute)
+	assert.Equal(t, signed.Preview.Certificate.NotBefore.Add(43800*time.Hour), signed.Preview.Certificate.NotAfter)
 	assert.Equal(t, []string{filepath.Join(dir, "l1_ca.pem")}, signed.Writes)
 	assert.Nil(t, signReq.Inputs)
 
@@ -1023,17 +1027,18 @@ func TestReviewSign(t *testing.T) {
 		named.Output = filepath.Join(dir, "named")
 		review, err := r.ReviewSign(ctx, &named)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"localhost", "tls.example.com"}, review.Names, "the names of the request are replaced")
+		shown := review.Preview.Certificate
+		assert.Equal(t, []string{"localhost", "tls.example.com"}, shown.Names, "the names of the request are replaced")
 		assert.Equal(t, []string{plainIssuerWarning}, review.Warnings)
 		assert.True(t, review.Key.Plain)
 		assert.Empty(t, review.Key.ID)
-		assert.Equal(t, 2190*time.Hour, review.Profile.Expiry)
-		assert.Equal(t, review.NotBefore.Add(2190*time.Hour), review.NotAfter)
+		assert.Equal(t, shown.NotBefore.Add(2190*time.Hour), shown.NotAfter)
 
 		res, err := r.SignCSR(ctx, review.Request, approved(t, review.Request))
 		require.NoError(t, err)
-		assert.Equal(t, review.Names, res.Certificate.Names)
+		assert.Equal(t, shown.Names, res.Certificate.Names)
 		assert.True(t, res.PlainIssuer)
+		agrees(t, review, certificate(t, res.CertificateFile))
 	})
 
 	t.Run("an empty list of names keeps those of the request", func(t *testing.T) {
@@ -1042,10 +1047,11 @@ func TestReviewSign(t *testing.T) {
 		kept.Output = filepath.Join(dir, "kept")
 		review, err := r.ReviewSign(ctx, &kept)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"localhost", "127.0.0.1"}, review.Names)
+		assert.Equal(t, []string{"localhost", "127.0.0.1"}, review.Preview.Certificate.Names)
 		res, err := r.SignCSR(ctx, review.Request, approved(t, review.Request))
 		require.NoError(t, err)
-		assert.Equal(t, review.Names, res.Certificate.Names)
+		assert.Equal(t, review.Preview.Certificate.Names, res.Certificate.Names)
+		agrees(t, review, certificate(t, res.CertificateFile))
 	})
 
 	t.Run("the default backdate", func(t *testing.T) {
@@ -1055,11 +1061,13 @@ func TestReviewSign(t *testing.T) {
 		short.CAConfig = cfg
 		short.Profile = "short"
 		short.Output = filepath.Join(dir, "short")
+		// the clock of the runner does not date a certificate: the library
+		// takes the one of the machine, at the review as at the signature
 		review, err := fixed.ReviewSign(ctx, &short)
 		require.NoError(t, err)
-		assert.Equal(t, 5*time.Minute, review.Profile.Backdate)
-		assert.Equal(t, time.Date(2026, time.December, 8, 11, 59, 0, 0, time.UTC), review.NotBefore)
-		assert.Equal(t, time.Date(2026, time.December, 8, 12, 59, 0, 0, time.UTC), review.NotAfter)
+		shown := review.Preview.Certificate
+		assert.WithinDuration(t, time.Now().Add(-5*time.Minute), shown.NotBefore, 2*time.Minute)
+		assert.Equal(t, shown.NotBefore.Add(time.Hour), shown.NotAfter)
 	})
 
 	t.Run("a certificate that is not of a CA signs", func(t *testing.T) {
@@ -1071,7 +1079,7 @@ func TestReviewSign(t *testing.T) {
 		review, err := r.ReviewSign(ctx, &leaf)
 		require.NoError(t, err)
 		assert.Equal(t, []string{plainIssuerWarning, notCAWarning}, review.Warnings)
-		assert.Empty(t, review.Names)
+		assert.Empty(t, review.Preview.Certificate.Names)
 	})
 
 	t.Run("a CA below a CA that allows none", func(t *testing.T) {
@@ -1090,10 +1098,20 @@ func TestReviewSign(t *testing.T) {
 		at := func(now time.Time) *Runner {
 			return New(one{}, Options{Now: func() time.Time { return now }})
 		}
-		review, err := at(caCrt.NotAfter.Add(-time.Hour)).ReviewSign(ctx, &req)
+		// a profile that is valid as long as the CA: the certificate ends
+		// with the CA, at the latest
+		long := req
+		long.Profile = profileL1
+		long.SAN = nil
+		long.Output = filepath.Join(dir, "long")
+		review, err := r.ReviewSign(ctx, &long)
 		require.NoError(t, err)
-		assert.Equal(t, caCrt.NotAfter.UTC(), review.NotAfter)
-		assert.Equal(t, review.Issuer.NotAfter, review.NotAfter)
+		assert.True(t, caCrt.NotAfter.Equal(review.Preview.Certificate.NotAfter))
+		assert.True(t, review.Issuer.NotAfter.Equal(review.Preview.Certificate.NotAfter))
+
+		// the warnings go by the clock of the runner
+		review, err = at(caCrt.NotAfter.Add(-time.Hour)).ReviewSign(ctx, &req)
+		require.NoError(t, err)
 		assert.Equal(t, []string{plainIssuerWarning}, review.Warnings)
 
 		review, err = at(caCrt.NotAfter.Add(time.Hour)).ReviewSign(ctx, &req)
@@ -1136,18 +1154,20 @@ func TestReviewSign(t *testing.T) {
 		later := req
 		later.CSR = filepath.Join(dir, "later.csr")
 		later.Output = filepath.Join(dir, "later")
-		require.NoError(t, r.checkIssuer(ctx, &later))
+		// the CSR profile the request will be made of
+		of := previewProfile(t, trustyServer)
+		require.NoError(t, r.checkIssuer(ctx, &later, of))
 
 		later.Profile = "tls"
-		require.ErrorContains(t, r.checkIssuer(ctx, &later), `no profile "tls"`)
+		require.ErrorContains(t, r.checkIssuer(ctx, &later, of), `no profile "tls"`)
 		later.Profile = profileServer
 		later.CAKey = l2 + ExtKey
-		require.ErrorIs(t, r.checkIssuer(ctx, &later), ErrKeyMismatch)
+		require.ErrorIs(t, r.checkIssuer(ctx, &later, of), ErrKeyMismatch)
 		later.CAKey = ca + ExtKey
 		later.Output = server
-		require.ErrorIs(t, r.checkIssuer(ctx, &later), ErrOutputExists)
+		require.ErrorIs(t, r.checkIssuer(ctx, &later, of), ErrOutputExists)
 		later.CACert = ""
-		require.ErrorContains(t, r.checkIssuer(ctx, &later), "the certificate of the CA is required")
+		require.ErrorContains(t, r.checkIssuer(ctx, &later, of), "the certificate of the CA is required")
 	})
 
 	t.Run("a request whose signature is not of its key", func(t *testing.T) {
