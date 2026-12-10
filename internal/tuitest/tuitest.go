@@ -2,13 +2,16 @@ package tuitest
 
 import (
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"charm.land/bubbles/v2/cursor"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/require"
@@ -22,9 +25,55 @@ var (
 	Large = tea.WindowSizeMsg{Width: 120, Height: 40}
 )
 
-// commandTimeout is how long Drive waits for a command. A command that
-// takes longer is a timer, such as the blink of a cursor, and is dropped.
-const commandTimeout = 50 * time.Millisecond
+// commandLimit is how long Run waits for a command that is no timer. It
+// is no part of a test: a command returns when its work is done, however
+// busy the machine is, and one that has not returned by then waits for
+// something a test does not give.
+const commandLimit = time.Minute
+
+// timers are the functions whose commands wait for a time and do no work:
+// tea.Tick, tea.Every and the blink of a cursor, which every text field
+// starts with each key. Run drops them without running them.
+//
+// The names are taken from commands the libraries make, so they are the
+// ones of the versions in go.mod. A command is known by the function it
+// was made in, whatever calls that function: the tick of a spinner is a
+// tea.Tick.
+var timers = timerNames()
+
+func timerNames() map[string]bool {
+	blink := cursor.New()
+	blink.SetMode(cursor.CursorBlink)
+	names := make(map[string]bool)
+	for _, cmd := range []tea.Cmd{
+		tea.Tick(time.Nanosecond, nil),
+		tea.Every(time.Nanosecond, nil),
+		blink.Blink(),
+	} {
+		if name := funcName(cmd); name != "" {
+			names[name] = true
+		}
+	}
+	return names
+}
+
+// funcName returns the name of the function a command is, or "".
+func funcName(cmd tea.Cmd) string {
+	if cmd == nil {
+		return ""
+	}
+	f := runtime.FuncForPC(reflect.ValueOf(cmd).Pointer())
+	if f == nil {
+		return ""
+	}
+	return f.Name()
+}
+
+// IsTimer reports a command that waits for a time: Run gives no message
+// for it.
+func IsTimer(cmd tea.Cmd) bool {
+	return timers[funcName(cmd)]
+}
 
 // maxSteps ends a Drive that does not come to rest.
 const maxSteps = 500
@@ -104,9 +153,9 @@ func Text(s string) []tea.Msg {
 // runs the commands the model returns and gives their messages back to it,
 // until the model is at rest, and only then gives the next: a key is typed
 // when the one before has had its effect, as a person types. It is what the
-// program loop does, without a terminal and without waiting: a command that
-// does not return at once is a timer and is dropped. A quit ends the drive:
-// nothing after it is given.
+// program loop does, without a terminal and without the time of a clock: a
+// timer is dropped (IsTimer), and every other command is run to its end. A
+// quit ends the drive: nothing after it is given.
 func Drive(t testing.TB, m tea.Model, msgs ...tea.Msg) tea.Model {
 	t.Helper()
 	steps := 0
@@ -128,19 +177,27 @@ func Drive(t testing.TB, m tea.Model, msgs ...tea.Msg) tea.Model {
 }
 
 // Run executes a command and returns its messages, with batches and
-// sequences taken apart. A command that does not return within the timeout
-// gives no message.
+// sequences taken apart. A timer is not run and gives no message (IsTimer).
+//
+// Every other command is waited for until it returns: how long that takes
+// depends on the machine and on what else runs on it, and is no reason to
+// lose the message. A command that has not returned after commandLimit
+// panics with its name: it waits for something that does not come in a
+// test, and has to end by itself, as a wait for lines does with a context
+// that has ended.
 func Run(cmd tea.Cmd) []tea.Msg {
-	if cmd == nil {
+	if cmd == nil || IsTimer(cmd) {
 		return nil
 	}
 	ch := make(chan tea.Msg, 1)
 	go func() { ch <- cmd() }()
 	var msg tea.Msg
+	limit := time.NewTimer(commandLimit)
+	defer limit.Stop()
 	select {
 	case msg = <-ch:
-	case <-time.After(commandTimeout):
-		return nil
+	case <-limit.C:
+		panic(fmt.Sprintf("tuitest: the command %s has not returned after %s", funcName(cmd), commandLimit))
 	}
 	switch msg := msg.(type) {
 	case nil:

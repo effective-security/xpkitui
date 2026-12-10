@@ -183,14 +183,22 @@ func TestStagedFile(t *testing.T) {
 	_, err = os.Stat(fresh + BackupSuffix)
 	require.ErrorIs(t, err, os.ErrNotExist)
 
-	// another file that took the place meanwhile is left
+	// Another file that took the place meanwhile is left. A file system
+	// may give it the number of the file that was removed (ext4 does, the
+	// tmpfs of a temporary folder does not): the staged file is open
+	// until it is taken back, so its number is not given away.
 	s, err = stage(fresh, []byte("new"), false, FileMode)
 	require.NoError(t, err)
 	require.NoError(t, s.commit())
+	require.NotNil(t, s.held)
 	require.NoError(t, os.Remove(fresh))
 	write(t, dir, "fresh.yaml", "of another", 0o600)
+	other, err := os.Lstat(fresh)
+	require.NoError(t, err)
+	assert.False(t, os.SameFile(s.info, other), "the file of another has the number of the one that was removed")
 	require.NoError(t, s.rollback())
 	assert.Equal(t, "of another", content(t, fresh))
+	assert.Nil(t, s.held, "a file that is taken back is closed")
 
 	// a file that is replaced has its content, its mode and the backup of
 	// an earlier replacement again
@@ -212,6 +220,7 @@ func TestStagedFile(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, s.commit())
 	s.finish()
+	assert.Nil(t, s.held, "a file that stays is closed")
 	require.NoError(t, s.rollback())
 	assert.Equal(t, "two", content(t, path))
 	assert.Equal(t, "one", content(t, path+BackupSuffix))

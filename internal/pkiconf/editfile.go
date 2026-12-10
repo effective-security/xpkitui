@@ -94,13 +94,20 @@ type Edited struct {
 	// the order of the keys are kept, and the comments of a YAML file,
 	// but not its layout. The diff shows what that changes.
 	Rewritten bool
+	// New says that the file was not there when the content was made:
+	// Save creates it, and a file that is there by then is not the one
+	// that was changed, whatever it has, also nothing. Without New the
+	// file was there, and Save does not create it again when it is gone.
+	// The caller sets it: an empty content does not say whether a file
+	// was empty or missing.
+	New bool
 	// mode is the mode the file is written with.
 	mode fs.FileMode
 }
 
 // NewContent returns a file with a new content that is not written yet:
 // what an editor made of it. Save writes it as it writes the result of
-// EditFile.
+// EditFile. For a file that is not there yet the caller sets New.
 func NewContent(path string, before, content []byte) *Edited {
 	return &Edited{
 		Path:    path,
@@ -178,19 +185,24 @@ func EditFile(path string, data []byte, edits ...Edit) (*Edited, error) {
 // Save writes the content to the file, through a file next to it. The
 // file must still be the one that was changed: with another content, or
 // gone, the error is ErrChanged and nothing is written. A file that is
-// replaced is kept with the ending ".bak", and the new one has its mode;
-// a new file has FileMode.
+// replaced is kept with the ending ".bak", and the new one has its mode.
+//
+// A file that was not there (New) is created with FileMode, and never in
+// the place of another: one that has appeared, with any content or none,
+// is ErrChanged, and one that appears while the file is written is
+// ErrFileExists.
 func (e *Edited) Save() error {
 	current, err := ReadFile(e.Path)
-	exists := true
+	exists := !e.New
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		exists = false
-		if len(e.Before) > 0 {
+		if !e.New {
 			return errors.Wrapf(ErrChanged, "%s is gone", e.Path)
 		}
 	case err != nil:
 		return err
+	case e.New:
+		return errors.Wrapf(ErrChanged, "%s was not there, and is now", e.Path)
 	case !bytes.Equal(current, e.Before):
 		return errors.Wrapf(ErrChanged, "%s", e.Path)
 	}

@@ -63,8 +63,13 @@ type staged struct {
 	tmp     string
 	replace bool
 	mode    fs.FileMode
-	// info is the file that was written.
+	// info is the file that was written, and held keeps it open until
+	// rollback or finish. A file system gives the number of a file that
+	// is removed to the next one it creates (ext4 does), and info would
+	// then say that another file in the place is the one that was
+	// written. The number of a file that is open is not given away.
 	info fs.FileInfo
+	held *os.File
 	// undo takes back what commit did, a step for each, in their order.
 	undo []func() error
 	// aside is where the backup of an earlier replacement is until finish.
@@ -101,13 +106,44 @@ func stage(path string, data []byte, replace bool, mode fs.FileMode) (_ *staged,
 	if err == nil {
 		s.info, err = f.Stat()
 	}
+	if err == nil {
+		err = s.hold()
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
+		s.release()
 		return nil, errors.Wrapf(err, "write %s", s.tmp)
 	}
 	return s, nil
+}
+
+// hold opens the file that was written, to read, while it is still open
+// to write: from the stat of stage to release it is one file.
+func (s *staged) hold() error {
+	held, err := os.Open(s.tmp)
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	stat, err := held.Stat()
+	if err == nil && !os.SameFile(s.info, stat) {
+		err = errors.New("another file has its name")
+	}
+	if err != nil {
+		_ = held.Close()
+		return errors.WithStack(err)
+	}
+	s.held = held
+	return nil
+}
+
+// release ends hold.
+func (s *staged) release() {
+	if s.held != nil {
+		_ = s.held.Close()
+		s.held = nil
+	}
 }
 
 // commit puts the file in its place. After one that fails, rollback takes
@@ -210,7 +246,8 @@ func (s *staged) keep(old fs.FileInfo) error {
 }
 
 // removePlaced removes the file from its place when the file there is the
-// one that was written; another one is left.
+// one that was written; another one is left. The file that was written is
+// open (held), so no other file has its number.
 func (s *staged) removePlaced() error {
 	now, err := os.Lstat(s.path)
 	switch {
@@ -236,6 +273,7 @@ func (s *staged) rollback() error {
 	}
 	s.undo = nil
 	_ = os.Remove(s.tmp)
+	s.release()
 	return errors.WithStack(failed)
 }
 
@@ -252,6 +290,7 @@ func (s *staged) abandon(cause error) error {
 // is removed, and rollback has nothing to take back any more.
 func (s *staged) finish() {
 	s.undo = nil
+	s.release()
 	if s.aside != "" {
 		_ = os.Remove(s.aside)
 		s.aside = ""

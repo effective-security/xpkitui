@@ -195,9 +195,14 @@ func (l Findings) Summary() string {
 	return strings.Join(parts, ", ")
 }
 
-// sorted returns the findings in the order they are shown: the files in
+// Sorted returns the findings in the order they are shown: the files in
 // the order they were first named, then by line, the most severe first on
 // a line. The order of findings that agree in all three is kept.
+func (l Findings) Sorted() Findings {
+	return sorted(l)
+}
+
+// sorted returns the findings in the order they are shown, as Sorted says.
 func sorted(list Findings) Findings {
 	order := make(map[string]int)
 	for _, f := range list {

@@ -48,6 +48,82 @@ func TestReadFile(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// TestReadFileIn: a file of a folder is read with the rules of ReadFile,
+// and never from another place.
+func TestReadFileIn(t *testing.T) {
+	t.Parallel()
+	top := t.TempDir()
+	dir := filepath.Join(top, "in")
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "sub"), 0o700))
+	write(t, dir, "a.yaml", "a: 1\n", 0o600)
+	write(t, filepath.Join(dir, "sub"), "b.yaml", "b: 2\n", 0o600)
+	write(t, dir, "large.yaml", strings.Repeat("#", MaxFile+1), 0o600)
+	const secret = "of another place"
+	outside := write(t, top, "out.yaml", secret, 0o600)
+
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = root.Close() })
+
+	data, err := ReadFileIn(root, "a.yaml")
+	require.NoError(t, err)
+	assert.Equal(t, "a: 1\n", string(data))
+	data, err = ReadFileIn(root, filepath.Join("sub", "..", "sub", "b.yaml"))
+	require.NoError(t, err)
+	assert.Equal(t, "b: 2\n", string(data))
+
+	_, err = ReadFileIn(root, "missing.yaml")
+	require.ErrorIs(t, err, os.ErrNotExist)
+	assert.Contains(t, err.Error(), filepath.Join(dir, "missing.yaml"))
+	_, err = ReadFileIn(root, "sub")
+	require.ErrorIs(t, err, ErrNotRegular)
+	_, err = ReadFileIn(root, "large.yaml")
+	require.ErrorIs(t, err, ErrTooLarge)
+
+	// a link that stays in the folder is followed
+	require.NoError(t, os.Symlink(filepath.Join("sub", "b.yaml"), filepath.Join(dir, "b.yaml")))
+	require.NoError(t, os.Symlink("sub", filepath.Join(dir, "other")))
+	for _, name := range []string{"b.yaml", filepath.Join("other", "b.yaml")} {
+		data, err = ReadFileIn(root, name)
+		require.NoError(t, err, name)
+		assert.Equal(t, "b: 2\n", string(data), name)
+	}
+
+	// one that leaves it is not: a file, a folder on the way, a link to a
+	// link, a whole path, also one into the folder, and a link to nothing
+	links := map[string]string{
+		"out.yaml":     filepath.Join("..", "out.yaml"),
+		"up":           "..",
+		"twice.yaml":   "out.yaml",
+		"whole.yaml":   outside,
+		"inside.yaml":  filepath.Join(dir, "a.yaml"),
+		"nothing.yaml": filepath.Join("..", "nothing.yaml"),
+	}
+	for name, target := range links {
+		require.NoError(t, os.Symlink(target, filepath.Join(dir, name)))
+	}
+	for _, name := range []string{
+		"out.yaml", filepath.Join("up", "out.yaml"), "twice.yaml", "whole.yaml", "inside.yaml", "nothing.yaml",
+	} {
+		data, err = ReadFileIn(root, name)
+		require.ErrorIs(t, err, ErrOutside, name)
+		assert.Nil(t, data, name)
+		assert.NotContains(t, err.Error(), secret, name)
+	}
+
+	// a name that leaves the folder without a link is refused too, and is
+	// not said to be a link
+	_, err = ReadFileIn(root, filepath.Join("..", "out.yaml"))
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, ErrOutside)
+
+	// a link to a file that is missing in the folder is a missing file
+	require.NoError(t, os.Symlink("gone.yaml", filepath.Join(dir, "dangling.yaml")))
+	_, err = ReadFileIn(root, "dangling.yaml")
+	require.ErrorIs(t, err, os.ErrNotExist)
+	assert.NotErrorIs(t, err, ErrOutside)
+}
+
 func TestJSONTree(t *testing.T) {
 	t.Parallel()
 	text := `{

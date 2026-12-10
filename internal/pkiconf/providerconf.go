@@ -101,6 +101,11 @@ type Options struct {
 	// anything else is done with the file, so that the log of the run
 	// can not show it (logcapture.Redactor.Add). Nil redacts nothing.
 	Redact func(secret string)
+	// Read reads a file of the configuration in place of ReadFile: a
+	// caller that checks several files together, as the plan of a
+	// ceremony does, reads each of them once, and knows which files the
+	// check has read. Nil is ReadFile.
+	Read func(path string) ([]byte, error)
 }
 
 // PINSource says where the PIN of a token configuration comes from.
@@ -195,11 +200,11 @@ var (
 // error is for a file that cannot be read or is no configuration; what is
 // wrong with a configuration is in the findings.
 func LintProviderConfig(path string, opts Options) (*ProviderReport, error) {
-	data, err := ReadFile(path)
+	l := linter{opts: opts}
+	data, err := l.read(path)
 	if err != nil {
 		return nil, err
 	}
-	l := linter{opts: opts}
 	switch kind := filekind.DescribeContent(data, true).Kind; kind {
 	case filekind.Token:
 		return l.tokenReport(path, data), nil
@@ -219,22 +224,22 @@ func LintProviderConfig(path string, opts Options) (*ProviderReport, error) {
 
 // LintToken checks path as a token configuration, whatever it looks like.
 func LintToken(path string, opts Options) (*ProviderReport, error) {
-	data, err := ReadFile(path)
+	l := linter{opts: opts}
+	data, err := l.read(path)
 	if err != nil {
 		return nil, err
 	}
-	l := linter{opts: opts}
 	return l.tokenReport(path, data), nil
 }
 
 // LintCrypto checks path as a crypto configuration, whatever it looks
 // like.
 func LintCrypto(path string, opts Options) (*ProviderReport, error) {
-	data, err := ReadFile(path)
+	l := linter{opts: opts}
+	data, err := l.read(path)
 	if err != nil {
 		return nil, err
 	}
-	l := linter{opts: opts}
 	return l.crypto(path, data), nil
 }
 
@@ -246,10 +251,13 @@ type linter struct {
 }
 
 // read returns the content of a file: the one that is planned for it, or
-// the one it has.
+// the one it has, which the reader of the caller gives when there is one.
 func (l *linter) read(path string) ([]byte, error) {
 	if data, ok := l.files[path]; ok {
 		return data, nil
+	}
+	if l.opts.Read != nil {
+		return l.opts.Read(path)
 	}
 	return ReadFile(path)
 }

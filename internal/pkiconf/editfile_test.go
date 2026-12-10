@@ -427,6 +427,7 @@ func TestEditSave(t *testing.T) {
 	// a new file has the mode of a configuration; one that appeared is kept
 	fresh := filepath.Join(dir, "new.yaml")
 	made := editText(t, fresh, "", Set("x", "common_name"))
+	made.New = true
 	require.NoError(t, made.Save())
 	stat, err = os.Stat(fresh)
 	require.NoError(t, err)
@@ -449,9 +450,70 @@ func TestEditSave(t *testing.T) {
 
 	// a folder that is not there, and something that is no file
 	lost := editText(t, filepath.Join(dir, "none", "p.yaml"), "", Set("x", "common_name"))
-	require.Error(t, lost.Save())
+	lost.New = true
+	err = lost.Save()
+	require.ErrorContains(t, err, "the folder of")
+	require.NotErrorIs(t, err, ErrChanged)
 	folder := editText(t, dir, "", Set("x", "common_name"))
+	folder.New = true
 	require.ErrorIs(t, folder.Save(), ErrNotRegular)
+}
+
+// TestEditSaveOfNothing: an empty content does not say whether its file
+// was empty or missing. An edit says it (New), and a save tells the two
+// apart: a file that appeared is not replaced, also an empty one, and a
+// file that is gone is not made again, also one that was empty.
+func TestEditSaveOfNothing(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	const profile = "common_name: x\n"
+
+	// the file was not there, and an empty one is there now
+	path := filepath.Join(dir, "appeared.yaml")
+	made := editText(t, path, "", Set("x", "common_name"))
+	made.New = true
+	write(t, dir, "appeared.yaml", "", 0o644)
+	err := made.Save()
+	require.ErrorIs(t, err, ErrChanged)
+	assert.Contains(t, err.Error(), "was not there")
+	assert.Empty(t, content(t, path), "the file of another is as it was")
+	assert.Equal(t, os.FileMode(0o644), mode(t, path))
+	_, err = os.Stat(path + BackupSuffix)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	assert.Empty(t, hidden(t, dir))
+
+	// so is one with the content that is to be written
+	require.NoError(t, os.WriteFile(path, []byte(profile), 0o644))
+	require.ErrorIs(t, made.Save(), ErrChanged)
+	require.NoError(t, os.Remove(path))
+	require.NoError(t, made.Save())
+	assert.Equal(t, profile, content(t, path))
+	assert.Equal(t, FileMode, mode(t, path))
+
+	// the same for the content an editor made
+	typed := NewContent(filepath.Join(dir, "typed.yaml"), nil, []byte(profile))
+	typed.New = true
+	write(t, dir, "typed.yaml", "", 0o600)
+	require.ErrorIs(t, typed.Save(), ErrChanged)
+	assert.Empty(t, content(t, typed.Path))
+
+	// the file was there and empty, and is gone: it is not made again
+	path = write(t, dir, "empty.yaml", "", 0o640)
+	empty := editText(t, path, "", Set("x", "common_name"))
+	require.NoError(t, os.Remove(path))
+	err = empty.Save()
+	require.ErrorIs(t, err, ErrChanged)
+	assert.Contains(t, err.Error(), "is gone")
+	_, err = os.Stat(path)
+	require.ErrorIs(t, err, os.ErrNotExist)
+
+	// an empty file that is still there is changed as any other, and kept
+	write(t, dir, "empty.yaml", "", 0o640)
+	require.NoError(t, empty.Save())
+	assert.Equal(t, profile, content(t, path))
+	assert.Equal(t, os.FileMode(0o640), mode(t, path), "the mode of the file that was there")
+	assert.Empty(t, content(t, path+BackupSuffix))
+	assert.Empty(t, hidden(t, dir))
 }
 
 // TestEditNearBrackets changes the text next to a list or a mapping in

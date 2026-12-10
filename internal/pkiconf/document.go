@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -45,6 +47,9 @@ const (
 )
 
 var (
+	// ErrOutside is the cause when a symbolic link leads from a file name
+	// of a folder to a place outside the folder (ReadFileIn).
+	ErrOutside = errors.New("a symbolic link leads out of the folder")
 	// ErrTooLarge is the cause when a file is larger than MaxFile.
 	ErrTooLarge = errors.New("file is too large for a configuration")
 
@@ -58,24 +63,75 @@ var yamlLine = regexp.MustCompile(`line (\d+):`)
 // ReadFile reads a file that is to be checked: a regular file of at most
 // MaxFile bytes. A device or a pipe is not opened.
 func ReadFile(path string) ([]byte, error) {
-	stat, err := os.Stat(path)
-	if err != nil {
-		return nil, errors.Wrapf(err, "read %s", path)
+	return readFile(path, func() (fs.FileInfo, error) {
+		return os.Stat(path)
+	}, func() (*os.File, error) {
+		return os.Open(path)
+	})
+}
+
+// ReadFileIn is ReadFile for the file name of a folder that nothing
+// outside the folder is read for: the name is a path in the folder, and
+// a symbolic link on it leads to a file of the folder. One that leads out
+// of it, or that is absolute, is not followed: the error has the cause
+// ErrOutside. The check and the read are one (os.Root), so a link that
+// is changed meanwhile does not get past it.
+func ReadFileIn(root *os.Root, name string) ([]byte, error) {
+	shown := filepath.Join(root.Name(), name)
+	data, err := readFile(shown, func() (fs.FileInfo, error) {
+		return root.Stat(name)
+	}, func() (*os.File, error) {
+		return root.Open(name)
+	})
+	if err != nil && leavesRoot(root, name, err) {
+		return nil, errors.Wrapf(ErrOutside, "%s", shown)
 	}
-	if !stat.Mode().IsRegular() {
-		return nil, errors.Wrapf(ErrNotRegular, "%s", path)
+	return data, err
+}
+
+// leavesRoot reports whether a folder refused a name because of a link:
+// the error is not about a file that is missing or may not be read, and
+// the path has a symbolic link on it.
+func leavesRoot(root *os.Root, name string, err error) bool {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) ||
+		errors.Is(err, ErrNotRegular) || errors.Is(err, ErrTooLarge) {
+		return false
 	}
-	f, err := os.Open(path)
+	prefix := ""
+	for part := range strings.SplitSeq(filepath.ToSlash(filepath.Clean(name)), "/") {
+		prefix = filepath.Join(prefix, part)
+		stat, err := root.Lstat(prefix)
+		if err != nil {
+			return false
+		}
+		if stat.Mode()&fs.ModeSymlink != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// readFile reads a file with the rules of ReadFile. shown is its path for
+// an error.
+func readFile(shown string, stat func() (fs.FileInfo, error), open func() (*os.File, error)) ([]byte, error) {
+	info, err := stat()
 	if err != nil {
-		return nil, errors.Wrapf(err, "read %s", path)
+		return nil, errors.Wrapf(err, "read %s", shown)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.Wrapf(ErrNotRegular, "%s", shown)
+	}
+	f, err := open()
+	if err != nil {
+		return nil, errors.Wrapf(err, "read %s", shown)
 	}
 	defer func() { _ = f.Close() }()
 	data, err := io.ReadAll(io.LimitReader(f, MaxFile+1))
 	if err != nil {
-		return nil, errors.Wrapf(err, "read %s", path)
+		return nil, errors.Wrapf(err, "read %s", shown)
 	}
 	if len(data) > MaxFile {
-		return nil, errors.Wrapf(ErrTooLarge, "%s", path)
+		return nil, errors.Wrapf(ErrTooLarge, "%s", shown)
 	}
 	return data, nil
 }

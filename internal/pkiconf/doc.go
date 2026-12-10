@@ -58,6 +58,13 @@
 // the target and keeps the file that was there with the ending ".bak",
 // which has no permission the new file does not have.
 //
+// Another package checks a file of a kind of its own with the same means:
+// a Tree is a file with the line of every key, the keys a type does not
+// have, and the finding for what a decoder refuses. The plan of a
+// ceremony is checked with it (package ceremony). RedactPIN gives the
+// content of a token configuration for a copy others read, with
+// PINRedacted in the place of a PIN that is written in the file.
+//
 // The package also writes the configuration of a provider. A
 // NewConfigRequest describes a token configuration and, optionally, the
 // crypto configuration that gets it. PlanConfig works out the files and

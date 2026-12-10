@@ -42,6 +42,7 @@ packages.
 | `internal/provider/`                                                        | The provider session: `Inspect`, `Open` with the PINs and the confirmed modules, tokens, `Close`; which providers the build has                                                                                                                                                                                                                                                                                                                                                                         | no                 |
 | `internal/provider/providertest/`                                           | Test helper: a provider that stands for a PKCS#11 module, with tokens and a PIN and no module to load                                                                                                                                                                                                                                                                                                                                                                                                   | no                 |
 | `internal/pkiconf/`                                                         | Configuration files: findings with file and line; the check of a token or crypto configuration (keys the library does not know, the static rules of each kind of provider, what the open providers answer); the lint of a CSR profile and of a CA configuration, and of a certificate profile with its use; the preview of a profile, issued in memory; a new configuration planned, checked and written; changes of a YAML or JSON file that keep its comments and its order (`EditFile`); a line diff | no                 |
+| `internal/ceremony/`                                                        | The plan of a key ceremony: the schema, version 1 (roots, requests, signings, bundles), its check with the findings of `pkiconf`, the files of a plan as a session copies them, the plan digest. The engine of the sessions is not built yet                                                                                                                                                                                                                                                            | no                 |
 | `internal/pkitest/`                                                         | Test helper: a root, a CA and a certificate, with a server on the loopback that answers for the CA (CRL, OCSP, the certificate of the CA)                                                                                                                                                                                                                                                                                                                                                               | no                 |
 | `internal/ops/`                                                             | One typed operation for each command of `hsm-tool hsm key`, `hsm-tool csr` and `xpki-tool`; the approval of a signature; the one HTTP client; where every flag of the tools is in the program                                                                                                                                                                                                                                                                                                           | no                 |
 | `internal/logcapture/`                                                      | The capture of the `xlog` log, redaction, the log files of a run, redirection of the standard streams                                                                                                                                                                                                                                                                                                                                                                                                   | no                 |
@@ -54,16 +55,18 @@ Dependency direction: `cmd/xpkitui` → `app` → `tui`, `screens/*`, `form` →
 `kit`; `screens/providers`, `screens/keys`, `screens/certs` → `form`, `ops`,
 `provider`; `screens/inspect`, `screens/profiles` → `form`, `ops`; `screens/certs`,
 `screens/inspect`, `screens/profiles` → `filekind`;
-`ops` → `provider` → `xpki`; `ops` → `filekind`; `ops`, `screens/providers`,
+`ops` → `provider` → `xpki`; `ops` → `filekind`; `ceremony` → `ops`,
+`pkiconf`, `provider`, `filekind`, `xpki` (no screen imports `ceremony`
+yet); `ops`, `screens/providers`,
 `screens/profiles`, `findings` →
 `pkiconf` → `provider`, `filekind`, `xpki`; `screens/providers`,
 `screens/profiles` → `findings` → `kit`; `pkiconf` does not import
 `ops`, which signs the certificate of a review with its `Preview`; `app`, `screens/*` →
 `state`; `screens/home` → `filekind`; `app`, `screens/logs` → `logcapture`. `kit` imports no package
 of the module: what it shows about a file is given to it by the screen.
-`state`, `filekind`, `logcapture`, `provider`, `pkiconf`, `ops`, `version`
+`state`, `filekind`, `logcapture`, `provider`, `pkiconf`, `ops`, `ceremony`, `version`
 and `testenv` import no screen package. `app`, `tui` and `logcapture` import
-`xlog`. `provider`, `pkiconf`, `ops`, `providertest`, `pkitest` and the workspaces
+`xlog`. `provider`, `pkiconf`, `ops`, `ceremony`, `providertest`, `pkitest` and the workspaces
 Providers and Keys, which draw their results, import `xpki`; Certificates
 and Inspect import it in their tests only; no package imports `xpki/v2/cmd/...`, except
 the parity test of `ops`, a `_test.go` file.
@@ -155,6 +158,13 @@ the parity test of `ops`, a `_test.go` file.
 | A change of a profile: a value, a key, a list; in the text of a YAML file or from its tree; the save with the copy                                          | `internal/pkiconf/editfile.go`                                                                             | `EditFile`, `Edit`, `EditOp`, `Set`, `Remove`, `SetList`, `Edited`, `Edited.Save`, `Edited.Changed`, `ErrEdit`                                                                                                                                   |
 | Writing a configuration: through a file next to it, mode 0600, the `.bak` copy and its mode; several files as one; the usual folders of PKCS#11 modules     | `internal/pkiconf/files.go`                                                                                | `writeFile`, `staged`, `stage`, `staged.commit`, `staged.rollback`, `staged.keep`, `FileMode`, `BackupSuffix`, `ErrFileExists`, `ModuleFolder`                                                                                                   |
 | The line diff of two texts                                                                                                                                  | `internal/pkiconf/diff.go`                                                                                 | `Diff`, `DiffLine`, `Changed`                                                                                                                                                                                                                    |
+| A file as a tree for another package: lines, unknown keys of a type, the finding of a refusal                                                               | `internal/pkiconf/tree.go`                                                                                 | `Tree`, `ParseTree`, `Tree.UnknownKeys`, `Tree.Decode`, `Tree.Refused`, `Tree.Line`, `Tree.Has`                                                                                                                                                  |
+| A token configuration without its PIN, for a copy others read                                                                                               | `internal/pkiconf/redact.go`                                                                               | `RedactPIN`, `PINRedacted`, `ErrNotRedacted`, `hasText`                                                                                                                                                                                          |
+| The plan of a ceremony: the schema, an issuer that is an ID or two files                                                                                    | `internal/ceremony/plan.go`                                                                                | `Plan`, `Root`, `Request`, `Signing`, `Bundle`, `Issuer`, `PlanFile`, `Version`, `ProviderDefault`                                                                                                                                               |
+| The check of a plan: the rules of the plan as a whole, the providers, the IDs and the files they write; what blocks a session and what a rehearsal          | `internal/ceremony/lint.go`                                                                                | `Lint`, `LintOptions`, `Report`, `Report.BlocksSession`, `Report.BlocksRehearsal`, `SiteRule`, `RuleVersion` to `RuleBundle`, `linter`                                                                                                           |
+| The rules of the entries of a plan: keys, labels, profiles with their use, issuers along the chain, a CA that is not in the plan, bundles                   | `internal/ceremony/entries.go`                                                                             | `linter.key`, `linter.pair`, `linter.signings`, `linter.signer`, `linter.certificate`, `linter.externalIssuer`, `linter.bundles`, `linter.labels`                                                                                                |
+| The keys a KMS makes, as far as it is known without asking it                                                                                               | `internal/ceremony/support.go`                                                                             | `keySupport`, `linter.supported`                                                                                                                                                                                                                 |
+| The files of a plan and the plan digest                                                                                                                     | `internal/ceremony/digest.go`, `lint.go`                                                                   | `File`, `Listing`, `Digest`, `Report.Files`, `Report.Digest`, `linter.files`                                                                                                                                                                     |
 | The runner of the operations, the token of a request                                                                                                        | `internal/ops/ops.go`                                                                                      | `New`, `Runner`, `Providers`, `TokenRef`, `Runner.store`                                                                                                                                                                                         |
 | Listing keys: filters, pages, pages without a key                                                                                                           | `internal/ops/keys.go`                                                                                     | `ListKeysRequest`, `Runner.ListKeys`, `ListKeysRequest.Summary`, `KeyTypes`, `DefaultPageSize`                                                                                                                                                   |
 | Describing a key                                                                                                                                            | `internal/ops/keys.go`                                                                                     | `KeyInfoRequest`, `Runner.KeyInfo`                                                                                                                                                                                                               |
@@ -1085,6 +1095,10 @@ written. No Bubble Tea, and no import of `ops`.
   Its tree (`parse`: `yaml.Node`, and for JSON a tree of the same nodes made
   from the tokens of `encoding/json`, `jsonTree`) gives every key its line.
   A file is at most `MaxFile` bytes and a regular file (`ReadFile`).
+  `ReadFileIn` reads the same way from a folder (`os.Root`) and from
+  nowhere else: a symbolic link that leads out of the folder, or that is
+  absolute, is `ErrOutside`, and the check and the read are one call of
+  the system, so a link that is changed meanwhile does not get past it.
 - `document.unknownKeys` walks the tree along the Go type the library
   decodes into (`schemaOf`: the yaml or json tags, inline and embedded
   structures) and reports every key the type does not have, with the key
@@ -1103,7 +1117,30 @@ written. No Bubble Tea, and no import of `ops`.
   no provider has; in a crypto configuration the names of
   `pkcs11_manufacturers`, each token configuration it names, and two with
   the same manufacturer and model. It looks at the module and the PIN file
-  and reads neither. A literal PIN goes to `Options.Redact`.
+  and reads neither. A literal PIN goes to `Options.Redact`. A caller
+  that keeps what was read gives `Options.Read`: every file of the
+  configuration is then read through it and nothing else is read, so the
+  caller has the contents the findings are about (`ceremony.Lint` makes
+  the plan digest of them).
+- A `Tree` is the tree of a file for a package with a file of its own
+  kind (`ParseTree`): `UnknownKeys` for the type the file is decoded
+  into, `Decode`, `Refused` for what the decoder says, with its line, and
+  `Line` and `Has` for a path of keys and list numbers. The line of a
+  path that ends below what the file has is the line of the last element
+  that is there, and 0, the file as a whole, when the first is missing.
+- `RedactPIN` returns a token configuration for a copy others read, with
+  `PINRedacted` (`<redacted>`) in the place of a PIN that is written in
+  it. A file without a PIN, with `file:<path>` or with `PINRedacted`
+  already comes back as it is, so the result of a second call is the
+  same. The change is one of `EditFile`: in YAML the line of the PIN and
+  no other. It is taken only when the file reads back with the other
+  value and has the PIN in no other place: not as another value (an
+  anchor, an alias), and, for a PIN of `minPINSearch` characters or
+  more, nowhere in the text, a comment included. Otherwise the error is
+  `ErrNotRedacted` and no content is returned; no error quotes the file.
+- `Findings.Sorted` is a copy in the order findings are shown in: the
+  files in the order they were first named, then the line, then the
+  severity.
 - `CheckLive` asks the providers of an open `provider.Session` for their
   tokens and for one page of keys (`LivePageSize`). It opens nothing: the
   session is the proof of the login. `Validate` is the three levels
@@ -1149,7 +1186,8 @@ written. No Bubble Tea, and no import of `ops`.
   signs a CA, and a validity that ends after the issuer. An `IssuerInfo`
   comes from a certificate (`IssuerOf`) or, for an issuer a plan has not
   made yet, from its profile (`IssuerOfProfile`). `PreviewProfiles`
-  calls it; the ceremony plan (M5) will.
+  calls it, and so does the check of a ceremony plan (`ceremony.Lint`),
+  which puts each finding on the line of the plan that names the profile.
 - A `Preview` issues with a profile to show what it makes (DESIGN.md,
   section 7.2). `NewPreview` creates an `inmemcrypto` provider that only
   the preview has: every key is made there, so no key of a provider of
@@ -1211,7 +1249,12 @@ written. No Bubble Tea, and no import of `ops`.
   appeared), with the mode the file had, a new one with `FileMode`, and
   keeps the file as `<name>.bak` (`writeFileMode`), with no permission
   the new file does not have. `NewContent` is an
-  `Edited` for a content an editor made, saved the same way.
+  `Edited` for a content an editor made, saved the same way. Whether the
+  file was there is `Edited.New`, which the caller sets, and not what an
+  empty content is taken to mean: a file that was not there is created
+  and never put in the place of one that appeared, also an empty one,
+  and a file that was there and is gone is not made again, also one that
+  was empty (`TestEditSaveOfNothing`).
 - A new configuration is a `NewConfigRequest`: a `TokenSpec` (the kind of
   provider and what it needs), the format, the file, and optionally a
   crypto configuration that gets it as default or as another provider.
@@ -1241,7 +1284,11 @@ written. No Bubble Tea, and no import of `ops`.
   the commit back (a file that was created is removed when it is still
   that file; one that was replaced has its name, its mode and the backup
   of an earlier replacement again), `finish` ends it. A call that fails
-  leaves what was there.
+  leaves what was there. "Still that file" is `os.SameFile`, which
+  compares the number of a file: `staged.held` keeps the file open from
+  `stage` to `rollback` or `finish`, because a file system gives the
+  number of a file that was removed to the next one it creates (ext4
+  does, tmpfs does not), and a rollback would remove a file of another.
 - The backup is for nobody the new file is not for (`staged.keep`): a
   regular file that is replaced loses the permissions the new file does
   not have before it gets its second name, and is not replaced when it
@@ -1254,6 +1301,103 @@ written. No Bubble Tea, and no import of `ops`.
 - `Diff` gives the lines of two texts as kept, removed or added (the
   longest common list of lines; texts too large for it are one block
   removed and one added).
+
+### `internal/ceremony`
+
+The plan of a key ceremony (ceremony.md, section 4) and its check. No
+Bubble Tea. The engine of the sessions, the rehearsal, the preflight and
+the templates are not built (PLAN.md, M5.2 to M5.9).
+
+- A plan is a folder with `ceremony.yaml` (`PlanFile`) and the files it
+  names. `Plan` is the schema, version 1 (`Version`): `Root`, `Request`,
+  `Signing`, `Bundle`, with the YAML keys of ceremony.md. An `Issuer` is
+  the ID of a root or of a signing, or the `cert` and `key` of a CA that
+  is not in the plan; it decodes itself and refuses any other key
+  (`Issuer.UnmarshalYAML`). A plan is YAML only.
+- `Lint(path, LintOptions)` takes the file of a plan or its folder and
+  returns a `Report`: the plan, the findings (`pkiconf.Finding`, the ones
+  of the plan file first), the files and the digest. The error is for a
+  plan file that cannot be read; everything else is a finding. It loads
+  no provider and no PKCS#11 module and reads no PIN file.
+  `LintOptions.Now` is the time the validity rules are worked out for
+  (a test gives it), `LintOptions.Redact` gets a PIN that is written in a
+  token configuration.
+- The decoder is strict: `pkiconf.Tree.UnknownKeys` against `Plan`, an
+  error with the key that was meant; what the YAML decoder refuses is one
+  `rejected` finding with its line, and no rule runs after it.
+- Every file is read once (`linter.read`, a cache by cleaned path: a
+  regular file of at most `pkiconf.MaxFile`), and the checks of `pkiconf`
+  get the same bytes (`Options.Read`, `LintCSRProfileData`,
+  `LintCAConfigData`). A file the plan names is inside the folder of the
+  plan by its path (`filepath.IsLocal`, `linter.file`), and so is every
+  token configuration a crypto configuration names (`linter.inPlan`):
+  `plan-file` otherwise.
+- Nothing of another place gets into a report. A file whose path is in
+  the folder is read from the folder (`linter.root`,
+  `pkiconf.ReadFileIn`), the plan file included: a symbolic link that
+  leads out of it is not followed and is `plan-file`
+  (`pkiconf.ErrOutside`; for the plan file the error of `Lint`), so a
+  plan from somebody else cannot make a session copy a file the operator
+  may read into evidence that others get. A link that stays in the folder
+  is followed, and the file has the name the plan gives it. A file whose
+  path is outside the folder is read to be checked; such a plan has no
+  files and no digest.
+- The rules of the plan have the names `plan-version`, `plan-name`,
+  `plan-empty`, `plan-id`, `plan-output`, `plan-file`, `plan-provider`,
+  `plan-request`, `plan-issuer`, `plan-key-label`, `plain-key`,
+  `key-support` and `plan-bundle` (`lint.go`); the rules of a profile
+  with its use are the ones of `pkiconf` (`ca-profile`, `path-length`,
+  `expiry`, `key-algorithm`, `no-profile`, `san`), and the findings of
+  `CAConfigReport.Pair` are put on the line of the plan that names the
+  profile, with the entry in front (`linter.pair`). A finding that two
+  entries cause with the same file is said once (`linter.addFinding`).
+- A provider is named `default` (the first of the crypto configuration),
+  `<manufacturer>` when one provider has it, or `<manufacturer>/<model>`
+  (`linter.provider`). `crypto: inmem` is one provider that is in no file.
+- An ID is a part of file names: `idPattern`, at most `maxName`
+  characters. Roots and requests write `<prefix><id>.csr`, roots,
+  signings and bundles `<prefix><id>.pem` (`ops.ExtRequest`,
+  `ops.ExtCertificate`): two of them with one ID are `plan-id`, and two
+  whose IDs differ only by case `plan-output` (`linter.ids`).
+- A signing is a CA when its profile makes one or another signing names
+  it as its issuer (`linter.uses`). What its certificate allows as an
+  issuer is what its profile says within what the issuers above it allow:
+  the path length goes down by one at each CA and the validity ends with
+  the one of the issuer (`linter.certificate`); a chain that leads back
+  to a signing is found (`linter.signer`). A CA that is not in the plan
+  is its certificate (a CA, not expired at `Now`) and a file with the
+  `pkcs11:` URI of its key, which names a provider of the plan and is
+  never a key (`linter.externalIssuer`); nothing of the URI but the
+  manufacturer and the model is in a finding. A `csr` is a request in PEM
+  whose signature verifies (`linter.externalRequest`).
+- A key label is required, has no control character, and is given to one
+  key unless it ends with `ops.LabelSuffix`. A label in the `key` of the
+  CSR profile is the one `ops` uses: a warning, and that label is the
+  one compared (`linter.key`, `linter.labels`).
+- `plain_key` on the request of a CA is an error; a provider that keeps
+  its keys in memory for the key of a CA or a root is a warning.
+- `keySupport` (`support.go`) is what the KMS providers of `xpki`
+  v2.1.338 make, read on 2026-12-10: AWS KMS RSA 2048, 3072, 4096, ECDSA
+  256, 384, 521, ML-DSA 44, 65, 87; Cloud KMS the same RSA, ECDSA 256 and
+  384, and ML-DSA with a warning (not for a key in an HSM on 2026-11-12);
+  both make keys that sign only. Nothing is said about a PKCS#11 token
+  and about the provider in memory.
+- `Report.BlocksSession` is a plan with an error. `Report.BlocksRehearsal`
+  leaves out what a rehearsal does not meet: the rules about the machine
+  (`SiteRule`: `module-missing`, `module-writable`, `pin-file`,
+  `pin-file-mode`) and `plain-key`.
+- `Report.Files` are the files a session copies (`File`: the path in the
+  folder with `/`, the content, `Redacted`): the plan and every file that
+  was read for it, sorted by path, a token configuration through
+  `pkiconf.RedactPIN`. It is empty, and so is the digest, when a file was
+  not read, is outside the folder, or has a PIN that cannot be taken out.
+  The file of a PIN and a PKCS#11 module are named and are no part of a
+  plan; a file of the folder the plan does not name is none either.
+- `Listing` is a line `<sha256>  <path>` for each file, as `sha256sum`
+  prints it, sorted by path; `Digest` is the SHA-256 of the listing, in
+  hex. Because a PIN is taken out before, the digest of a plan and the
+  digest of its copy in a session are the same, and the digest says
+  nothing about the PIN.
 
 ### `internal/ops`
 
@@ -1565,9 +1709,20 @@ Imported by tests only.
   the model, runs the commands that come back (`Run`), and gives their
   messages back, until nothing is left. Then it gives the next of its
   messages: a key is typed when the one before has had its effect, as a
-  person types. A command that does not return in 50 ms is taken for a
-  timer and dropped. `tea.Quit` ends the drive. 500 steps without rest fail
+  person types. `tea.Quit` ends the drive. 500 steps without rest fail
   the test.
+- `Run` drops a timer without running it and runs every other command to
+  its end. No time of a clock decides what a test sees: a command that
+  works is waited for however busy the machine is. (Until 2026-12-10 a
+  command that did not return in 50 ms was taken for a timer, and a test
+  of any screen failed at random on a busy machine.) A timer is known by
+  the function it was made in (`IsTimer`, `timers`): `tea.Tick`,
+  `tea.Every` and the blink of a cursor, taken at the start from commands
+  the libraries make, so that the names are the ones of the versions in
+  `go.mod`; `TestTimers` says when a new version makes them elsewhere. A
+  command that waits for something a test does not give has to end by
+  itself, as the wait of the Logs workspace does with a context that has
+  ended; after `commandLimit` (a minute) `Run` panics with its name.
 - `Run` takes `tea.Batch` and `tea.Sequence` apart. The message of
   `tea.Sequence` has an unexported type and is found by reflection; an
   update of Bubble Tea that changes it shows in `TestDrive`.
@@ -1635,6 +1790,7 @@ destroys them at its end.
 | Findings on the screen           | `internal/tui/findings/findings_test.go`                                                         | The summary by severity; a finding with escape sequences in its file name, message and suggestion comes out escaped, wrapped to the width and whole                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Provider session                 | `internal/provider/provider_test.go`, `module_test.go`, `module_held_test.go`                    | The in-memory provider and the token of `providertest`; the gated files open SoftHSM and local-kms. `TestModuleIsLoadedAsItWasChecked` changes the path of a module between the check and the load (a file renamed over it, a link changed, the file removed): the file that was checked is loaded; a file that is written into gives no tokens. `TestHeldModule`: the name of the open file and the copy; the gated `TestSoftHSMModuleTokens` loads SoftHSM under both                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Configuration files              | `internal/pkiconf/*_test.go`                                                                     | A test for each rule of DESIGN.md, section 6.1, on files in a temporary folder; the attributes AWS KMS refuses against its loader (`providerconf_aws_test.go`), the key ring against the loader of Cloud KMS (`providerconf_gcp_test.go`); no PIN in a finding; a configuration of each kind written and read with `cryptoprov.LoadTokenConfig` and `loader.Load` (`TestWizardConfigurationLoads`), and opened with the token of `providertest`; a crypto configuration changed with its comments kept, and written from its values when it cannot be; the save: a file that exists, one that changed after the plan, the `.bak` copy, mode 0600; the lint of profiles (`profile_test.go`): the `trustyca` profiles of 2026-12-08 give one error for each key in capitals (`TestTrustyCAProfiles`), a test for each rule of DESIGN.md, section 7.1, every profile the library refuses named in every run, a value from another file not read (`TestCAConfigOutsideValue`), the steps of the `trustyca` bootstrap paired with its profiles; the preview (`preview_test.go`): the chain of `trustyca` previewed and verified, the profile with `O:` in capitals previewed without an organization, what a profile refuses, a request that exists; the stand-in of an issuer (`standin_test.go`): one request signed by a key and by its stand-in, for RSA, ECDSA and ML-DSA keys, gives the same certificate but for the serial number and the signature. `TestPreviewIsTheCertificate` in `internal/ops/preview_test.go` compares every preview with the certificate `CreateRoot` and `SignCSR` make of the same files; editing (`editfile_test.go`): every `trustyca` profile with one field changed differs in one line (`TestEditTrustyCAProfiles`), keys and list items added and removed with comments, empty lines and line ends kept, what is written from the tree and why, JSON in the order and the indentation of the file, a value with an escape sequence, the save with its copy, its mode and a file that changed. `files_test.go`: the backup of a configuration others could read is for the owner (`TestBackupIsNotForOthers`, `TestBackupOfAPlan`); a save whose second file fails takes the first back (`TestSaveIsAllOrNothing`, which fails the rename of the package and does not run in parallel); `TestStagedFile` |
+| Ceremony plan                    | `internal/ceremony/*_test.go`, `internal/pkiconf/tree_test.go`, `redact_test.go`                 | A plan in a temporary folder with a crypto configuration of three providers, a CA configuration and CSR profiles, which has no finding; `TestRules` changes it once for each rule of ceremony.md, section 4, and compares the rule, the severity, the line and the message, and that nothing else is found; a CA that is not in the plan (`TestExternalIssuer`); the plan of ceremony.md with the profiles of `ops/testdata/trustyca` (`TestExamplePlan`); the digest against the listing of `sha256sum`, changed by every file the plan names and by no other, and the same for a plan and its copy without the PIN (`digest_test.go`). Every check of the fixture asserts that no finding and no file of a report has the PIN, and that a message is one line                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Operations                       | `internal/ops/ops_test.go`, `certs_test.go`, `review_test.go`, `rules_test.go`, `inputs_test.go` | Table tests on the in-memory provider and a provider that answers in pages; `ops_pkcs11_test.go` on SoftHSM (gated). `certs_test.go`: the approval (missing, of another request, used twice); the development hierarchy of `trustyca` from the files in `testdata/trustyca`, the root with `CreateRoot`; a file that changes after the review; the key of a CA in a token with another serial. `review_test.go`: certificates signed with profiles that take, add and leave out what a request has and that set extensions as bytes, the whole of each compared with its review (`TestReviewIsTheCertificate`, `agrees`); a request and a root the library refuses, refused before a key is made; `rules_test.go`: a rule of a profile about the key and the names, found at the review of a root, of a signature and of a certificate issued in a row, with no key made and no signature of the key of the CA, and a CA key nothing stands in for; a session that changes between a review and its operation; a file that cannot be written when the key exists; text that is not UTF-8; requests of another program with a name twice and with a name that is not valid, the second also given to the library; output files that are input files, by name and by a link. `inputs_test.go`: a CA configuration with a value from another file, which is never read; a path the library would change; a file the library panics on                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Parity with `hsm-tool`           | `internal/ops/parity_test.go`                                                                    | The `kong` model of the tool against `ops.HSMTool`; a copy of the command line with other flags has to give the differences                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Parity with `xpki-tool`          | `internal/ops/parity_test.go`                                                                    | The same for `ops.XPKITool` (`TestXPKIToolParity`, `TestXPKIToolRoot`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
