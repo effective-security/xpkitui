@@ -1,0 +1,30 @@
+
+ OCSP response  <dir>/leaf.ocsp
+ Verified: signed by, or for, O=Example, CN=Test CA.
+
+ Serial: ...
+ Issued: ...
+ Updated: ...
+ Expires: ...
+ Status: good
+ Responder name hash: 30243110300e060355040a13074578616d706c653110300e0603550403130754657374204341
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

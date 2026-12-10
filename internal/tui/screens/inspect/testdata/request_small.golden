@@ -1,0 +1,19 @@
+
+ Certificate request  pasted text
+ The signature of the request is the one of its key.
+
+ Subject: O=Example, CN=requested.example.com
+ Public Key Algorithm: ECDSA
+ Signature Algorithm: ECDSA-SHA256
+ DNS Names:
+   - requested.example.com
+   - www.example.com
+ Extensions:
+   - id: 2.5.29.17 # Subject Alt Name
+     critical: false
+     content:
+       - dns: requested.example.com
+       - dns: www.example.com
+
+
+

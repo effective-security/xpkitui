@@ -104,25 +104,83 @@ func (f Frame) header() string {
 	return fit(left+middle+strings.Repeat(" ", gap)+right, f.Width)
 }
 
+// The parts of the workspace bar.
+const (
+	// tabGap is between two names.
+	tabGap = "  "
+	// tabsBefore and tabsAfter are drawn at the ends of a bar that has
+	// more workspaces on that side than it shows.
+	tabsBefore = "<"
+	tabsAfter  = ">"
+)
+
+// tabs draws the workspace bar. A bar that is wider than the screen shows
+// a part of itself: the open workspace and as many of its neighbors as
+// fit, each name whole, with a mark at an end that has more.
 func (f Frame) tabs() string {
-	var b strings.Builder
-	b.WriteString(" ")
+	names := make([]string, len(f.Tabs))
+	widths := make([]int, len(f.Tabs))
+	total := 1
 	for i, name := range f.Tabs {
-		if i > 0 {
-			b.WriteString("  ")
-		}
 		if i < MaxWorkspaces {
 			// the digit that opens the workspace
 			name = strconv.Itoa(i+1) + " " + name
 		}
 		if i == f.Active {
 			// the brackets carry the state where there is no color
-			b.WriteString(f.Theme.TabActive.Render("[" + name + "]"))
+			names[i] = f.Theme.TabActive.Render("[" + name + "]")
 		} else {
-			b.WriteString(f.Theme.Tab.Render(" " + name + " "))
+			names[i] = f.Theme.Tab.Render(" " + name + " ")
+		}
+		widths[i] = lipgloss.Width(names[i])
+		total += widths[i]
+	}
+	total += len(tabGap) * max(len(names)-1, 0)
+	if total <= f.Width || len(names) == 0 {
+		return fit(" "+strings.Join(names, tabGap), f.Width)
+	}
+
+	lo, hi := f.window(widths)
+	before, after := " ", " "
+	if lo > 0 {
+		before = f.Theme.Muted.Render(tabsBefore)
+	}
+	if hi < len(names) {
+		after = f.Theme.Muted.Render(tabsAfter)
+	}
+	return fit(before+strings.Join(names[lo:hi], tabGap), max(f.Width-1, 0)) + after
+}
+
+// window returns the part of a bar that is too wide which is shown: the
+// workspaces from lo to hi, without hi. It starts with the open one and
+// adds the next and the one before in turn while they fit.
+func (f Frame) window(widths []int) (lo, hi int) {
+	lo = max(min(f.Active, len(widths)-1), 0)
+	hi = lo + 1
+	used := widths[lo]
+	// room is what the names and the gaps between them have: the bar
+	// without the cell before the first name, and without the cell of
+	// the mark and one before it when the bar ends before the last name
+	room := func(hi int) int {
+		if hi < len(widths) {
+			return f.Width - 1 - len(tabGap)
+		}
+		return f.Width - 1
+	}
+	for grew := true; grew; {
+		grew = false
+		if hi < len(widths) && used+len(tabGap)+widths[hi] <= room(hi+1) {
+			used += len(tabGap) + widths[hi]
+			hi++
+			grew = true
+		}
+		if lo > 0 && used+len(tabGap)+widths[lo-1] <= room(hi) {
+			used += len(tabGap) + widths[lo-1]
+			lo--
+			grew = true
 		}
 	}
-	return fit(b.String(), f.Width)
+	return lo, hi
 }
 
 func (f Frame) footer() string {

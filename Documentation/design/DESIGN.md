@@ -272,7 +272,10 @@ sequenceDiagram
   goes through `kit.Sanitize`: file content, certificate fields, key labels,
   error text, log lines. Control characters and escape sequences are shown
   as visible escapes, so a certificate subject cannot move the cursor or
-  repaint a confirmation dialog.
+  repaint a confirmation dialog. A value that belongs on one line (a
+  subject in a tree, the head of a view, a row of a result, an address
+  that is asked) is drawn with `kit.SanitizeLine`: a line feed in it does
+  not start a line of its own.
 
 ## 4. Operations: parity with the CLIs
 
@@ -423,22 +426,22 @@ render it with `x/print`, so the text is the same as the CLI's.
 
 ### 4.3 Commands
 
-| CLI command               | Operation                            | Workspace and action                                                    | Library calls                                                                           |
-| ------------------------- | ------------------------------------ | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `hsm key list`            | `ListKeys`                           | Keys: the table and its filter bar                                      | `KeyManager.ListKeys` by page, `TokenManager.ListTokens`                                |
-| `hsm key info`            | `KeyInfo`                            | Keys: detail pane                                                       | `KeyManager.KeyInfo`                                                                    |
-| `hsm key generate`        | `GenerateKey`                        | Keys: Generate                                                          | `csr.KeyRequest.Generate`, `IdentifyKey`, `ExportKey`                                   |
-| `hsm key remove`          | `DestroyKey`                         | Keys: Destroy                                                           | `KeyManager.DestroyKey`                                                                 |
-| `csr create`              | `CreateCSR`                          | Certificates: New request                                               | `csr.KeyRequest.Generate`, `csr.Provider.SignRequest`                                   |
-| `csr gen-cert`            | `CreateCSR`, `SignCSR`, `CreateRoot` | Certificates: Issue, which runs New request and Sign a request in a row | The calls of both; `authority.NewRoot` for a self-signed one                            |
-| `csr sign`                | `SignCSR`                            | Certificates: Sign a request                                            | `authority.CreateIssuer`, `Issuer.Sign`                                                 |
-| `xpki-tool csr-info`      | `CSRInfo`                            | Inspect                                                                 | `x509.ParseCertificateRequest`, `print.CertificateRequest`                              |
-| `xpki-tool cert info`     | `CertInfo`                           | Inspect                                                                 | `certutil.ParseChainFromPEM`, `print.Certificates`                                      |
-| `xpki-tool cert validate` | `ValidateCert`                       | Inspect: Validate                                                       | `certutil.NewBundlerFromPEM`, `ChainFromPEMContext`, `BuildBundle`, OCSP and CRL checks |
-| `xpki-tool crl info`      | `CRLInfo`                            | Inspect                                                                 | `x509.ParseRevocationList`, `print.CertificateList`                                     |
-| `xpki-tool crl fetch`     | `FetchCRL`                           | Inspect: Fetch CRL                                                      | HTTP with context and timeout                                                           |
-| `xpki-tool ocsp info`     | `OCSPInfo`                           | Inspect                                                                 | `certutil.ParseOCSPResponse`, `print.OCSPResponse`                                      |
-| `xpki-tool ocsp fetch`    | `FetchOCSP`                          | Inspect: Fetch OCSP                                                     | `certutil.CreateOCSPRequest`, `ParseOCSPResponseForCert`, `VerifyOCSPResponder`         |
+| CLI command               | Operation                            | Workspace and action                                                    | Library calls                                                                          |
+| ------------------------- | ------------------------------------ | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `hsm key list`            | `ListKeys`                           | Keys: the table and its filter bar                                      | `KeyManager.ListKeys` by page, `TokenManager.ListTokens`                               |
+| `hsm key info`            | `KeyInfo`                            | Keys: detail pane                                                       | `KeyManager.KeyInfo`                                                                   |
+| `hsm key generate`        | `GenerateKey`                        | Keys: Generate                                                          | `csr.KeyRequest.Generate`, `IdentifyKey`, `ExportKey`                                  |
+| `hsm key remove`          | `DestroyKey`                         | Keys: Destroy                                                           | `KeyManager.DestroyKey`                                                                |
+| `csr create`              | `CreateCSR`                          | Certificates: New request                                               | `csr.KeyRequest.Generate`, `csr.Provider.SignRequest`                                  |
+| `csr gen-cert`            | `CreateCSR`, `SignCSR`, `CreateRoot` | Certificates: Issue, which runs New request and Sign a request in a row | The calls of both; `authority.NewRoot` for a self-signed one                           |
+| `csr sign`                | `SignCSR`                            | Certificates: Sign a request                                            | `authority.CreateIssuer`, `Issuer.Sign`                                                |
+| `xpki-tool csr-info`      | `CSRInfo`                            | Inspect                                                                 | `x509.ParseCertificateRequest`, `print.CertificateRequest`                             |
+| `xpki-tool cert info`     | `CertInfo`, `Save`                   | Inspect                                                                 | `certutil.ParseChainFromPEM`, `print.Certificates`                                     |
+| `xpki-tool cert validate` | `ValidateCert`, `Save`               | Inspect: Validate                                                       | `certutil.NewBundler`, `Bundler.BundleContext`, `BuildBundle`, `CheckOCSP`, `CheckCRL` |
+| `xpki-tool crl info`      | `CRLInfo`                            | Inspect                                                                 | `x509.ParseRevocationList`, `print.CertificateList`                                    |
+| `xpki-tool crl fetch`     | `FetchCRL`, `Save`                   | Inspect: Fetch CRL                                                      | `certutil.FetchCRL`, with the client of the operation (context, timeout, proxy)        |
+| `xpki-tool ocsp info`     | `OCSPInfo`                           | Inspect                                                                 | `certutil.ParseOCSPResponse`, `VerifyOCSPResponder`, `print.OCSPResponse`              |
+| `xpki-tool ocsp fetch`    | `FetchOCSP`, `Save`                  | Inspect: Ask OCSP                                                       | `certutil.CheckOCSP`, `ParseOCSPResponseForCert`                                       |
 
 The flag by flag mapping is in the [appendix](#appendix-flags-to-fields).
 
@@ -475,6 +478,31 @@ Where the UI does more than the CLI:
 - **Inspect detects the kind of a file** (certificate or chain, CSR, CRL,
   OCSP response, private key reference) and opens the matching view. Input
   is a file or pasted PEM, which stands for the `-` (stdin) of the CLIs.
+  A private key is recognized and never shown, from a file or from a
+  paste. A pasted text is written nowhere, is not remembered, and is
+  dropped when its view is left.
+- **A fetch shows its addresses first.** Fetch CRL and Ask OCSP show the
+  addresses the certificate names, the proxy and the timeout, and ask
+  nothing before `enter`. Validate makes a request only when its form says
+  so (the revocation, a certificate of a CA that is missing), and its
+  review page repeats it. An address that is not of HTTP or HTTPS is not
+  asked, and a redirect is followed only on the host that was asked (from
+  HTTP to HTTPS, for one): a server does not send the program to a host
+  the operator has not seen. `xpki-tool` follows every redirect.
+- **A CRL that was fetched is checked** against the certificate of the
+  issuer when the view has it: a CRL of another issuer, or with a
+  signature that is not the one of the issuer, is shown with that said, in
+  the color of an error. `xpki-tool` prints it without a check.
+- **The proxy and the timeout are settings**, not options of a fetch
+  (`--proxy`, `--timeout`): About has them, and the question before a
+  fetch shows them. A proxy address with a password is refused, because
+  the setting is stored in the state file and shown; a proxy that needs
+  one is set in the environment.
+- **A result is saved from its page** (`s`), to a folder that is picked:
+  the certificates a filter leaves, the chain of a validation without its
+  root, a CRL and an OCSP response under the names `xpki-tool` gives them.
+  The files have no secret and mode 0644; one that exists is kept unless
+  the form says that it is replaced.
 - **Destroy asks for the key label to be typed**, after showing the key, its
   token and the certificates of the session that use it.
 - **Keys shows a page at a time** and loads the next on demand
@@ -499,7 +527,7 @@ nothing else.
 
 ```text
  xpkitui v0.1.42    SoftHSM/xpki_ceremony (pkcs11, local)         INFO  12:04Z
-  1 Home    2 Providers   [3 Keys]   4 Certificates    5 Inspect    6 Logs
+  1 Home    2 Providers   [3 Keys]   4 Certificates    5 Inspect    6 Logs     >
 +------------------------------------------------------------------------------+
 | Token: xpki_ceremony (serial 5d2c…)   Filter: type=RSA,ECDSA,ML-DSA  state=… |
 |                                                                              |
@@ -520,10 +548,11 @@ nothing else.
   missed (`CEREMONY` or `REHEARSAL`).
 - **Workspace bar:** the names of the workspaces, each with the digit that
   opens it (section 5.3) and the open one in brackets. A bar that is wider
-  than the screen is cut. The nine workspaces of section 5.2 take 114 cells
-  with their digits and the five that exist take 55, so the bar has to show
-  a part of itself around the open workspace before the seventh one is
-  added (PLAN, M3).
+  than the screen shows a part of itself: the open workspace, then the next
+  and the previous ones in turns for as long as they fit, with `<` or `>`
+  at an end that has more. The seven workspaces that exist do not fit 80
+  columns, and the nine of section 5.2 take 114 cells with their digits.
+  A digit opens its workspace also when the bar does not show it.
 - **Body**, and a **footer** with the keys of the focused element and a
   one-line status.
 - **Questions** (the confirmation of a module, a PIN, a file picker, the
@@ -533,17 +562,17 @@ nothing else.
 
 ### 5.2 Workspaces
 
-| Workspace    | Content                                                                                                                                                                                                                          |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Home         | First screen: the selections in use (crypto configuration, CA configuration, ceremony plan) with open and change, recent files and folders, and the common entries: start a ceremony, open a configuration, look at a folder     |
-| Ceremony     | Plans (new from a template, open), rehearsal, execution, sessions (resume, verify). [ceremony.md](ceremony.md)                                                                                                                   |
-| Providers    | Loaded providers and their tokens; open a configuration; the configuration wizard; validate; disconnect                                                                                                                          |
-| Keys         | Section 5.1                                                                                                                                                                                                                      |
-| Certificates | New request, Sign a request, and Issue, which runs both in a row or creates a root. Each is a form, a review page with the approval of section 5.6, and a result page                                                            |
-| Inspect      | The folder browser of section 5.5 with the kind and a summary of every file; certificate, CSR, CRL and OCSP views with a chain tree; Validate, Fetch CRL, Fetch OCSP. Pasted PEM is accepted too                                 |
-| Profiles     | CSR profiles and CA configurations: open, lint, edit, preview, save                                                                                                                                                              |
-| Logs         | The `xpki` log of this run: level filter, follow, the whole record of a line; search                                                                                                                                             |
-| About        | Version, build information, compiled providers, settings (log level, ASCII borders from the next start; HTTP timeout and proxy with the fetches of Inspect), Forget (delete the remembered state); in release 2 the update check |
+| Workspace    | Content                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Home         | First screen: the selections in use (crypto configuration, CA configuration, ceremony plan) with open and change, recent files and folders, and the common entries: start a ceremony, open a configuration, look at a folder                                                                                                                                                                                                                                                                                                                           |
+| Ceremony     | Plans (new from a template, open), rehearsal, execution, sessions (resume, verify). [ceremony.md](ceremony.md)                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Providers    | Loaded providers and their tokens; open a configuration; the configuration wizard; validate; disconnect                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Keys         | Section 5.1                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Certificates | New request, Sign a request, and Issue, which runs both in a row or creates a root. Each is a form, a review page with the approval of section 5.6, and a result page                                                                                                                                                                                                                                                                                                                                                                                  |
+| Inspect      | The folder browser of section 5.5 with the kind and a summary of every file, and the preview of the file under the cursor on a screen of 100 columns or more. A view for a certificate or a chain, a CSR, a CRL and an OCSP response: the text `x/print` gives, with a search; a chain tree over the certificates of a file, a filter and every extension (`f`, `x`); the issuer of an OCSP response (`i`). Validate (`v`), Fetch CRL (`c`), Ask OCSP (`o`), each with a result page; save (`s`). PEM is pasted with `p`, or while the folder is shown |
+| Profiles     | CSR profiles and CA configurations: open, lint, edit, preview, save                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Logs         | The `xpki` log of this run: level filter, follow, the whole record of a line; search                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| About        | Version, build information, compiled providers, settings (log level, ASCII borders from the next start; the timeout and the proxy of the requests of Inspect), Forget (delete the remembered state); in release 2 the update check                                                                                                                                                                                                                                                                                                                     |
 
 ### 5.3 Keys
 
@@ -639,7 +668,8 @@ of Inspect.
 - The kinds are recognized by `internal/filekind`, which the browser is
   given as a function: `internal/tui/kit` knows nothing about PKI.
 - A preview pane shows the selected file as its workspace would: the parsed
-  certificate, the lint findings of a profile.
+  certificate, the lint findings of a profile. Inspect has it next to the
+  folder; it reads at most 1 MiB of a file, and a key is not read for it.
 - To recognize a file the browser reads its beginning. The whole file is
   parsed for the summary when it is small, and otherwise only when it is
   selected: a CRL can be many megabytes. Browsing loads nothing into a
@@ -910,17 +940,17 @@ The ceremony is specified in [ceremony.md](ceremony.md). In short:
 
 The threats that shape the design, in the order of likelihood:
 
-| Threat                                                       | Measure                                                                                                                                                                                                                                                                                                   |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The operator makes a mistake that a certificate then carries | Strict lint, preview, rehearsal, review pages, typed confirmation for destruction, one login attempt per decision                                                                                                                                                                                         |
-| A secret leaks                                               | PINs are masked, never in a request, the transcript, the state file or a copied configuration (a literal `pin` is replaced by `<redacted>`, a `file:` reference is kept); redaction in `logcapture`; no clipboard; core dumps disabled (`RLIMIT_CORE` 0) on start                                         |
-| Evidence is altered afterwards                               | Hash chain over the transcript, anchors of the log in the transcript, digests in the manifest, the final hash shown on screen and printed in the report for the witnesses to keep                                                                                                                         |
-| A configuration makes the program load hostile code          | Module path confirmation with digest (section 3.3); a ceremony records it                                                                                                                                                                                                                                 |
-| Content draws on the terminal                                | `kit.Sanitize` (section 3.4)                                                                                                                                                                                                                                                                              |
-| A key signs what nobody decided                              | A request and its signature are separate sessions: a request session loads no key and signs only with the key a step has just created (a request, or a root with its certificate); a signing session creates no key. Every signature needs the typed approval, which `ops` enforces and a session records |
-| A private key lands in a file                                | Key files are mode 0600 in a 0700 directory; a CA key in plain is refused in a real ceremony; the output of a provider-held key is its `pkcs11:` URI                                                                                                                                                      |
-| Unexpected network traffic                                   | `xpkitui` makes no request the operator did not start: no telemetry, no automatic update check. A ceremony session disables the fetch operations unless its plan enables them                                                                                                                             |
-| A compromised release                                        | Release 2: signed checksums verified against a key in the binary (section 13)                                                                                                                                                                                                                             |
+| Threat                                                       | Measure                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The operator makes a mistake that a certificate then carries | Strict lint, preview, rehearsal, review pages, typed confirmation for destruction, one login attempt per decision                                                                                                                                                                                              |
+| A secret leaks                                               | PINs are masked, never in a request, the transcript, the state file or a copied configuration (a literal `pin` is replaced by `<redacted>`, a `file:` reference is kept); redaction in `logcapture`; no clipboard; core dumps disabled (`RLIMIT_CORE` 0) on start                                              |
+| Evidence is altered afterwards                               | Hash chain over the transcript, anchors of the log in the transcript, digests in the manifest, the final hash shown on screen and printed in the report for the witnesses to keep                                                                                                                              |
+| A configuration makes the program load hostile code          | Module path confirmation with digest (section 3.3); a ceremony records it                                                                                                                                                                                                                                      |
+| Content draws on the terminal                                | `kit.Sanitize` (section 3.4)                                                                                                                                                                                                                                                                                   |
+| A key signs what nobody decided                              | A request and its signature are separate sessions: a request session loads no key and signs only with the key a step has just created (a request, or a root with its certificate); a signing session creates no key. Every signature needs the typed approval, which `ops` enforces and a session records      |
+| A private key lands in a file                                | Key files are mode 0600 in a 0700 directory; a CA key in plain is refused in a real ceremony; the output of a provider-held key is its `pkcs11:` URI                                                                                                                                                           |
+| Unexpected network traffic                                   | `xpkitui` makes no request the operator did not start: no telemetry, no automatic update check. Fetch CRL and Ask OCSP show the addresses before they ask them, and Validate asks nothing unless its form says so (section 4.3). A ceremony session disables the fetch operations unless its plan enables them |
+| A compromised release                                        | Release 2: signed checksums verified against a key in the binary (section 13)                                                                                                                                                                                                                                  |
 
 Known limits, stated so that nobody assumes otherwise: a PIN is a Go string
 while it is in use and cannot be reliably erased from memory; a PIN of
@@ -928,7 +958,12 @@ fewer than four characters is not replaced in the log, because it could not
 be told from ordinary text (`logcapture.MinSecret`); the evidence
 proves what this program recorded, not that the machine it ran on was
 honest; the hash chain detects changes only for someone who holds the final
-hash from the ceremony.
+hash from the ceremony; the text of a certificate, a request, a CRL or a
+response is the one `x/print` gives, in which a line feed of a name is a
+line feed, so a hostile subject can make a line that looks like another
+field. It cannot draw outside the text: what the program found (the state
+of a view, the tree, the rows of a result) is above it and keeps a name on
+one line.
 
 ## 10. Errors and recovery
 
@@ -1013,16 +1048,16 @@ withdrawn on 2026-12-08: a root is made in one step with
 signature (section 4.2) found them. They block nothing either; without
 them the review refuses more than it would have to.
 
-| ID  | Request                                                                                                                                 | In `xpki` v2.1.338                                                                          | In `xpkitui`                                                                                                                                                                                                       |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| U1  | Load a provider from a `TokenConfig` value that is not a file                                                                           | `cryptoprov.LoadProviderFromConfig`                                                         | Not used yet: `internal/provider` chooses the exported loader by provider type                                                                                                                                     |
-| U2  | List the slots and tokens of a PKCS#11 module without a token selector and without login                                                | `crypto11.ListModuleTokens`                                                                 | For the wizard (M4.7)                                                                                                                                                                                              |
-| U3  | Strict decoding of CSR profiles, for `hsm-tool csr` as well (unknown keys are errors)                                                   | `csr.DecodeProfile`                                                                         | Used: `ops` reads every CSR profile with it (M3a.1)                                                                                                                                                                |
-| U4  | The revocation checks and the token selection of `hsm key` as library functions                                                         | `certutil.CheckOCSP`, `CheckCRL`, `FetchCRL`; `cryptoprov.SelectTokens`                     | Not used yet: `ops.Runner.store` has its own token selection, guarded by the parity test. The revocation checks are for Inspect (M3b.2)                                                                            |
-| U5  | `KeyInfo.Meta` of `crypto11` with `CKA_EXTRACTABLE`, `CKA_SENSITIVE` and `CKA_NEVER_EXTRACTABLE`                                        | `cryptoprov.MetaExtractable`, `MetaNeverExtractable` and the others of `cryptoprov/keys.go` | For the evidence (M5.4)                                                                                                                                                                                            |
-| U7  | Which providers a build has, and why one is left out                                                                                    | `loader.Providers` (`cryptoprov/loader/build.go`)                                           | Not used yet: `internal/provider` repeats the build constraints of `xpki` in `built_*.go`; a test of each reduced build compares them with the loaders                                                             |
-| U8  | Load a CA configuration from its content, and without values from other places (`file://`, `secret://`) unless the caller asks for them | No: `authority.LoadConfig` takes a path and expands every value                             | `ops` reads the file before and after the library does and refuses a path or a value the library would take from another place (`inputs.config`)                                                                   |
-| U9  | What `Issuer.Sign` and `NewRoot` would sign, without a signature: the certificate that is to be signed, or the error                    | No: the checks of a profile are a part of the signature                                     | `ops` works out what a certificate takes from its request (`signPlan.taken`, `requestExtensions`), refuses a profile that sets an extension it describes as bytes, and does not check the other rules of a profile |
+| ID  | Request                                                                                                                                 | In `xpki` v2.1.338                                                                          | In `xpkitui`                                                                                                                                                                                                                                             |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| U1  | Load a provider from a `TokenConfig` value that is not a file                                                                           | `cryptoprov.LoadProviderFromConfig`                                                         | Not used yet: `internal/provider` chooses the exported loader by provider type                                                                                                                                                                           |
+| U2  | List the slots and tokens of a PKCS#11 module without a token selector and without login                                                | `crypto11.ListModuleTokens`                                                                 | For the wizard (M4.7)                                                                                                                                                                                                                                    |
+| U3  | Strict decoding of CSR profiles, for `hsm-tool csr` as well (unknown keys are errors)                                                   | `csr.DecodeProfile`                                                                         | Used: `ops` reads every CSR profile with it (M3a.1)                                                                                                                                                                                                      |
+| U4  | The revocation checks and the token selection of `hsm key` as library functions                                                         | `certutil.CheckOCSP`, `CheckCRL`, `FetchCRL`; `cryptoprov.SelectTokens`                     | Used in part: `ops.ValidateCert` calls `CheckOCSP` and `CheckCRL`, `FetchOCSP` calls `CheckOCSP`, `FetchCRL` calls `certutil.FetchCRL` (M3b.2). Not used yet: `SelectTokens`; `ops.Runner.store` has its own token selection, guarded by the parity test |
+| U5  | `KeyInfo.Meta` of `crypto11` with `CKA_EXTRACTABLE`, `CKA_SENSITIVE` and `CKA_NEVER_EXTRACTABLE`                                        | `cryptoprov.MetaExtractable`, `MetaNeverExtractable` and the others of `cryptoprov/keys.go` | For the evidence (M5.4)                                                                                                                                                                                                                                  |
+| U7  | Which providers a build has, and why one is left out                                                                                    | `loader.Providers` (`cryptoprov/loader/build.go`)                                           | Not used yet: `internal/provider` repeats the build constraints of `xpki` in `built_*.go`; a test of each reduced build compares them with the loaders                                                                                                   |
+| U8  | Load a CA configuration from its content, and without values from other places (`file://`, `secret://`) unless the caller asks for them | No: `authority.LoadConfig` takes a path and expands every value                             | `ops` reads the file before and after the library does and refuses a path or a value the library would take from another place (`inputs.config`)                                                                                                         |
+| U9  | What `Issuer.Sign` and `NewRoot` would sign, without a signature: the certificate that is to be signed, or the error                    | No: the checks of a profile are a part of the signature                                     | `ops` works out what a certificate takes from its request (`signPlan.taken`, `requestExtensions`), refuses a profile that sets an extension it describes as bytes, and does not check the other rules of a profile                                       |
 
 Reported to `trustyca`, not to `xpki`: the uppercase `names` keys of
 `etc/dev/certs/csr_profile/*.yaml` (section 1). With U3 they are no longer
@@ -1081,21 +1116,26 @@ Global flags of `hsm-tool`:
 |                    | `--aia-url`, `--ocsp-url`, `--crl-url`                                  | "Issuer URLs" group                                                                                                                                                |
 |                    | `--pem-info`, `--output`                                                | "Certificate file: with comments or without"; folder and name of the output files                                                                                  |
 
-Global flag of `xpki-tool`: `--timeout` is the HTTP timeout in About.
+Global flag of `xpki-tool`: `--timeout` is the timeout of a request in
+About (3, 10, 30 or 60 seconds). `--proxy` of the three commands that have
+it is the proxy in About.
 
-| Command         | Flag or argument                        | Field                                                                        |
-| --------------- | --------------------------------------- | ---------------------------------------------------------------------------- |
-| `csr-info`      | `<csr>`                                 | Inspect: file or paste                                                       |
-| `cert info`     | `<in>`                                  | Inspect: file or paste                                                       |
-|                 | `--not-after`, `--no-expired`           | Filter of the certificate list                                               |
-|                 | `--extensions`                          | "Extensions" toggle of the view                                              |
-|                 | `--out`                                 | "Save as" of the view                                                        |
-| `cert validate` | `<cert>`, `--ca`, `--root`              | Certificate, intermediates and roots pickers; system roots when no root file |
-|                 | `--revocation`, `--with-aia`, `--proxy` | Options of Validate; disabled in a ceremony session                          |
-|                 | `--out`                                 | "Save chain"                                                                 |
-| `crl info`      | `<in>`                                  | Inspect: file                                                                |
-| `crl fetch`     | `<cert>`, `--all`, `--proxy`            | Fetch CRL on a certificate view                                              |
-|                 | `--output`, `--print`                   | The result is shown; "Save to folder"                                        |
-| `ocsp info`     | `<in>`, `--issuer`                      | Inspect: file; issuer picker to verify the signature                         |
-| `ocsp fetch`    | `<cert>`, `--ca`, `--proxy`             | Fetch OCSP on a certificate view                                             |
-|                 | `--out`                                 | The result is shown; "Save to folder"                                        |
+| Command         | Flag or argument              | Field                                                                                                                                                                  |
+| --------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `csr-info`      | `<csr>`                       | Inspect: file or paste                                                                                                                                                 |
+| `cert info`     | `<in>`                        | Inspect: file or paste                                                                                                                                                 |
+|                 | `--not-after`, `--no-expired` | The filter of a certificate view (`f`)                                                                                                                                 |
+|                 | `--extensions`                | `x` on a certificate view                                                                                                                                              |
+|                 | `--out`                       | Save (`s`) on the view: the certificates the filter leaves, in PEM                                                                                                     |
+| `cert validate` | `<cert>`, `--ca`, `--root`    | The certificate under the cursor of a view, with the others of its file; the files of the CAs and of the roots in the form of Validate; system roots when no root file |
+|                 | `--revocation`, `--with-aia`  | Choices of the form of Validate, off at first; a ceremony session will turn them off (M6.7)                                                                            |
+|                 | `--proxy`                     | The proxy in About                                                                                                                                                     |
+|                 | `--out`                       | Save (`s`) on the result: the chain without its root                                                                                                                   |
+| `crl info`      | `<in>`                        | Inspect: file or paste                                                                                                                                                 |
+| `crl fetch`     | `<cert>`, `--all`             | Fetch CRL (`c`) on a certificate view; `a` on its question asks for the CRL of every certificate                                                                       |
+|                 | `--proxy`                     | The proxy in About                                                                                                                                                     |
+|                 | `--output`, `--print`         | The result is always shown; Save (`s`) to a folder                                                                                                                     |
+| `ocsp info`     | `<in>`, `--issuer`            | Inspect: file or paste; `i` picks the certificate of the issuer to verify the signature                                                                                |
+| `ocsp fetch`    | `<cert>`, `--ca`              | Ask OCSP (`o`) on a certificate view; the file of the issuer is asked for when the view does not have it                                                               |
+|                 | `--proxy`                     | The proxy in About                                                                                                                                                     |
+|                 | `--out`                       | The result is always shown; Save (`s`) to a folder                                                                                                                     |

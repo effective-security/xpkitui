@@ -1,0 +1,30 @@
+
+ OCSP: the certificate is good
+
+ Certificate  CN=server.example.com
+ Issuer       O=Example, CN=Test CA
+
+ ------------------------------------------------------------
+
+ Address      http://ca.test/ocsp
+ Status       good
+ File         <id>.ocsp
+
+ Serial: ...
+ Issued: ...
+ Updated: ...
+ Expires: ...
+ Status: good
+ Responder name hash: 30243110300e060355040a13074578616d706c653110300e0603550403130754657374204341
+
+
+
+
+
+
+
+
+
+
+
+

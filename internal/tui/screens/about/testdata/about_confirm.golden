@@ -2,14 +2,14 @@
  xpkitui
 
    Version     v0.1.2
-   Go          go1.27.4
-   Platform    linux/amd64
+   Built with  go1.27.4 for linux/amd64
    Providers   PKCS#11, AWS KMS, GCP KMS, in memory
 
  Settings
 
    Log level   INFO
    Borders     box drawing
+   Requests    given up after 3s; proxy: the one of the environment
 
  Remembered state
 

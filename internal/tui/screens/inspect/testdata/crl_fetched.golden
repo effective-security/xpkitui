@@ -1,0 +1,30 @@
+
+ 1 CRL was fetched
+
+ Certificate  CN=server.example.com
+ Address      http://ca.test/ca.crl
+ Signature    the one of O=Example, CN=Test CA
+ File         <id>.crl
+
+ Issuer: CN=Test CA,O=Example
+ Issued: ...
+ Expires: ...
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

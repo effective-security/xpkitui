@@ -1,0 +1,19 @@
+
+ Certificates  pasted text
+ 3 certificates.
+
+   O=Example, CN=Test Root  [self-signed]
+   └─ O=Example, CN=Test CA
+ >    └─ CN=server.example.com
+
+ SKID:
+ IKID: ...
+ Subject: CN=server.example.com
+ Serial: ...
+ Issuer: O=Example, CN=Test CA
+ Public Key Algorithm: ECDSA
+ Signature Algorithm: ECDSA-SHA256
+ Issued: ...
+ Expires: ...
+ DNS Names:
+ Lines 1 to 10 of 17.

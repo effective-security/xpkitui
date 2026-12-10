@@ -1,0 +1,30 @@
+
+ The chain is verified
+
+ Certificate  CN=server.example.com
+ Trusted      <dir>/roots.pem
+ Chain        3 certificates
+ Revocation   not checked: no request was made
+
+ ==================================== 1 ====================================
+ SKID:
+ IKID: ...
+ Subject: CN=server.example.com
+ Serial: ...
+ Issuer: O=Example, CN=Test CA
+ Public Key Algorithm: ECDSA
+ Signature Algorithm: ECDSA-SHA256
+ Issued: ...
+ Expires: ...
+ DNS Names:
+   - server.example.com
+ CRL Distribution Points:
+   - http://ca.test/ca.crl
+ OCSP Servers:
+   - http://ca.test/ocsp
+ Issuing Certificates:
+   - http://ca.test/ca.cer
+ ==================================== 2 ====================================
+ SKID: ...
+ IKID: ...
+ Lines 1 to 26 of 49.

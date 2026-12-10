@@ -2,7 +2,9 @@ package about
 
 import (
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
@@ -46,6 +48,13 @@ type Options struct {
 	// pressed, so it does not wait for anything: it sets a value in
 	// memory.
 	SetLevel func(level string)
+	// Timeouts are the timeouts of a request to the network the operator
+	// chooses from, in seconds; the first is the one in use when none was
+	// chosen. Without them the timeout cannot be changed here.
+	Timeouts []int
+	// CheckProxy says what is wrong with the address of a proxy, or nil.
+	// Without it the proxy cannot be changed here.
+	CheckProxy func(address string) error
 }
 
 // Model is the About workspace.
@@ -59,8 +68,17 @@ type Model struct {
 	// as they were saved last.
 	level    string
 	settings state.Settings
+	// timeouts are the timeouts to choose from, and checkProxy checks the
+	// address of a proxy.
+	timeouts   []int
+	checkProxy func(address string) error
 	// confirm is set while the workspace asks whether to forget the state.
 	confirm bool
+	// typing is set while the address of the proxy is typed, typed is the
+	// line, and refused says why the line before was not taken.
+	typing  bool
+	typed   string
+	refused string
 	// seq is the number of the last change of the settings or of the
 	// state. The result of saving an older one is late and says nothing.
 	seq int
@@ -79,10 +97,22 @@ type savedMsg struct {
 var (
 	levelKey   = key.NewBinding(key.WithKeys("l"), key.WithHelp("l", "log level"))
 	bordersKey = key.NewBinding(key.WithKeys("b"), key.WithHelp("b", "borders"))
+	timeoutKey = key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "timeout"))
+	proxyKey   = key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "proxy"))
 	forgetKey  = key.NewBinding(key.WithKeys("f"), key.WithHelp("f", "forget the remembered state"))
 	yesKey     = key.NewBinding(key.WithKeys("y"), key.WithHelp("y", "delete"))
 	noKey      = key.NewBinding(key.WithKeys("n", "esc"), key.WithHelp("any other key", "keep"))
+	setKey     = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "use the proxy"))
+	cancelKey  = key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel"))
+	eraseKey   = key.NewBinding(key.WithKeys("backspace"))
 )
+
+// maxProxy is the number of characters the address of a proxy has at
+// most.
+const maxProxy = 200
+
+// noProxy is said of the proxy when none is set.
+const noProxy = "the one of the environment"
 
 // The names of the two kinds of borders.
 const (
@@ -102,6 +132,7 @@ func New(theme kit.Theme, opts Options) Model {
 	if opts.SetLevel != nil && len(opts.Levels) > 0 {
 		m.setLevel = opts.SetLevel
 	}
+	m.timeouts, m.checkProxy = opts.Timeouts, opts.CheckProxy
 	m.settings = m.store.Settings()
 	return m
 }
@@ -134,8 +165,70 @@ func (m Model) Update(msg tea.Msg) (kit.Workspace, tea.Cmd) {
 		}
 		return m, kit.Notify(msg.done)
 
+	case tea.PasteMsg:
+		// an address can be pasted
+		if m.typing {
+			m.typed = cut(m.typed + kit.Typed(msg.Content))
+			m.refused = ""
+		}
+
 	case tea.KeyPressMsg:
+		if m.typing {
+			return m.typeProxy(msg)
+		}
 		return m.press(msg)
+	}
+	return m, nil
+}
+
+// cut returns at most as many characters of an address as one has.
+func cut(s string) string {
+	if utf8.RuneCountInString(s) <= maxProxy {
+		return s
+	}
+	return string([]rune(s)[:maxProxy])
+}
+
+// timeout is the timeout of a request in use, in seconds: the one that
+// was chosen, or the first of the list.
+func (m Model) timeout() int {
+	if m.settings.HTTPTimeout > 0 || len(m.timeouts) == 0 {
+		return m.settings.HTTPTimeout
+	}
+	return m.timeouts[0]
+}
+
+// typeProxy handles a key while the address of the proxy is typed. An
+// address that is not one is not taken, and the line stays to be
+// corrected.
+func (m Model) typeProxy(press tea.KeyPressMsg) (kit.Workspace, tea.Cmd) {
+	switch {
+	case key.Matches(press, cancelKey):
+		m.typing, m.typed, m.refused = false, "", ""
+
+	case key.Matches(press, setKey):
+		if err := m.checkProxy(m.typed); err != nil {
+			m.refused = err.Error()
+			return m, nil
+		}
+		m.settings.Proxy = m.typed
+		m.typing, m.typed, m.refused = false, "", ""
+		m.store.SetSettings(m.settings)
+		done := "Requests go through the proxy " + m.settings.Proxy + "."
+		if m.settings.Proxy == "" {
+			done = "Requests use the proxy of the environment, when it names one."
+		}
+		return m.save(done, false)
+
+	case key.Matches(press, eraseKey):
+		if _, size := utf8.DecodeLastRuneInString(m.typed); size > 0 {
+			m.typed = m.typed[:len(m.typed)-size]
+		}
+		m.refused = ""
+
+	case press.Text != "":
+		m.typed = cut(m.typed + kit.Typed(press.Text))
+		m.refused = ""
 	}
 	return m, nil
 }
@@ -173,8 +266,23 @@ func (m Model) press(press tea.KeyPressMsg) (kit.Workspace, tea.Cmd) {
 		m.settings.ASCII = !m.settings.ASCII
 		m.store.SetSettings(m.settings)
 		return m.save("Borders are drawn with "+m.borders(m.settings.ASCII)+" characters from the next start.", false)
+
+	case key.Matches(press, timeoutKey) && len(m.timeouts) > 0:
+		// the timeout after the one in use; after the last, the first
+		m.settings.HTTPTimeout = m.timeouts[(slices.Index(m.timeouts, m.timeout())+1)%len(m.timeouts)]
+		m.store.SetSettings(m.settings)
+		return m.save("A request to the network is given up after "+strconv.Itoa(m.settings.HTTPTimeout)+" seconds.", false)
+
+	case key.Matches(press, proxyKey) && m.checkProxy != nil:
+		m.typing, m.typed, m.refused = true, m.settings.Proxy, ""
 	}
 	return m, nil
+}
+
+// Typing reports whether keys are text now: the address of the proxy is
+// typed.
+func (m Model) Typing() bool {
+	return m.typing
 }
 
 // save returns the command that writes the state file after a change,
@@ -204,14 +312,24 @@ func (m Model) Modal() bool {
 
 // Keys are the keys of the workspace.
 func (m Model) Keys() []key.Binding {
-	if m.confirm {
+	switch {
+	case m.confirm:
 		return []key.Binding{yesKey, noKey}
+	case m.typing:
+		return []key.Binding{setKey, cancelKey}
 	}
-	keys := []key.Binding{forgetKey, bordersKey}
+	var keys []key.Binding
 	if m.setLevel != nil {
-		keys = []key.Binding{levelKey, bordersKey, forgetKey}
+		keys = append(keys, levelKey)
 	}
-	return keys
+	keys = append(keys, bordersKey)
+	if len(m.timeouts) > 0 {
+		keys = append(keys, timeoutKey)
+	}
+	if m.checkProxy != nil {
+		keys = append(keys, proxyKey)
+	}
+	return append(keys, forgetKey)
 }
 
 // View draws the workspace.
@@ -219,8 +337,9 @@ func (m Model) View(width, _ int) string {
 	var b strings.Builder
 	b.WriteString("\n " + m.theme.Title.Render("xpkitui") + "\n\n")
 	b.WriteString(m.row("Version", kit.SanitizeLine(m.info.Version)))
-	b.WriteString(m.row("Go", kit.SanitizeLine(m.info.Runtime)))
-	b.WriteString(m.row("Platform", kit.SanitizeLine(m.info.Platform)))
+	// one row for the two: the page is as long as the body of the
+	// smallest screen
+	b.WriteString(m.row("Built with", kit.SanitizeLine(m.info.Runtime)+" for "+kit.SanitizeLine(m.info.Platform)))
 	built, left := m.providers()
 	if built != "" {
 		b.WriteString(m.row("Providers", built))
@@ -240,6 +359,7 @@ func (m Model) View(width, _ int) string {
 		borders += " in this run; the setting is " + m.borders(m.settings.ASCII)
 	}
 	b.WriteString(m.row("Borders", borders))
+	b.WriteString(m.row("Requests", m.requests(width-len(indent)-nameWidth-1)))
 
 	b.WriteString("\n " + m.theme.Title.Render("Remembered state") + "\n\n")
 	if path := m.store.Path(); path != "" {
@@ -247,14 +367,36 @@ func (m Model) View(width, _ int) string {
 	} else {
 		b.WriteString(m.row("File", m.theme.Warn.Render("none: nothing is remembered after this run")))
 	}
-	// the question takes the place of the sentence: the page is as long
+	// a question takes the place of the sentence: the page is as long
 	// as the body of the smallest screen
-	if m.confirm {
+	switch {
+	case m.confirm:
 		b.WriteString("\n " + m.theme.Warn.Render("Delete the remembered state?") + " Press y to delete it, any other key to keep it.\n")
-	} else {
+	case m.typing:
+		line := " " + m.theme.Label.Render("Proxy") + " > " + kit.FitPath(m.typed, max(width-12, 0)) + "_"
+		if m.refused != "" {
+			line = " " + m.theme.Warn.Render(kit.FitPath(m.refused, max(width-2, 0)))
+		}
+		b.WriteString("\n" + line + "\n")
+	default:
 		b.WriteString("\n " + m.theme.Muted.Render("The state has paths and choices only: no PIN and no content of a file.") + "\n")
 	}
 	return b.String()
+}
+
+// requests says how a request to the network is made: the timeout and
+// the proxy, which the fetches of Inspect use.
+func (m Model) requests(room int) string {
+	text := "the default timeout; proxy: "
+	if timeout := m.timeout(); timeout > 0 {
+		text = "given up after " + strconv.Itoa(timeout) + "s; proxy: "
+	}
+	if m.settings.Proxy == "" {
+		return text + noProxy
+	}
+	// the address is from the state file, which anyone with access to
+	// it can write
+	return text + kit.FitPath(m.settings.Proxy, max(room-len(text), 0))
 }
 
 // providers names the kinds of providers the build has, and the ones it

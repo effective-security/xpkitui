@@ -1,0 +1,12 @@
+
+ Fetch the CRL?
+
+ The program asks these addresses, which the certificate names, and no other.
+
+   Certificate CN=server.example.com
+   Address     http://ca.test/ca.crl
+
+   Proxy       the one of the environment, when it names one
+   Timeout     3s for a request
+
+ a asks for the CRL of every certificate of the view.

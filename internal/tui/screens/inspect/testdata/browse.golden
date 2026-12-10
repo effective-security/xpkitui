@@ -1,0 +1,30 @@
+ Look at a certificate, a request, a CRL or an OCSP response                                 │ Preview chain.pem
+ <dir> │ certificate
+                                                                                             │
+  * ca.crl                              CRL              CN=Test CA,O=Example, 1 revoked, n~ │ ==================================== 1 ==================================~
+  * ca.pem                              certificate      CN=Test CA,O=Example, CA, expires ... │ SKID:
+ >* chain.pem                           certificate      CN=server.example.com, expires ... │ IKID: ...
+  * leaf.ocsp                           OCSP response    response status: successful         │ Subject: CN=server.example.com
+  * leaf.pem                            certificate      CN=server.example.com, expires ... │ Serial: ...
+    notes.txt                                                                                │ Issuer: O=Example, CN=Test CA
+    plain.key                           PLAIN KEY        private key in plain                │ Public Key Algorithm: ECDSA
+  * request.csr                         request          CN=requested.example.com,O=Example~ │ Signature Algorithm: ECDSA-SHA256
+  * roots.pem                           certificate      CN=Test Root,O=Example, CA, expire~ │ Issued: ...
+                                                                                             │ Expires: ...
+                                                                                             │ DNS Names:
+                                                                                             │   - server.example.com
+                                                                                             │ CRL Distribution Points:
+                                                                                             │   - http://ca.test/ca.crl
+                                                                                             │ OCSP Servers:
+                                                                                             │   - http://ca.test/ocsp
+                                                                                             │ Issuing Certificates:
+                                                                                             │   - http://ca.test/ca.cer
+                                                                                             │ ==================================== 2 ==================================~
+                                                                                             │ SKID: ...
+                                                                                             │ IKID: ...
+                                                                                             │ Subject: O=Example, CN=Test CA
+                                                                                             │ Serial: ...
+                                                                                             │ Issuer: O=Example, CN=Test Root
+                                                                                             │ Public Key Algorithm: ECDSA
+                                                                                             │ Signature Algorithm: ECDSA-SHA256
+ 9 entries                                                                                   │ Issued: ...

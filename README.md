@@ -13,9 +13,11 @@ does not run `hsm-tool` or `xpki-tool`.
 The design is accepted and the implementation has started. What works now:
 
 - The program starts on the controlling terminal, draws its frame and
-  six workspaces (Home, Providers, Keys, Certificates, Logs and About), and
-  quits with `ctrl+c`. `tab` and `shift+tab` go from one workspace to the next, and
-  the digit a workspace has on the bar opens it.
+  seven workspaces (Home, Providers, Keys, Certificates, Inspect, Logs and
+  About), and quits with `ctrl+c`. `tab` and `shift+tab` go from one
+  workspace to the next, and the digit a workspace has on the bar opens
+  it. On a screen that is too narrow for the bar, the bar shows the open
+  workspace and its neighbors.
 - Home shows the files in use: crypto configuration, CA configuration, CSR
   profile folder, ceremony plan, output folder. Each is picked in a file
   browser that says what every file is by its content (configuration,
@@ -47,15 +49,26 @@ The design is accepted and the implementation has started. What works now:
   places (`file://`, `secret://`), and a certificate profile that sets
   the usages, the constraints, the names or the addresses of the CA as
   the bytes of an extension.
+- Inspect does what `xpki-tool` does. It shows a folder with what every
+  file is, and a certificate or a chain, a certificate request, a CRL and
+  an OCSP response as `xpki-tool` prints them, from a file or from pasted
+  PEM, with a search; a private key is never shown. A chain is a tree of
+  its certificates. Validate builds the chain to the roots of a file or of
+  the system. Fetch CRL and Ask OCSP show the addresses a certificate
+  names before they ask them, and say whether the answer is signed by the
+  issuer. The program makes no request the operator did not start, and
+  follows a redirect only on the host that was asked. What was shown can
+  be saved to a folder.
 - Logs shows what the libraries logged in this run. The same lines are in
   `xpkitui/logs/<time>-<pid>/xpki.log` under the cache directory of the
   user (`~/.cache` on Linux), next to what was written to the standard
   streams while the screen was on. The files of the last ten runs are kept.
 - About shows the version, which kinds of providers the build has, and the
-  settings.
+  settings: the level of the log, the borders, and the timeout and the
+  proxy of a request to the network.
 
-There is no ceremony yet, and no view of a certificate, a request, a CRL
-or an OCSP response. [PLAN.md](PLAN.md) has the order of work and what is
+There is no ceremony yet, and no workspace for provider configurations
+and profiles. [PLAN.md](PLAN.md) has the order of work and what is
 finished.
 
 ## Design

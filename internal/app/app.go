@@ -23,6 +23,7 @@ import (
 	"github.com/effective-security/xpkitui/internal/tui/screens/about"
 	"github.com/effective-security/xpkitui/internal/tui/screens/certs"
 	"github.com/effective-security/xpkitui/internal/tui/screens/home"
+	"github.com/effective-security/xpkitui/internal/tui/screens/inspect"
 	"github.com/effective-security/xpkitui/internal/tui/screens/keys"
 	"github.com/effective-security/xpkitui/internal/tui/screens/logs"
 	"github.com/effective-security/xpkitui/internal/tui/screens/providers"
@@ -216,6 +217,11 @@ func run(cfg config) int {
 				Runner:  runner,
 				Dir:     lookDir,
 			}),
+			inspect.New(theme, inspect.Options{
+				Store:  store,
+				Runner: runner,
+				Dir:    lookDir,
+			}),
 			logs.New(theme, logs.Options{
 				Context: ctx,
 				Source:  log.capture,
@@ -232,6 +238,9 @@ func run(cfg config) int {
 				Levels:   logLevels,
 				Level:    log.level,
 				SetLevel: setLevel,
+				// the settings of the requests of Inspect
+				Timeouts:   ops.HTTPTimeouts,
+				CheckProxy: ops.CheckProxy,
 			}),
 		},
 	})

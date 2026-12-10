@@ -109,3 +109,64 @@ var HSMTool = []Mapping{
 	{Command: "csr sign", Flag: "--pem-info", Field: "SignCSRRequest.PemInfo"},
 	{Command: "csr sign", Flag: "--output", Field: "SignCSRRequest.Output"},
 }
+
+// XPKIToolCommands names the operations of each command of xpki-tool: the
+// methods of Runner. A command that writes a file with --out or --output
+// is its operation and Save, which writes what the operation returned.
+var XPKIToolCommands = map[string][]string{
+	"csr-info":      {"CSRInfo"},
+	"cert info":     {"CertInfo", "Save"},
+	"cert validate": {"ValidateCert", "Save"},
+	"crl info":      {"CRLInfo"},
+	"crl fetch":     {"FetchCRL", "Save"},
+	"ocsp info":     {"OCSPInfo"},
+	"ocsp fetch":    {"FetchOCSP", "Save"},
+}
+
+// PendingXPKITool are the commands of xpki-tool that have no operation
+// yet: none.
+var PendingXPKITool = []string{}
+
+// XPKITool has the mapping of every flag and argument of xpki-tool. The
+// file of a view is an Input, which is also what was pasted: the "-" of
+// the tool. Validate and the fetches take the certificates of the view
+// that is open, so their argument is a field with certificates and not
+// one with a path.
+var XPKITool = []Mapping{
+	{Flag: "--help", Reason: "the list of the keys of every screen (? or f1)"},
+	{Flag: "--version", Reason: "xpkitui --version, and the About workspace"},
+	{Flag: "--timeout", Field: "state.Settings.HTTPTimeout"},
+
+	{Command: "csr-info", Flag: "<csr>", Field: "CSRInfoRequest.In"},
+
+	{Command: "cert info", Flag: "<in>", Field: "CertInfoRequest.In"},
+	{Command: "cert info", Flag: "--out", Field: "SaveRequest.Files"},
+	{Command: "cert info", Flag: "--not-after", Field: "CertInfoRequest.NotAfter"},
+	{Command: "cert info", Flag: "--no-expired", Field: "CertInfoRequest.NoExpired"},
+	{Command: "cert info", Flag: "--extensions", Field: "CertInfoRequest.Extensions"},
+
+	{Command: "cert validate", Flag: "<cert>", Field: "ValidateCertRequest.Certs"},
+	{Command: "cert validate", Flag: "--ca", Field: "ValidateCertRequest.CA"},
+	{Command: "cert validate", Flag: "--root", Field: "ValidateCertRequest.Root"},
+	{Command: "cert validate", Flag: "--out", Field: "SaveRequest.Files"},
+	{Command: "cert validate", Flag: "--revocation", Field: "ValidateCertRequest.Revocation"},
+	{Command: "cert validate", Flag: "--proxy", Field: "ValidateCertRequest.Proxy"},
+	{Command: "cert validate", Flag: "--with-aia", Field: "ValidateCertRequest.WithAIA"},
+
+	{Command: "crl info", Flag: "<in>", Field: "CRLInfoRequest.In"},
+
+	{Command: "crl fetch", Flag: "<cert>", Field: "FetchCRLRequest.Certs"},
+	{Command: "crl fetch", Flag: "--output", Field: "SaveRequest.Folder"},
+	{Command: "crl fetch", Flag: "--all", Field: "FetchCRLRequest.All"},
+	{Command: "crl fetch", Flag: "--proxy", Field: "FetchCRLRequest.Proxy"},
+	{Command: "crl fetch", Flag: "--print", Reason: "a CRL that was fetched is always shown"},
+
+	{Command: "ocsp info", Flag: "<in>", Field: "OCSPInfoRequest.In"},
+	{Command: "ocsp info", Flag: "--issuer", Field: "OCSPInfoRequest.Issuer"},
+
+	{Command: "ocsp fetch", Flag: "<cert>", Field: "FetchOCSPRequest.Cert"},
+	{Command: "ocsp fetch", Flag: "--ca", Field: "FetchOCSPRequest.CA"},
+	{Command: "ocsp fetch", Flag: "--out", Field: "SaveRequest.Folder"},
+	{Command: "ocsp fetch", Flag: "--proxy", Field: "FetchOCSPRequest.Proxy"},
+	{Command: "ocsp fetch", Flag: "--print", Reason: "a response that was fetched is always shown"},
+}

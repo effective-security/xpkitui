@@ -64,6 +64,9 @@ type BrowserOptions struct {
 	Focus string
 	// Folders makes the browser pick a folder: the one it is in.
 	Folders bool
+	// Fixed is a browser that is not left: the first page of a workspace.
+	// The key that closes a browser does nothing in it and is not listed.
+	Fixed bool
 	// Describe looks at an entry. It is called in a command, not in the
 	// event loop, and may read the file. Without it no entry has a kind
 	// and every file can be picked.
@@ -500,6 +503,9 @@ func (b Browser) updateKey(msg tea.KeyPressMsg) (Browser, tea.Cmd) {
 	last := len(b.shown) - 1
 	switch {
 	case key.Matches(msg, browserClose):
+		if b.opts.Fixed {
+			return b, nil
+		}
 		id := b.opts.ID
 		return b, func() tea.Msg { return BrowserClosedMsg{ID: id} }
 	case b.loading:
@@ -608,6 +614,17 @@ func (b Browser) selected() (browserEntry, bool) {
 	return b.entries[b.shown[b.cursor]], true
 }
 
+// Selected returns the path of the entry the cursor is on and what the
+// browser knows about it, for a pane that shows more of it; false when
+// the folder has no entry, and while a folder is read.
+func (b Browser) Selected() (path string, info FileInfo, ok bool) {
+	e, ok := b.selected()
+	if !ok || b.loading {
+		return "", FileInfo{}, false
+	}
+	return filepath.Join(b.dir, e.name), e.info, true
+}
+
 func (b Browser) selectedName() string {
 	e, _ := b.selected()
 	return e.name
@@ -626,7 +643,10 @@ func (b Browser) Keys() []key.Binding {
 	if b.opts.Folders {
 		keys = []key.Binding{browserThis, browserGo, browserEnter}
 	}
-	return append(keys, browserClose, browserParent, browserFilter, browserHidden, browserUp)
+	if !b.opts.Fixed {
+		keys = append(keys, browserClose)
+	}
+	return append(keys, browserParent, browserFilter, browserHidden, browserUp)
 }
 
 // Typing reports whether keys are text now: a filter or a location is
