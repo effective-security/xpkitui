@@ -51,6 +51,8 @@ func (f fake) Update(msg tea.Msg) (kit.Workspace, tea.Cmd) {
 		f.got = append(f.got, "loaded "+string(msg))
 	case pingMsg:
 		f.got = append(f.got, "ping")
+	case tea.PasteMsg:
+		f.got = append(f.got, "paste "+msg.Content)
 	case kit.ShownMsg:
 		f.got = append(f.got, "shown")
 	case kit.ProviderMsg:
@@ -124,6 +126,29 @@ func TestRouting(t *testing.T) {
 	for i := range 3 {
 		assert.Equal(t, "ping", got(m, i)[len(got(m, i))-1], "another message goes to every workspace")
 	}
+}
+
+// What is pasted is text for the screen that is shown: the open workspace
+// gets it and no other, and the list of the keys takes none.
+func TestPaste(t *testing.T) {
+	t.Parallel()
+	m := tuitest.Drive(t, newModel("one", "two"), tuitest.Small, tea.PasteMsg{Content: "first"})
+	assert.Equal(t, []string{"size 78x19", "paste first"}, got(m, 0))
+	assert.Equal(t, []string{"size 78x19"}, got(m, 1), "a workspace that is not open gets no text")
+
+	m = tuitest.Drive(t, m, tuitest.Key("f3"), tea.PasteMsg{Content: "second"})
+	assert.Equal(t, []string{"size 78x19", "shown", "paste second"}, got(m, 1))
+	assert.Len(t, got(m, 0), 2)
+
+	// the list of the keys is not a place for text, and stays
+	m = tuitest.Drive(t, m, tuitest.Key("f1"), tea.PasteMsg{Content: "third"})
+	assert.True(t, m.(Model).help)
+	assert.Len(t, got(m, 1), 3)
+	assert.Len(t, got(m, 0), 2)
+
+	// a program without a workspace takes it and does nothing
+	empty := tuitest.Drive(t, New(Options{Theme: kit.NewTheme(true)}), tuitest.Small, tea.PasteMsg{Content: "x"})
+	assert.Empty(t, empty.(Model).workspaces)
 }
 
 func TestUpdateDoesNotChangeTheOldModel(t *testing.T) {

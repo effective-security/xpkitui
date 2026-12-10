@@ -616,3 +616,55 @@ func TestResolvePath(t *testing.T) {
 	require.NoError(t, os.Mkdir(filepath.Join(home, "ceremony"), 0o700))
 	assert.Equal(t, "~"+sep+"ceremony"+sep, completePath(sep+"work", "~"+sep+"cer"))
 }
+
+// TestBrowserSelected checks what a browser tells about the entry under
+// its cursor, for a pane that shows more of it.
+func TestBrowserSelected(t *testing.T) {
+	t.Parallel()
+	dir := tree(t)
+	h := host{b: NewBrowser(NewTheme(false), BrowserOptions{ID: "test", Dir: dir, Describe: describeByName})}
+	// while the folder is read there is no entry
+	_, _, ok := h.b.Selected()
+	assert.False(t, ok)
+
+	h = drive(t, h, tuitest.Run(h.Init())...)
+	path, info, ok := h.b.Selected()
+	require.True(t, ok)
+	assert.Equal(t, filepath.Join(dir, "certs"), path)
+	assert.Equal(t, "folder", info.Kind)
+
+	h = drive(t, h, keys("end")...)
+	path, info, ok = h.b.Selected()
+	require.True(t, ok)
+	assert.Equal(t, filepath.Join(dir, "root.pem"), path)
+	assert.Equal(t, "certificate", info.Kind)
+	assert.Equal(t, "CN=Test Root CA, CA, expires 2046-12-08", info.Summary)
+
+	// a filter that leaves nothing
+	h = drive(t, h, append(keys("/"), tuitest.Text("nothing-has-this")...)...)
+	_, _, ok = h.b.Selected()
+	assert.False(t, ok)
+}
+
+// TestBrowserFixed checks the browser that is the first page of a
+// workspace: it is not closed.
+func TestBrowserFixed(t *testing.T) {
+	t.Parallel()
+	dir := tree(t)
+	h := open(t, BrowserOptions{Dir: dir, Fixed: true})
+	assert.NotContains(t, helps(h.b.Keys()), "esc")
+	h = drive(t, h, keys("esc")...)
+	assert.Empty(t, h.sent, "esc does not close it")
+	// the keys of its lines still end with esc
+	h = drive(t, h, keys("/")...)
+	assert.Contains(t, helps(h.b.Keys()), "esc")
+	h = drive(t, h, keys("x", "esc")...)
+	assert.False(t, h.b.Typing())
+	assert.Empty(t, h.sent)
+
+	// another browser is closed
+	h = open(t, BrowserOptions{Dir: dir})
+	assert.Contains(t, helps(h.b.Keys()), "esc")
+	h = drive(t, h, keys("esc")...)
+	assert.Equal(t, []tea.Msg{BrowserClosedMsg{ID: "test"}}, h.sent)
+}

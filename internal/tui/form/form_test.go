@@ -431,6 +431,16 @@ func TestResize(t *testing.T) {
 	for line := range strings.SplitSeq(text(m), "\n") {
 		assert.LessOrEqual(t, len([]rune(line)), 118, line)
 	}
+
+	// a smaller screen is drawn at once, not with the next key
+	wide := text(m)
+	m = tuitest.Drive(t, m, tea.WindowSizeMsg{Width: 60, Height: 19})
+	assert.NotEqual(t, wide, text(m))
+	lines := strings.Split(strings.TrimSuffix(text(m), "\n"), "\n")
+	assert.LessOrEqual(t, len(lines), 19)
+	for _, line := range lines {
+		assert.LessOrEqual(t, len([]rune(line)), 60, line)
+	}
 }
 
 func TestLongList(t *testing.T) {

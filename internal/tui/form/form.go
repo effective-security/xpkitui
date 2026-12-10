@@ -272,7 +272,10 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.form.WithWidth(m.formWidth()).WithHeight(m.formHeight())
-		return m, nil
+		// huh draws a page when it is given a message: without one the
+		// page keeps the size it had until the next key
+		_, cmd := m.form.Update(redrawMsg{})
+		return m, cmd
 
 	case browseMsg:
 		if msg.form != m.spec.ID || m.stage != stageEdit {

@@ -66,13 +66,23 @@ func sha256Hex(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// readInput reads a regular file of at most maxInput bytes. A pipe or a
-// device is not opened for reading: it may never end. What is opened is
-// looked at again, since the name may stand for another file by then.
+// ErrTooLarge is the cause when a file has more bytes than the operation
+// reads.
+var ErrTooLarge = errors.New("the file is too large")
+
+// readInput reads a regular file of at most maxInput bytes, as readFile
+// does.
+func readInput(path string) ([]byte, error) {
+	return readFile(path, maxInput)
+}
+
+// readFile reads a regular file of at most limit bytes. A pipe or a device
+// is not opened for reading: it may never end. What is opened is looked at
+// again, since the name may stand for another file by then.
 //
 // The content is read into one buffer of the size of the file, so that the
 // caller that clears it, for a key, clears the only copy.
-func readInput(path string) ([]byte, error) {
+func readFile(path string, limit int64) ([]byte, error) {
 	stat, err := os.Stat(path)
 	if err != nil {
 		return nil, errors.WithStack(err)
@@ -92,8 +102,8 @@ func readInput(path string) ([]byte, error) {
 	if !stat.Mode().IsRegular() {
 		return nil, errors.Errorf("%s is not a file", path)
 	}
-	if stat.Size() > maxInput {
-		return nil, errors.Errorf("%s is larger than %d bytes", path, maxInput)
+	if stat.Size() > limit {
+		return nil, errors.Wrapf(ErrTooLarge, "%s is larger than %d bytes", path, limit)
 	}
 	// one byte more than the file has: a file that grew meanwhile fills it
 	data := make([]byte, stat.Size()+1)

@@ -17,6 +17,7 @@ import (
 	"github.com/alecthomas/kong"
 	"github.com/effective-security/x/ctl"
 	"github.com/effective-security/xpki/v2/cmd/hsm-tool/cli"
+	xpkicli "github.com/effective-security/xpki/v2/cmd/xpki-tool/cli"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -32,6 +33,16 @@ type hsmTool struct {
 	Csr cli.CsrCmd `cmd:"" help:"Csr commands"`
 }
 
+// xpkiTool is the command line of xpki-tool: the struct of its main
+// package. TestXPKIToolRoot compares it with the source.
+type xpkiTool struct {
+	xpkicli.Cli
+	CsrInfo xpkicli.CsrInfoCmd `cmd:"" help:"print CSR info"`
+	Crl     xpkicli.CRLCmd     `cmd:"" help:"CRL commands"`
+	Cert    xpkicli.CertsCmd   `cmd:"" help:"Certificate commands"`
+	Ocsp    xpkicli.OCSPCmd    `cmd:"" help:"OCSP commands"`
+}
+
 // fieldRoots are the types a Mapping.Field can start with.
 var fieldRoots = map[string]reflect.Type{
 	"ListKeysRequest":    reflect.TypeFor[ListKeysRequest](),
@@ -43,6 +54,15 @@ var fieldRoots = map[string]reflect.Type{
 	"SignCSRRequest":     reflect.TypeFor[SignCSRRequest](),
 	"provider.Source":    reflect.TypeFor[provider.Source](),
 	"state.Settings":     reflect.TypeFor[state.Settings](),
+
+	"CSRInfoRequest":      reflect.TypeFor[CSRInfoRequest](),
+	"CertInfoRequest":     reflect.TypeFor[CertInfoRequest](),
+	"CRLInfoRequest":      reflect.TypeFor[CRLInfoRequest](),
+	"OCSPInfoRequest":     reflect.TypeFor[OCSPInfoRequest](),
+	"ValidateCertRequest": reflect.TypeFor[ValidateCertRequest](),
+	"FetchCRLRequest":     reflect.TypeFor[FetchCRLRequest](),
+	"FetchOCSPRequest":    reflect.TypeFor[FetchOCSPRequest](),
+	"SaveRequest":         reflect.TypeFor[SaveRequest](),
 }
 
 // model builds the kong model of a command line. Nothing is parsed and no
@@ -200,6 +220,60 @@ func TestHSMToolParity(t *testing.T) {
 	assert.Contains(t, flags["hsm key info"], "<id>")
 }
 
+// Every command, flag and argument of xpki-tool has a place in the
+// operations, and no command is pending: with TestHSMToolParity, goal G2.
+func TestXPKIToolParity(t *testing.T) {
+	t.Parallel()
+	app := model(t, &xpkiTool{})
+	assert.Empty(t, compare(app, XPKITool, XPKIToolCommands, PendingXPKITool))
+	assert.Empty(t, PendingXPKITool, "every command of xpki-tool has its operation")
+
+	flags, leaves := surface(app)
+	assert.ElementsMatch(t, []string{
+		"csr-info", "cert info", "cert validate", "crl info", "crl fetch", "ocsp info", "ocsp fetch",
+	}, leaves)
+	assert.Contains(t, flags[""], "--timeout")
+	assert.Contains(t, flags["cert info"], "--no-expired")
+	assert.Contains(t, flags["ocsp fetch"], "<cert>")
+}
+
+// certInfoWithFlag is cert info after an update of xpki added a flag.
+type certInfoWithFlag struct {
+	xpkicli.CertInfoCmd
+	JSON bool `help:"a flag that is new"`
+}
+
+// updatedXPKITool is xpki-tool after an update: a new flag of a command,
+// a command more and a command less.
+type updatedXPKITool struct {
+	xpkicli.Cli
+	CsrInfo xpkicli.CsrInfoCmd `cmd:""`
+	Crl     xpkicli.CRLCmd     `cmd:""`
+	Cert    struct {
+		Info certInfoWithFlag `cmd:""`
+		Diff struct{}         `cmd:""`
+	} `cmd:""`
+	Ocsp xpkicli.OCSPCmd `cmd:""`
+}
+
+// A flag or a command that xpki adds to xpki-tool, and one it takes away,
+// fail the comparison.
+func TestXPKIToolParityFindsADifference(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, []string{
+		`"cert info" --json has 0 entries`,
+		`command "cert diff" has no operation`,
+		`entry "cert validate" --ca: the tool has no such flag`,
+		`entry "cert validate" --out: the tool has no such flag`,
+		`entry "cert validate" --proxy: the tool has no such flag`,
+		`entry "cert validate" --revocation: the tool has no such flag`,
+		`entry "cert validate" --root: the tool has no such flag`,
+		`entry "cert validate" --with-aia: the tool has no such flag`,
+		`entry "cert validate" <cert>: the tool has no such flag`,
+		`operation of "cert validate": not a command of the tool`,
+	}, compare(model(t, &updatedXPKITool{}), XPKITool, XPKIToolCommands, PendingXPKITool))
+}
+
 // lsWithFlag is hsm key list after an update of xpki added a flag to it.
 type lsWithFlag struct {
 	cli.HsmLsKeyCmd
@@ -281,11 +355,24 @@ func TestParityFindsADifference(t *testing.T) {
 // have: it is skipped there.
 func TestHSMToolRoot(t *testing.T) {
 	t.Parallel()
-	pc := reflect.ValueOf((*cli.Cli).Context).Pointer()
+	sameRoot(t, reflect.ValueOf((*cli.Cli).Context).Pointer(), reflect.TypeFor[hsmTool]())
+}
+
+// The same for xpki-tool.
+func TestXPKIToolRoot(t *testing.T) {
+	t.Parallel()
+	sameRoot(t, reflect.ValueOf((*xpkicli.Cli).Context).Pointer(), reflect.TypeFor[xpkiTool]())
+}
+
+// sameRoot compares the fields of mine with the struct app in the main.go
+// of a tool. pc is a function of the cli package of the tool, which is in
+// the folder below the one of main.go.
+func sameRoot(t *testing.T, pc uintptr, mine reflect.Type) {
+	t.Helper()
 	file, _ := runtime.FuncForPC(pc).FileLine(pc)
 	main := filepath.Join(filepath.Dir(filepath.Dir(file)), "main.go")
 	if _, err := os.Stat(main); err != nil {
-		t.Skipf("the source of hsm-tool is not at %s: %v", main, err)
+		t.Skipf("the source of the tool is not at %s: %v", main, err)
 	}
 
 	parsed, err := parser.ParseFile(token.NewFileSet(), main, nil, parser.SkipObjectResolution)
@@ -305,15 +392,15 @@ func TestHSMToolRoot(t *testing.T) {
 		}
 		return false
 	})
-	require.NotEmpty(t, source, "main.go of hsm-tool has no struct app")
+	require.NotEmpty(t, source, "%s has no struct app", main)
 
-	var mine []string
-	for field := range reflect.TypeFor[hsmTool]().Fields() {
+	var fields []string
+	for field := range mine.Fields() {
 		name := field.Name
 		if field.Anonymous {
 			name = "(embedded)"
 		}
-		mine = append(mine, name+" "+field.Type.String())
+		fields = append(fields, name+" "+field.Type.String())
 	}
-	assert.Equal(t, source, mine, "the command line of hsm-tool has changed: update hsmTool and the table")
+	assert.Equal(t, source, fields, "the command line of the tool has changed: update %s and the table", mine)
 }

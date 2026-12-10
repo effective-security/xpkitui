@@ -142,7 +142,8 @@ func (m Model) Init() tea.Cmd {
 }
 
 // Update handles a message. A key goes to the open workspace, unless it is
-// one of the keys that work everywhere. Every other message goes to all
+// one of the keys that work everywhere, and so does what is pasted: it is
+// text for the screen that is shown. Every other message goes to all
 // workspaces: the result of a command belongs to the workspace that started
 // it, which may no longer be the open one.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -238,12 +239,25 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if len(m.workspaces) == 0 {
 			return m, nil
 		}
-		var cmd tea.Cmd
-		m.workspaces = append([]kit.Workspace(nil), m.workspaces...)
-		m.workspaces[m.active], cmd = m.workspaces[m.active].Update(msg)
-		return m, cmd
+		return m.toOpen(msg)
+
+	case tea.PasteMsg:
+		// what is pasted is for the screen that is shown: a workspace
+		// that is not open does not get a text it did not ask for
+		if m.help || len(m.workspaces) == 0 {
+			return m, nil
+		}
+		return m.toOpen(msg)
 	}
 	return m.broadcast(msg)
+}
+
+// toOpen gives a message to the open workspace only.
+func (m Model) toOpen(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
+	m.workspaces = append([]kit.Workspace(nil), m.workspaces...)
+	m.workspaces[m.active], cmd = m.workspaces[m.active].Update(msg)
+	return m, cmd
 }
 
 // asked returns the workspace a key asks for. A key that is of the open

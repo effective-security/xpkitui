@@ -8,6 +8,7 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	"github.com/cockroachdb/errors"
 	"github.com/effective-security/xpkitui/internal/state"
 	"github.com/effective-security/xpkitui/internal/tui/kit"
 	"github.com/effective-security/xpkitui/internal/tuitest"
@@ -78,6 +79,9 @@ func plain(m kit.Workspace) string {
 // levels are the levels of the log in the tests.
 var levels = []string{"error", "warning", "info", "debug"}
 
+// timeouts are the timeouts of a request in the tests, in seconds.
+var timeouts = []int{3, 10, 30}
+
 // reload reads the settings in the state file.
 func reload(t *testing.T, path string) state.Settings {
 	t.Helper()
@@ -96,10 +100,14 @@ func TestView(t *testing.T) {
 		Levels:   levels,
 		Level:    "info",
 		SetLevel: func(string) {},
+		Timeouts: timeouts,
+		CheckProxy: func(string) error {
+			return nil
+		},
 	})
 	assert.Equal(t, "About", m.Title())
 	assert.Nil(t, m.Init())
-	assert.Equal(t, []string{"l", "b", "f"}, helps(m.Keys()))
+	assert.Equal(t, []string{"l", "b", "t", "p", "f"}, helps(m.Keys()))
 
 	text := func(m kit.Workspace) string {
 		return strings.ReplaceAll(m.View(78, 19), dir, "/config")
@@ -193,7 +201,7 @@ func TestForget(t *testing.T) {
 	assert.Equal(t, kit.NoticeMsg{Text: "The remembered state was deleted."}, *notice)
 	assert.Empty(t, store.Selected(state.KindCrypto))
 	assert.NoFileExists(t, path)
-	assert.Equal(t, []string{"f", "b"}, helps(m.Keys()), "no levels were given: the level cannot be changed")
+	assert.Equal(t, []string{"b", "f"}, helps(m.Keys()), "no levels were given: the level cannot be changed")
 	m, notice = press(t, m, "l")
 	assert.Nil(t, notice)
 	assert.NotContains(t, m.View(78, 19), "Log level")
@@ -433,4 +441,168 @@ func TestOrderOfChanges(t *testing.T) {
 		m, _ = m.Update(msg)
 	}
 	assert.Equal(t, state.Settings{ASCII: true}, reload(t, path))
+}
+
+// requests is the row of About that says how a request is made.
+func requests(m kit.Workspace) string {
+	for line := range strings.SplitSeq(plain(m), "\n") {
+		if strings.Contains(line, "Requests") {
+			return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "Requests"))
+		}
+	}
+	return ""
+}
+
+// TestTimeout changes the timeout of a request: the one after the one in
+// use, and after the last the first.
+func TestTimeout(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), state.FileName)
+	store := state.New(path)
+	var m kit.Workspace = New(kit.NewTheme(false), Options{
+		Info:     info,
+		Store:    store,
+		Timeouts: timeouts,
+	})
+	assert.Equal(t, []string{"b", "t", "f"}, helps(m.Keys()), "no check of a proxy was given: the proxy cannot be changed")
+	// nothing was chosen: the first of the list is in use
+	assert.Equal(t, "given up after 3s; proxy: the one of the environment", requests(m))
+
+	for _, want := range []int{10, 30, 3, 10} {
+		var notice *kit.NoticeMsg
+		m, notice = press(t, m, "t")
+		require.NotNil(t, notice)
+		assert.False(t, notice.Error)
+		assert.Contains(t, notice.Text, "is given up after")
+		assert.Equal(t, want, store.Settings().HTTPTimeout)
+		assert.Equal(t, want, reload(t, path).HTTPTimeout)
+	}
+	assert.Equal(t, "given up after 10s; proxy: the one of the environment", requests(m))
+
+	// a timeout of the state file that is not in the list is shown, and
+	// the key goes to the first of the list
+	store.SetSettings(state.Settings{HTTPTimeout: 7})
+	m = New(kit.NewTheme(false), Options{Info: info, Store: store, Timeouts: timeouts})
+	assert.Contains(t, requests(m), "given up after 7s")
+	_, _ = press(t, m, "t")
+	assert.Equal(t, 3, store.Settings().HTTPTimeout)
+
+	// without a list there is no key
+	m = New(kit.NewTheme(false), Options{Info: info, Store: store})
+	m, notice := press(t, m, "t")
+	assert.Nil(t, notice)
+	m, _ = press(t, m, "p")
+	assert.False(t, m.(kit.Typist).Typing())
+}
+
+// TestProxy types the address of the proxy: one that is not an address is
+// not taken, and the line stays.
+func TestProxy(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), state.FileName)
+	store := state.New(path)
+	refused := "the proxy is a URL such as http://host:3128"
+	var m kit.Workspace = New(kit.NewTheme(false), Options{
+		Info:  info,
+		Store: store,
+		CheckProxy: func(address string) error {
+			if address != "" && !strings.HasPrefix(address, "http://") {
+				return errors.New(refused)
+			}
+			return nil
+		},
+	})
+	typist := func() bool { return m.(kit.Typist).Typing() }
+	assert.False(t, typist())
+
+	m, notice := press(t, m, "p")
+	assert.Nil(t, notice)
+	assert.True(t, typist(), "the keys are text: a digit does not open a workspace")
+	assert.Equal(t, []string{"enter", "esc"}, helps(m.Keys()))
+	assert.Contains(t, plain(m), " Proxy > _")
+
+	// an address that is not one
+	for _, r := range "proxy" {
+		m, _ = press(t, m, string(r))
+	}
+	assert.Contains(t, plain(m), " Proxy > proxy_")
+	m, notice = press(t, m, "enter")
+	assert.Nil(t, notice)
+	assert.True(t, typist())
+	assert.Contains(t, plain(m), refused)
+	assert.Empty(t, store.Settings().Proxy)
+
+	// the line is corrected: the reason goes with the first key
+	for range "proxy" {
+		m, _ = press(t, m, "backspace")
+	}
+	assert.NotContains(t, plain(m), refused)
+	m, _ = m.Update(tea.PasteMsg{Content: "http://proxy.example.com:3128\n"})
+	assert.Contains(t, plain(m), " Proxy > http://proxy.example.com:3128_", "a line feed is not a part of an address")
+	m, notice = press(t, m, "enter")
+	require.NotNil(t, notice)
+	assert.Equal(t, kit.NoticeMsg{Text: "Requests go through the proxy http://proxy.example.com:3128."}, *notice)
+	assert.False(t, typist())
+	assert.Equal(t, "http://proxy.example.com:3128", reload(t, path).Proxy)
+	assert.Equal(t, "the default timeout; proxy: http://proxy.example.com:3128", requests(m))
+
+	// esc keeps the address
+	m, _ = press(t, m, "p")
+	assert.Contains(t, plain(m), " Proxy > http://proxy.example.com:3128_", "the line starts with the address in use")
+	m, _ = press(t, m, "x")
+	m, notice = press(t, m, "esc")
+	assert.Nil(t, notice)
+	assert.False(t, typist())
+	assert.Equal(t, "http://proxy.example.com:3128", store.Settings().Proxy)
+
+	// an empty line takes the proxy away
+	m, _ = press(t, m, "p")
+	for range "http://proxy.example.com:3128" {
+		m, _ = press(t, m, "backspace")
+	}
+	m, _ = press(t, m, "backspace")
+	m, notice = press(t, m, "enter")
+	require.NotNil(t, notice)
+	assert.Equal(t, "Requests use the proxy of the environment, when it names one.", notice.Text)
+	assert.Empty(t, reload(t, path).Proxy)
+
+	// a paste outside the line is not taken
+	m, cmd := m.Update(tea.PasteMsg{Content: "http://other"})
+	assert.Nil(t, cmd)
+	assert.False(t, typist())
+	assert.Empty(t, store.Settings().Proxy)
+
+	// a line is not longer than an address
+	m, _ = press(t, m, "p")
+	m, _ = m.Update(tea.PasteMsg{Content: "http://" + strings.Repeat("a", 500)})
+	m, _ = press(t, m, "enter")
+	assert.Len(t, store.Settings().Proxy, maxProxy)
+}
+
+// TestProxyHostile checks that an address of the state file, which anyone
+// with access to it can write, and a typed one are drawn without their
+// escape sequences.
+func TestProxyHostile(t *testing.T) {
+	t.Parallel()
+	store := state.New(filepath.Join(t.TempDir(), state.FileName))
+	store.SetSettings(state.Settings{Proxy: "http://proxy\x1b[2J\U0000202e:3128"})
+	var m kit.Workspace = New(kit.NewTheme(false), Options{
+		Info:       info,
+		Store:      store,
+		CheckProxy: func(string) error { return errors.New("no: \x1b[31m") },
+	})
+	view := m.View(78, 19)
+	assert.NotContains(t, view, "\x1b[2J")
+	assert.NotContains(t, view, "\U0000202e")
+	assert.Contains(t, view, "http://proxy\\x1b[2J\\u202e:3128")
+
+	// the line starts with the address without what cannot be typed
+	m, _ = press(t, m, "p")
+	m, _ = m.Update(tea.PasteMsg{Content: "\x1b[2J"})
+	view = m.View(78, 19)
+	assert.NotContains(t, view, "\x1b[2J")
+	m, _ = press(t, m, "enter")
+	view = m.View(78, 19)
+	assert.NotContains(t, view, "\x1b[31m")
+	assert.Contains(t, view, `no: \x1b[31m`)
 }

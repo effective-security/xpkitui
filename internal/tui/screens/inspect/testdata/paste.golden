@@ -1,0 +1,10 @@
+
+ Paste
+
+ Paste the text of a certificate or a chain, a certificate request, a CRL or
+ an OCSP response, in PEM. It is shown as a file of its kind.
+
+ A private key is not shown. What is pasted is not written anywhere, and is
+ dropped when its view is left.
+
+ esc goes back to the folder.

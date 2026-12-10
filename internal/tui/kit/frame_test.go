@@ -1,12 +1,14 @@
 package kit
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/effective-security/xpkitui/internal/tuitest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -225,6 +227,72 @@ func TestFrameTabs(t *testing.T) {
 	}
 	bar := strings.TrimRight(strings.Split(ansi.Strip(f.View()), "\n")[1], " ")
 	assert.Equal(t, "  1 a    2 b    3 c    4 d    5 e    6 f    7 g    8 h    9 i   [j]   k", bar, "the tenth has no digit")
+}
+
+// bar returns the workspace bar of a frame as the operator reads it.
+func bar(f Frame) string {
+	return strings.TrimRight(strings.Split(ansi.Strip(f.View()), "\n")[1], " ")
+}
+
+// TestFrameTabsWindow checks the bar that is wider than the screen: the
+// nine workspaces of the design take 114 cells, and the screen has 80. The
+// bar shows the open workspace and its neighbors, each name whole, and
+// marks an end that has more.
+func TestFrameTabsWindow(t *testing.T) {
+	t.Parallel()
+	f := Frame{
+		Theme:  NewTheme(true),
+		Width:  80,
+		Height: 24,
+		Tabs:   []string{"Home", "Ceremony", "Providers", "Keys", "Certificates", "Inspect", "Profiles", "Logs", "About"},
+	}
+	var bars []string
+	for i := range f.Tabs {
+		f.Active = i
+		view := f.View()
+		requireSize(t, view, 80, 24)
+		line := bar(f)
+		bars = append(bars, line)
+		assert.Contains(t, line, "["+strconv.Itoa(i+1)+" "+f.Tabs[i]+"]", "the open workspace is on the bar")
+		// its neighbors are too
+		if i > 0 {
+			assert.Contains(t, line, strconv.Itoa(i)+" "+f.Tabs[i-1])
+		}
+		if i < len(f.Tabs)-1 {
+			assert.Contains(t, line, strconv.Itoa(i+2)+" "+f.Tabs[i+1])
+		}
+		// a name is whole or not there
+		for j, name := range f.Tabs {
+			if !strings.Contains(line, strconv.Itoa(j+1)+" "+name) {
+				assert.NotContains(t, line, strconv.Itoa(j+1)+" ", "a name is not cut")
+			}
+		}
+		assert.Equal(t, !strings.Contains(line, "1 Home"), strings.HasPrefix(line, "<"), "the mark says that there is more before")
+		assert.Equal(t, !strings.Contains(line, "9 About"), strings.HasSuffix(line, ">"), "the mark says that there is more after")
+	}
+	tuitest.Golden(t, "tabs_80", strings.Join(bars, "\n"))
+
+	// on a screen that has room the whole bar is shown, without a mark
+	f.Width, f.Active = 120, 4
+	assert.Equal(t, "  1 Home    2 Ceremony    3 Providers    4 Keys   [5 Certificates]   6 Inspect    7 Profiles    8 Logs    9 About", bar(f))
+	// the bar of the program: seven workspaces
+	f.Width, f.Active = 80, 6
+	f.Tabs = []string{"Home", "Providers", "Keys", "Certificates", "Inspect", "Logs", "About"}
+	assert.Equal(t, "< 2 Providers    3 Keys    4 Certificates    5 Inspect    6 Logs   [7 About]", bar(f))
+
+	// a name that is wider than the screen is cut, and the frame keeps
+	// its size; an open workspace that is not on the bar changes nothing
+	f.Tabs = []string{"a", strings.Repeat("w", 100), "c"}
+	f.Active = 1
+	requireSize(t, f.View(), 80, 24)
+	assert.True(t, strings.HasPrefix(bar(f), "<[2 www"))
+	assert.True(t, strings.HasSuffix(bar(f), ">"))
+	for _, active := range []int{-1, 7} {
+		f.Active = active
+		requireSize(t, f.View(), 80, 24)
+	}
+	f.Tabs = nil
+	requireSize(t, f.View(), 80, 24)
 }
 
 func TestKeyMap(t *testing.T) {

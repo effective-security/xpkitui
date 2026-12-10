@@ -12,7 +12,8 @@
 //   - errors wrapped with cockroachdb/errors, with a cause that errors.Is
 //     finds (ErrTokenNotFound, ErrNotConfirmed, ErrOutputExists,
 //     ErrOutputRequired, ErrOutputIsInput, ErrNotApproved, ErrNotReviewed,
-//     ErrInputChanged, ErrKeyMismatch, provider.ErrNoSession and those of
+//     ErrInputChanged, ErrKeyMismatch, ErrNotInspected, ErrNotVerified,
+//     ErrNothingToFetch, ErrTooLarge, provider.ErrNoSession and those of
 //     cryptoprov).
 //
 // A Runner works on the provider session of the program (package provider).
@@ -68,6 +69,30 @@
 // patterns of names) is not checked by a review: the library refuses such
 // a signature after the approval. Nothing is signed then; for a root the
 // key exists by then, and the error names its label.
+//
+// The operations of xpki-tool need no provider and sign nothing, so they
+// take no approval:
+//
+//   - CSRInfo, CertInfo, CRLInfo and OCSPInfo parse a file or a pasted
+//     text (Input) and return the object with its text, which is what
+//     x/print gives for it. Inspect tells the kind of an input and calls
+//     the one for it. A key is never parsed or returned
+//     (ErrNotInspected), and the error does not repeat the input;
+//   - ValidateCert builds the chain of a certificate to the roots of a
+//     file or of the system. It makes a request to the network only when
+//     the request says so (WithAIA, Revocation; Online reports it);
+//   - FetchCRL and FetchOCSP ask the addresses a certificate names, and no
+//     other: Targets lists them before a request is made, so that a screen
+//     shows them first. A CRL is checked against the issuer the request
+//     has, and one of another issuer is a problem of the result;
+//   - Save writes the documents of a result (certificates, a chain, a CRL,
+//     a response), which have no secret in them, with mode 0644.
+//
+// Every request to the network goes through one client with the context
+// of the operation, and the timeout and the proxy of the request. An
+// address that is not of HTTP or HTTPS is not asked, and a redirect is
+// followed only on the host that was asked. A proxy with a password is
+// refused (ErrProxyPassword), because the setting is stored and shown.
 //
 // Commands lists where the function of every command, flag and argument of
 // the tools is in the operations. The parity test compares it with the

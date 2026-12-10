@@ -1,0 +1,8 @@
+   Root A
+   ├─ CA 1
+ > │  ├─ leaf 1
+   │  └─ leaf 2
+   └─ CA 2
+      └─ leaf 3
+   Root B
+   └─ alone
