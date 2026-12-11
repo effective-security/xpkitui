@@ -1,4 +1,4 @@
-package ceremony
+package evidence
 
 import (
 	"bytes"

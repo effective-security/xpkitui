@@ -34,9 +34,9 @@
 // the path leads. Lint reads from the folder and from nowhere else.
 // Report.Files are the files as they are copied:
 // the plan, and what it names, with pkiconf.PINRedacted in the place of a
-// PIN that is written in a token configuration. The plan digest (Digest)
-// is the SHA-256 of the Listing of these files, a line with the digest
-// and the path of each. Lint reads every file once, so the digest of a
+// PIN that is written in a token configuration. The plan digest
+// (evidence.Digest) is the SHA-256 of a listing of these files, a line
+// with the digest and the path of each. Lint reads every file once, so the digest of a
 // report is of the contents its findings are about. No file of a report
 // has a PIN: a plan with one that is not taken out, in a token
 // configuration or in the URI of the key of a CA (pin-value), has an
