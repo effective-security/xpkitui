@@ -1,0 +1,12 @@
+# The certificate profiles of the plan acme-prod.
+profiles:
+  # Issuing CA
+  ISSUING_CA:
+    expiry: 43800h
+    backdate: 30m
+    usages:
+      - cert sign
+      - crl sign
+    ca_constraint:
+      is_ca: true
+      max_path_len: 0

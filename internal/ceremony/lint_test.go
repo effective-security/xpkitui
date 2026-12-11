@@ -1197,6 +1197,122 @@ signings:
 	}
 }
 
+// TestKeyURIWithAPIN: the URI of the key of a CA that is not in the plan
+// can have a PIN (pin-value). Such a file is a file of the plan, which a
+// session copies: the plan has an error, no files and no digest, and the
+// PIN is in no finding.
+func TestKeyURIWithAPIN(t *testing.T) {
+	t.Parallel()
+	const uri = "pkcs11:manufacturer=SoftHSM;model=xpki_ceremony;serial=5d2c;id=0102;type=private"
+	cases := map[string]struct {
+		text string
+		// redacted are the secrets the redactor gets.
+		redacted []string
+		// parsed says that the library takes the URI, so the PIN is the
+		// only finding.
+		parsed bool
+	}{
+		"in the query": {
+			text:     uri + "?pin-value=" + literalPIN + "\n",
+			redacted: []string{literalPIN},
+			parsed:   true,
+		},
+		"in the path": {
+			text:     "pkcs11:manufacturer=SoftHSM;model=xpki_ceremony;pin-value=" + literalPIN + ";serial=5d2c;id=0102;type=private\n",
+			redacted: []string{literalPIN},
+			parsed:   true,
+		},
+		"with other attributes of the query": {
+			text:     uri + "?module-name=softhsm2&pin-value=" + literalPIN + "&x-vendor=1\n",
+			redacted: []string{literalPIN},
+			parsed:   true,
+		},
+		"with percent escapes": {
+			text:     uri + "?pin-value=4711%2Dsecret%2Dpin\n",
+			redacted: []string{"4711%2Dsecret%2Dpin", literalPIN},
+			parsed:   true,
+		},
+		"with a separator of the path in a value of the query": {
+			text:     uri + "?pin-value=" + literalPIN + ";more\n",
+			redacted: []string{literalPIN + ";more"},
+			parsed:   true,
+		},
+		"in a URI the library refuses": {
+			text:     "pkcs11:manufacturer=SoftHSM;model=xpki_ceremony;type=public?pin-value=" + literalPIN + "\n",
+			redacted: []string{literalPIN},
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newPlan(t)
+			f.write(f.name, `version: 1
+name: under-a-root
+crypto: crypto.yaml
+ca_config: ca-config.yaml
+signings:
+  - id: issuing
+    csr: in/issuing.csr
+    issuer:
+      cert: in/root.pem
+      key: in/root.key
+    profile: L1_CA
+`)
+			f.write("in/issuing.csr", request(t, "Issuing CA"))
+			f.write("in/root.pem", certificate(t, "Outside Root", true, 1, f.now.AddDate(20, 0, 0)))
+			f.write("in/root.key", c.text)
+
+			// lint asserts that no finding and no file has the PIN
+			report := f.lint()
+			var withPIN pkiconf.Findings
+			for _, finding := range report.Findings.Of(RuleIssuer) {
+				if strings.Contains(finding.Message, "has a PIN") {
+					withPIN = append(withPIN, finding)
+				}
+			}
+			require.Len(t, withPIN, 1, text(report.Findings))
+			assert.Equal(t, pkiconf.Error, withPIN[0].Severity)
+			assert.Equal(t, f.line("key: in/root.key"), withPIN[0].Line)
+			assert.Contains(t, withPIN[0].Message, "pin-value")
+			assert.Contains(t, withPIN[0].Suggestion, "remove pin-value")
+			if c.parsed {
+				assert.Len(t, report.Findings, 1, text(report.Findings))
+			}
+			for _, finding := range report.Findings {
+				assert.NotContains(t, finding.String(), "4711", "%s", finding)
+				assert.NotContains(t, finding.String(), "5d2c", "%s", finding)
+			}
+			assert.Equal(t, c.redacted, f.redacted, "the redactor has the PIN as it is written and as it reads")
+
+			assert.Empty(t, report.Files, "no file of a report has a PIN")
+			assert.Empty(t, report.Digest)
+			assert.True(t, report.BlocksSession())
+			assert.True(t, report.BlocksRehearsal())
+		})
+	}
+
+	t.Run("a URI without one", func(t *testing.T) {
+		t.Parallel()
+		for _, text := range []string{
+			uri,
+			uri + "?pin-source=file:/etc/pin",
+			uri + "?pin-value=",
+			uri + ";x-pin-value=1234",
+			"",
+			"pin-value=1234",
+			"not a URI",
+		} {
+			if text == "pin-value=1234" {
+				// what looks like the attribute is found in any text: more
+				// is redacted, never less
+				assert.Equal(t, []string{"1234"}, uriPINs(text))
+				continue
+			}
+			assert.Empty(t, uriPINs(text), text)
+		}
+	})
+}
+
 // TestInMemoryPlan: a plan with crypto "inmem" is the development
 // hierarchy. It runs, and every key of a CA is in a file, which the
 // warnings say.

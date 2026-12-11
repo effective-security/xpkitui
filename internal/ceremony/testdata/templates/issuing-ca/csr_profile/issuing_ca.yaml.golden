@@ -1,0 +1,8 @@
+# The subject and the key of the Issuing CA of the plan acme-prod.
+common_name: Acme Issuing CA
+names:
+  - c: US
+    o: Acme
+key:
+  algo: ML-DSA
+  size: 44

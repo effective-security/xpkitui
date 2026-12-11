@@ -1,0 +1,26 @@
+# The plan of a key ceremony (xpkitui), made from the template
+# "request": request for an external CA.
+# The paths are relative to this file, and every file is in this folder.
+version: 1
+name: acme-prod
+description: Key and certificate request of the CA of Acme
+
+# Where the keys are: a crypto configuration, a token configuration, or inmem.
+crypto: crypto.yaml
+
+# A session writes <prefix><id>.csr, .key and .pem.
+output:
+  prefix: acme-prod_
+
+options:
+  # no request for a CRL, an OCSP response or a certificate during a session
+  network: false
+
+# A request session makes each key and the certificate request the key signs.
+requests:
+  - id: ca
+    provider: default
+    csr_profile: csr_profile/ca.yaml
+    key_label: acme-prod_ca*
+
+# No signing: the CA that signs these requests is not in this plan.

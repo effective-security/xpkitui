@@ -1,9 +1,10 @@
 # Key ceremony: design
 
 **Status:** Accepted, 2026-12-08. Implemented on 2026-12-10: the plan, its
-lint and the plan digest (section 4; `internal/ceremony`, PLAN.md, M5.1).
-The templates, the rehearsal, the sessions, the evidence and the
-verification are not implemented yet. Part of
+lint and the plan digest (section 4; `internal/ceremony`, PLAN.md, M5.1),
+and the templates of a new plan (section 4, "Templates"; M5.2), without
+the wizard that asks for their answers (M6.1). The rehearsal, the
+sessions, the evidence and the verification are not implemented yet. Part of
 [DESIGN.md](DESIGN.md), which has the architecture this document builds on.
 
 ## 1. What a ceremony is here
@@ -239,11 +240,84 @@ on 2026-12-08). It does not say which key it created when it fails after
 creating it, so the engine decides the label before the call and finds a
 left-over key by it.
 
+### Templates
+
 Templates built into the program fill a new plan: "root and two issuing
 levels" (the `trustyca` hierarchy), "issuing CA under an existing root",
 "root only", and "request for an external CA", which has requests and no
 signings. The wizard asks for the names and providers and writes the plan,
 the CSR profiles and the CA configuration.
+
+| Template     | Entries                                                                                                                                 | Certificate profiles     |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `hierarchy`  | Root `root`; requests and signings `l1_ca` (issuer `root`) and `l2_ca` (issuer `l1_ca`); the bundle `cabundle` with `l2_ca` and `l1_ca` | `ROOT`, `L1_CA`, `L2_CA` |
+| `issuing-ca` | Request and signing `issuing_ca`, with `issuer: {cert, key}`; the bundle `cabundle`                                                     | `ISSUING_CA`             |
+| `root`       | Root `root`                                                                                                                             | `ROOT`                   |
+| `request`    | Request `ca`; no signing, no bundle and no `ca_config`                                                                                  | None                     |
+
+Read from `internal/ceremony` on 2026-12-10 (`template.go`, `draft.go`):
+
+- **Answers.** The folder the plan is created in and the name of the plan;
+  a description; the prefix of the output files; the organization and the
+  country of every subject; where the keys are; and for each CA its common
+  name, the algorithm and the size of its key, its provider, its key label
+  and the validity of its certificate. What is left empty is worked out:
+  the prefix `<name>_`, the common name `<organization> <title of the
+  CA>`, the key label `<name>_<id>*`. An answer has no control character:
+  it is written as one value on one line, quoted where YAML would read it
+  as something else. The country is empty or two capital letters, which
+  is all the country of a certificate holds. Another character that is
+  not seen, a direction mark for one, is taken as it is typed: the screen
+  that shows the draft escapes it, as it escapes every text from outside
+  ([DESIGN.md](DESIGN.md), section 9).
+- **A new folder.** The plan gets the folder `<folder>/<name>`, which is
+  not there yet, with mode 0700 and files with mode 0600. Nothing that
+  exists is replaced or used: the files are created through the new
+  folder itself, so a link or a folder that appears in it is an error and
+  no file lands in another place. The files are `ceremony.yaml`, `ca-config.yaml` and
+  `csr_profile/<id>.yaml`; they have comments and no date, so the same
+  answers give the same plan digest.
+- **Keys and validity.** A root gets ML-DSA 65 and the CAs below it ML-DSA
+  44, the keys of the development hierarchy of `trustyca`; the wizard
+  offers them and takes another. A root is valid for 20 years (175200h),
+  a Level 1 CA for 10 and a Level 2 CA or an issuing CA for 5, and not
+  43800h at every level as the development profiles of `trustyca` have
+  it: the library ends a validity with the one of the issuer, and the
+  certificates of a ceremony are signed on different days, so with one
+  validity for all, each certificate would be shorter than its rehearsal
+  made it. The path lengths are the ones of `trustyca`: none for a root,
+  1 for `L1_CA`, 0 for `L2_CA` and `ISSUING_CA`. A profile has no
+  `issuer_label`, which a plan does not use.
+- **Where the keys are.** The wizard writes no configuration of a
+  provider: that is done in Providers ([DESIGN.md](DESIGN.md), section
+  6.2). It takes `inmem`, or a crypto configuration or a token
+  configuration that exists, and copies it into the plan, because a plan
+  has its files in its folder: a token configuration to `tokens/`, a
+  crypto configuration to `crypto.yaml` or `crypto.json` with every token
+  configuration it names copied too and named where the copy is. The copy
+  is the file as it is, a PIN that is written in it included; the lint
+  warns of it, the screen does not draw it, and a session copies the
+  plan without it. A PKCS#11 module and a PIN file stay where they are.
+- **A CA that is not in the plan.** The template `issuing-ca` takes the
+  certificate of the CA that signs and a file with the `pkcs11:` URI of
+  its key, and copies both to `issuer/`. The URI is not drawn, and one
+  with a PIN (`pin-value`) is not copied: a plan has none.
+- **What is not copied.** A file is copied only when it is what the
+  answer takes it for: a configuration, a certificate, a key reference.
+  Anything else is refused with the kind of file it is, and a file with a
+  private key in plain is refused whatever it was given as. Two files
+  that would get one name in the plan are refused.
+- **Checked before it is written.** The plan is linted as it will be,
+  from the contents in memory, and shown with its findings. It is written
+  only when a rehearsal would take it: an error about the machine (a
+  module that is not here) does not stop a plan that is written on one
+  machine and run on another. What is written is what was checked: a
+  draft whose files or folder were changed after the check is refused.
+
+Not built on 2026-12-10: the wizard itself (PLAN.md, M6.1), and the
+rehearsal of a plan (M5.5), so a template is tested with a plan that
+passes the lint and whose certificates are made in memory by the preview
+of the profiles ([DESIGN.md](DESIGN.md), section 7.2).
 
 ### Plan lint
 
@@ -317,6 +391,13 @@ findings are on the line of the plan that names the profile.
   key in its place is an error: the key of a CA stays in its provider, and
   a session copies the files of the plan. A `csr` file is a request in PEM
   whose signature verifies with its own key.
+- **A PIN in the URI of a key** (added 2026-12-11). A `pkcs11:` URI can
+  have a PIN as `pin-value` (RFC 7512; `xpki` v2.1.339 reads it in the
+  query and in the path). The file is a file of the plan, and a session
+  copies it: such a plan has an error and, like a plan whose PIN cannot be
+  taken out of a token configuration, no digest. The PIN is given to the
+  redactor and is in no finding. `pin-source`, which names a file, is
+  left as it is.
 - **Along the chain.** The path length and the validity of a signing as an
   issuer are what its profile says within what its own issuers allow: the
   library ends a validity with the one of the issuer, and a chain has no
@@ -361,7 +442,8 @@ configurations.
   digest of its copy in the evidence are the same, and a digest says
   nothing about a PIN. When the PIN cannot be taken out of the file for
   sure (it is under an anchor, or written in a second place), the plan has
-  an error and no digest.
+  an error and no digest. The same holds for a PIN in the URI of the key
+  of a CA that is not in the plan.
 - A file of the directory that the plan does not name is not a part of the
   plan: it is not in the digest and a session does not copy it. That holds
   for `rehearsal/`, which is written after the digest it is bound to, and
