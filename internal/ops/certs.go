@@ -3,6 +3,7 @@ package ops
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -29,7 +30,6 @@ import (
 	"github.com/effective-security/xpki/v2/csr"
 	"github.com/effective-security/xpki/v2/oid"
 
-	"github.com/effective-security/xpkitui/internal/pkiconf"
 	"github.com/effective-security/xpkitui/internal/provider"
 )
 
@@ -89,6 +89,12 @@ type CreateCSRRequest struct {
 	Output string
 	// Force replaces the files that exist.
 	Force bool
+	// KeyID is the ID of a key of the provider that signs the request in
+	// the place of a new key: the key of a request that failed after the
+	// key was made, which a ceremony signs with when the step runs again.
+	// The key keeps its label, and has the type and the size the CSR
+	// profile asks for. Not with Plain.
+	KeyID string
 
 	// Label is the label the key is created with. ReviewCSR decides it.
 	Label string
@@ -148,6 +154,7 @@ func (req *CreateCSRRequest) spec() keySpec {
 		force:    req.Force,
 		label:    req.Label,
 		token:    req.Token,
+		keyID:    req.KeyID,
 	}
 }
 
@@ -282,6 +289,11 @@ type SignCSRRequest struct {
 	Output string
 	// Force replaces the file when it exists.
 	Force bool
+	// Chain are files with certificates that follow the certificate in its
+	// file, in their order: the certificates of its issuers, without the
+	// root, as a ceremony plan asks for them (chain). Each file has one
+	// certificate or more.
+	Chain []string
 
 	// Inputs has the SHA-256 of each file the request names, as the
 	// review read it. ReviewSign sets it.
@@ -295,13 +307,14 @@ func (req *SignCSRRequest) clone() *SignCSRRequest {
 	}
 	c := *req
 	c.SAN = slices.Clone(req.SAN)
+	c.Chain = slices.Clone(req.Chain)
 	c.Inputs = maps.Clone(req.Inputs)
 	return &c
 }
 
 // issuerFiles are the files of the CA a signature reads.
 func (req *SignCSRRequest) issuerFiles() []source {
-	return []source{
+	files := []source{
 		{
 			path: req.CACert,
 			role: roleCACert,
@@ -315,6 +328,13 @@ func (req *SignCSRRequest) issuerFiles() []source {
 			role: roleCAConfig,
 		},
 	}
+	for _, path := range req.Chain {
+		files = append(files, source{
+			path: path,
+			role: roleChain,
+		})
+	}
+	return files
 }
 
 // Operation names the operation.
@@ -345,6 +365,8 @@ func (req *SignCSRRequest) Validate() error {
 		return errors.New("a CA configuration is required")
 	case req.Profile == "":
 		return errors.New("a certificate profile is required")
+	case slices.Contains(req.Chain, ""):
+		return errors.New("a file of the chain has no name")
 	}
 	if err := checkText(req); err != nil {
 		return err
@@ -380,11 +402,16 @@ type keySpec struct {
 	force    bool
 	label    string
 	token    string
+	// keyID is a key that exists and signs, in the place of a new one.
+	keyID string
 }
 
 func (s keySpec) validate() error {
 	if s.profile == "" {
 		return errors.New("a CSR profile is required")
+	}
+	if s.keyID != "" && s.plain {
+		return errors.New("a key in plain is made for its request: it is not a key that exists")
 	}
 	if err := validateLabel(s.keyLabel); err != nil {
 		return err
@@ -425,6 +452,9 @@ type NewKey struct {
 	Size int
 	// File is the file that gets the key, or its URI.
 	File string
+	// KeyID is the ID of the key when it exists already and is not
+	// created: CreateCSRRequest.KeyID.
+	KeyID string
 }
 
 // CreatedKey describes the key an operation created. It has no private
@@ -518,10 +548,10 @@ type RootReview struct {
 	Request *CreateRootRequest
 	// Digest is the digest of Request.
 	Digest string
-	// Preview is the certificate as the library signs it now, made with
-	// a key in the memory of the program: the key of the root does not
-	// exist yet. Its key, the identifiers of that key, its serial number
-	// and its signature are its own.
+	// Preview is the certificate as the library signs it now, made
+	// without a signature (authority.PreviewRoot): the key of the root
+	// does not exist yet. Its key, the identifiers of that key and its
+	// serial number are its own.
 	Preview CertPreview
 	// Key is the key that is created and signs its own certificate.
 	Key NewKey
@@ -554,10 +584,10 @@ type SignReview struct {
 	Request *SignCSRRequest
 	// Digest is the digest of Request.
 	Digest string
-	// Preview is the certificate as the library signs it now: the request
-	// was signed with a key in the memory of the program that stands in
-	// for the key of the CA. Its serial number and its signature are its
-	// own; everything else is what the key of the CA signs.
+	// Preview is the certificate as the library signs it now, made
+	// without a signature (authority.Issuer.Preview). Its serial number
+	// is its own; everything else but the signature is what the key of
+	// the CA signs.
 	Preview CertPreview
 	// RequestDigest is the SHA-256, in hex, of the certificate request in
 	// DER, and PublicKey the kind of key it is for.
@@ -568,6 +598,9 @@ type SignReview struct {
 	// Issuer is the certificate of the CA, and Key its key.
 	Issuer CertInfo
 	Key    IssuerKey
+	// Chain are the certificates that follow the certificate in its file
+	// (SignCSRRequest.Chain).
+	Chain []CertInfo
 	// Writes are the files that are written.
 	Writes []string
 	// Warnings say what the operator should know before approving.
@@ -626,6 +659,8 @@ type keyPlan struct {
 	// trial is the request as the library makes it of the profile, signed
 	// with a key that was thrown away.
 	trial *x509.CertificateRequest
+	// keyID is the key that exists and signs, in the place of a new one.
+	keyID string
 }
 
 // info describes the key of the plan.
@@ -639,6 +674,7 @@ func (p *keyPlan) info(output string) NewKey {
 		Algo:        p.creq.KeyRequest.Algo(),
 		Size:        p.creq.KeyRequest.Size(),
 		File:        output + ExtKey,
+		KeyID:       p.keyID,
 	}
 }
 
@@ -730,8 +766,19 @@ func (r *Runner) planKey(ctx context.Context, in *inputs, spec keySpec, extensio
 	}
 	plan.plain = NeedsOutput(spec.plain, plan.provider.Type())
 
+	var existing *cryptoprov.KeyInfo
+	if spec.keyID != "" {
+		info, err := keyThatExists(ctx, plan.provider, spec.keyID)
+		if err != nil {
+			return nil, err
+		}
+		existing, plan.keyID = info, spec.keyID
+	}
+
 	label := spec.label
 	switch {
+	case existing != nil:
+		label = existing.Label
 	case in.review:
 		label = KeyLabel(spec.keyLabel, r.now(), uuid.NewV4().String())
 	case label == "":
@@ -754,6 +801,14 @@ func (r *Runner) planKey(ctx context.Context, in *inputs, spec keySpec, extensio
 	// the key request of the profile, with the provider that makes the key
 	creq.KeyRequest = csr.NewKeyRequest(plan.provider,
 		creq.KeyRequest.Label(), creq.KeyRequest.Algo(), creq.KeyRequest.Size(), creq.KeyRequest.P)
+	if existing != nil {
+		if err := sameKind(existing, creq.KeyRequest); err != nil {
+			return nil, errors.WithMessagef(err, "CSR profile %s", spec.profile)
+		}
+		// the key keeps the label it has, whatever the profile says
+		creq.KeyRequest = csr.NewKeyRequest(plan.provider,
+			existing.Label, creq.KeyRequest.Algo(), creq.KeyRequest.Size(), creq.KeyRequest.P)
+	}
 	if err := validateLabel(creq.KeyRequest.Label()); err != nil {
 		return nil, errors.WithMessagef(err, "CSR profile %s", spec.profile)
 	}
@@ -794,6 +849,33 @@ func (r *Runner) planKey(ctx context.Context, in *inputs, spec keySpec, extensio
 		}
 	}
 	return plan, nil
+}
+
+// keyThatExists describes the key of a provider with an ID.
+func keyThatExists(ctx context.Context, p cryptoprov.Provider, keyID string) (*cryptoprov.KeyInfo, error) {
+	keys, ok := p.(cryptoprov.KeyManager)
+	if !ok {
+		return nil, errors.Wrapf(cryptoprov.ErrNotSupported, "%s %s does not describe its keys", p.Manufacturer(), p.Model())
+	}
+	info, err := keys.KeyInfo(ctx, keyID, cryptoprov.KeyFieldMetadata)
+	if err != nil {
+		return nil, errors.WithMessagef(err, "the key %q", keyID)
+	}
+	return info, nil
+}
+
+// sameKind reports a key that exists and is not of the type and the size
+// a key request asks for.
+func sameKind(key *cryptoprov.KeyInfo, kr *csr.KeyRequest) error {
+	algo, err := KeyType(kr.Algo())
+	if err != nil {
+		return err
+	}
+	if key.Type != algo || key.Size != kr.Size() {
+		return errors.Errorf("the key %q is %s %d, and the profile asks for %s %d",
+			key.ID, key.Type, key.Size, algo, kr.Size())
+	}
+	return nil
 }
 
 // tryRequest makes the certificate request of creq as the library does,
@@ -888,8 +970,14 @@ func (r *Runner) CreateCSR(ctx context.Context, req *CreateCSRRequest, a Approva
 	}
 
 	p, kr := plan.provider, plan.creq.KeyRequest
-	prv, err := kr.Generate(ctx)
-	if err != nil {
+	status := "generated"
+	var prv crypto.PrivateKey
+	if plan.keyID != "" {
+		status = "taken"
+		if prv, err = p.GetKey(ctx, plan.keyID); err != nil {
+			return nil, errors.WithMessagef(err, "the key %q", plan.keyID)
+		}
+	} else if prv, err = kr.Generate(ctx); err != nil {
 		return nil, err
 	}
 
@@ -914,7 +1002,7 @@ func (r *Runner) CreateCSR(ctx context.Context, req *CreateCSRRequest, a Approva
 		res.Key.Label = created
 	}
 	logger.KV(xlog.NOTICE,
-		"status", "generated",
+		"status", status,
 		"manufacturer", p.Manufacturer(),
 		"model", p.Model(),
 		"id", keyID,
@@ -1072,17 +1160,17 @@ type rootPlan struct {
 	key     *keyPlan
 	cfg     *authority.Config
 	profile ProfileInfo
-	// preview is the certificate as the library signs it, made with a key
-	// in memory.
-	preview *pkiconf.PreviewCert
+	// preview is the certificate as the library signs it, without a
+	// signature and with a key that only stands for the key of the root.
+	preview *x509.Certificate
 }
 
 // planRoot checks everything that can be checked before the key of a root
-// is made. The last check is the root itself, made in the memory of the
-// program with a key of the same kind (pkiconf.Preview.Root, the call of
-// the library CreateRoot makes): what the library refuses in the profile,
-// in the request or in the key is refused here, where no key of a
-// provider exists. It runs in the review and again in the operation.
+// is made. The last check is the root itself, as the library would make
+// it (authority.PreviewRoot, which says what authority.NewRoot does): what
+// the library refuses in the profile, in the request or in the key is
+// refused here, where no key exists. It runs in the review and again in
+// the operation.
 func (r *Runner) planRoot(ctx context.Context, in *inputs, req *CreateRootRequest) (*rootPlan, error) {
 	config := source{
 		path: req.CAConfig,
@@ -1107,15 +1195,12 @@ func (r *Runner) planRoot(ctx context.Context, in *inputs, req *CreateRootReques
 		// the library would sign such a root
 		return nil, errors.Errorf("profile %q is not the profile of a CA: a self-signed certificate needs one", req.Profile)
 	}
-	preview, err := pkiconf.NewPreview().Root(ctx, pkiconf.PreviewRequest{
-		Config:  cfg,
-		Profile: req.Profile,
-		Request: key.creq,
+	preview, err := libraryPreview(func() (*x509.Certificate, error) {
+		return authority.PreviewRoot(req.Profile, cfg, key.creq)
 	})
 	if err != nil {
-		return nil, errors.WithMessage(err, previewFailed)
+		return nil, err
 	}
-	logPreview(preview, req.Profile)
 	return &rootPlan{
 		key:     key,
 		cfg:     cfg,
@@ -1169,14 +1254,14 @@ func (r *Runner) ReviewRoot(ctx context.Context, req *CreateRootRequest) (*RootR
 // or ErrInputChanged when req is not what ReviewRoot returned for the
 // files as they are now.
 //
-// Everything that can be is checked before the key is made: the root is
-// made once in memory with another key, and a file is made in the output
-// folder. When
-// the library fails after that, it does not say whether the key exists: the
-// error names the label to look for. When the root exists, every file is
-// written that can be, and the error says which was not. A key that no
-// provider keeps exists only as its file: when that file can not be
-// written, there is no root, and nothing else is written.
+// Everything that can be is checked before the key is made: the library
+// says once more what it would make (authority.PreviewRoot), and a file is
+// made in the output folder. When the library fails after that, it does
+// not say whether the key exists: the error names the label to look for.
+// When the root exists, every file is written that can be, and the error
+// says which was not. A key that no provider keeps exists only as its
+// file: when that file can not be written, there is no root, and nothing
+// else is written.
 func (r *Runner) CreateRoot(ctx context.Context, req *CreateRootRequest, a Approval) (*CreateRootResult, error) {
 	req = req.clone()
 	if err := req.Validate(); err != nil {

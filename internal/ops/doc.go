@@ -40,22 +40,24 @@
 // So a screen cannot start a signature without the typed word, and what is
 // signed is what was shown.
 //
-// The review of a certificate shows the certificate (CertPreview). It is
-// signed in the memory of the program, with the call of the library the
-// operation makes (pkiconf.Preview): a request by a key that stands in for
-// the key of the CA, a root with a key of the kind its profile asks for.
-// No key of a provider signs before the approval, and what the library
-// refuses is the error of the review, before the approval and before the
-// key of a root is made: a rule of the profile about the key or the names,
-// an extension of the request the profile does not allow, a name that is
-// not valid. The certificate that is signed afterwards differs from the
-// one of the review in its serial number, its signature and the minute of
-// its dates; a root also in its key and the identifiers of that key.
+// The review of a certificate shows the certificate (CertPreview). The
+// library makes it without a signature: a request with the issuer the
+// operation signs with (authority.Issuer.Preview, which takes the public
+// key of the CA only), a root with a key that stands for the one that
+// does not exist yet (authority.PreviewRoot). No key signs before the
+// approval, and what the library refuses is the error of the review,
+// before the approval and before the key of a root is made: a rule of the
+// profile about the key or the names, an extension of the request the
+// profile does not allow, a name that is not valid. The certificate that
+// is signed afterwards differs from the one of the review in its serial
+// number, its signature and the minute of its dates; a root also in its
+// key and the identifiers of that key.
 //
 // A review refuses what the digest of its files would not stand for:
 //
 //   - a CA configuration that takes a value from another place than its
-//     file (file://, secret://), or whose path the library would change;
+//     file (file://, secret://); the library gets the content that was
+//     read (pkiconf.ParseCAConfig), not the path;
 //   - a request or a path with text that is not UTF-8.
 //
 // The request of a new key is made once with a key that is thrown away, so

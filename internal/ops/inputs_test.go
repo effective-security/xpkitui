@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,13 +60,15 @@ func TestConfigurationIsItsFile(t *testing.T) {
 		assert.NotContains(t, err.Error(), kept)
 	})
 
-	t.Run("under a key that is not text", func(t *testing.T) {
+	t.Run("under a key the library does not read", func(t *testing.T) {
 		t.Parallel()
+		// the library takes nothing from it: it is the file that is read
 		path := configFile(t, "ca.yaml", strings.Replace(plainConfig, "%s", "plain", 1)+
 			"1:\n  2: file://"+other+"\n")
-		_, err := Profiles(path)
-		require.ErrorContains(t, err, "is taken from another place than this file")
-		assert.NotContains(t, err.Error(), kept)
+		list, err := Profiles(path)
+		require.NoError(t, err)
+		require.Len(t, list, 1)
+		assert.Equal(t, "plain", list[0].Description)
 	})
 
 	t.Run("a file that is no configuration", func(t *testing.T) {
@@ -93,26 +96,23 @@ func TestConfigurationIsItsFile(t *testing.T) {
 		require.ErrorContains(t, err, "is taken from another place than this file")
 	})
 
-	t.Run("a path the library would change", func(t *testing.T) {
+	t.Run("a path is the file it names", func(t *testing.T) {
 		t.Parallel()
+		// the library gets the content: a variable or a ~ in the path is
+		// not replaced, so no other file is read
 		dir := t.TempDir()
-		for _, sub := range []string{"a", "a$XPKITUI_NOT_SET", "a${XPKITUI_NOT_SET}"} {
+		for i, sub := range []string{"a", "a$XPKITUI_NOT_SET", "a${XPKITUI_NOT_SET}"} {
+			description := fmt.Sprintf("file %d", i)
 			require.NoError(t, os.MkdirAll(filepath.Join(dir, sub), 0o700))
 			require.NoError(t, os.WriteFile(filepath.Join(dir, sub, "ca.yaml"),
-				[]byte(strings.Replace(plainConfig, "%s", sub, 1)), 0o600))
+				[]byte(strings.Replace(plainConfig, "%s", description, 1)), 0o600))
+			list, err := Profiles(filepath.Join(dir, sub, "ca.yaml"))
+			require.NoError(t, err, sub)
+			require.Len(t, list, 1, sub)
+			assert.Equal(t, description, list[0].Description, sub)
 		}
-		// the library would read the file of the folder a for the others
-		for _, sub := range []string{"a$XPKITUI_NOT_SET", "a${XPKITUI_NOT_SET}"} {
-			_, err := Profiles(filepath.Join(dir, sub, "ca.yaml"))
-			require.ErrorContains(t, err, "the path has a variable or a ~", sub)
-		}
-		_, err := Profiles(filepath.Join("~", "ca.yaml"))
-		require.ErrorContains(t, err, "the path has a variable or a ~")
-
-		list, err := Profiles(filepath.Join(dir, "a", "ca.yaml"))
-		require.NoError(t, err)
-		require.Len(t, list, 1)
-		assert.Equal(t, "a", list[0].Description)
+		_, err := Profiles(filepath.Join(dir, "~", "ca.yaml"))
+		require.ErrorIs(t, err, os.ErrNotExist)
 	})
 }
 

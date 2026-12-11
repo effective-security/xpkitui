@@ -23,7 +23,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/effective-security/xpkitui/internal/pkiconf"
 	"github.com/effective-security/xpkitui/internal/provider"
 )
 
@@ -104,8 +103,8 @@ func (k countedKey) Sign(rand io.Reader, digest []byte, opts crypto.SignerOpts) 
 }
 
 // TestRulesOfAProfileAreFoundBeforeTheKey gives reviews a profile whose
-// rule refuses what it is asked to sign. The library says so when it
-// signs: the review signs in memory, so the refusal comes before the
+// rule refuses what it is asked to sign. The library says so at the review,
+// which asks it what it would sign, so the refusal comes before the
 // approval, before the key of a root or of a request is made, and without
 // a signature of the key of a CA.
 func TestRulesOfAProfileAreFoundBeforeTheKey(t *testing.T) {
@@ -224,7 +223,7 @@ func TestRulesOfAProfileAreFoundBeforeTheKey(t *testing.T) {
 
 	second, err := r.ReviewSign(ctx, sign("leaf", "leaf"))
 	require.NoError(t, err)
-	assert.Zero(t, h.signed.Load(), "the certificate of a review is signed by a key in memory")
+	assert.Zero(t, h.signed.Load(), "the certificate of a review is not signed")
 	assert.Equal(t, 2, keyCount(t, r), "which is not a key of the provider")
 	assert.NoFileExists(t, filepath.Join(dir, "leaf"+ExtCertificate))
 
@@ -236,10 +235,10 @@ func TestRulesOfAProfileAreFoundBeforeTheKey(t *testing.T) {
 	agrees(t, second, crt)
 }
 
-// TestKeyNothingStandsInFor asks for a signature of a CA whose key is of a
-// kind the library makes none of: the certificate can not be tried before
-// it is signed, so it is not signed here.
-func TestKeyNothingStandsInFor(t *testing.T) {
+// TestCAOfAnyKey asks for a signature of a CA whose key is of a kind the
+// library makes none of: the review needs the public key of the CA only,
+// so its certificate is shown, and it is the one that is signed.
+func TestCAOfAnyKey(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	f := newReviewFiles(t)
@@ -271,12 +270,17 @@ func TestKeyNothingStandsInFor(t *testing.T) {
 		Bytes: x509.MarshalPKCS1PrivateKey(key),
 	})))
 
-	_, err = f.r.ReviewSign(ctx, req)
-	require.ErrorIs(t, err, pkiconf.ErrNoStandIn)
-	require.ErrorContains(t, err, "the certificate can not be tried before it is signed")
-	require.ErrorContains(t, err, "RSA 1024")
-	assert.NotContains(t, err.Error(), "PRIVATE KEY")
+	review, err := f.r.ReviewSign(ctx, req)
+	require.NoError(t, err)
+	assert.Equal(t, "CN=Old CA", review.Preview.Certificate.Issuer)
 	assert.NoFileExists(t, req.Output+ExtCertificate)
+	res, err := f.r.SignCSR(ctx, review.Request, approved(t, review.Request))
+	require.NoError(t, err)
+	crt := certificate(t, res.CertificateFile)
+	agrees(t, review, crt)
+	ca, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+	require.NoError(t, crt.CheckSignatureFrom(ca))
 }
 
 // locked is a buffer the formatter of the log writes to.
@@ -299,35 +303,44 @@ func (l *locked) String() string {
 	return l.text.String()
 }
 
-// TestPreviewIsLogged reads the log of a review. The library logs every
-// certificate it signs, the one of a review too: a line with the same
-// serial number says that it is a preview. The test does not run in
-// parallel with the others: the formatter of xlog is one for the process.
-func TestPreviewIsLogged(t *testing.T) {
+// TestReviewSignsNothing reads the log of a review and of its signature.
+// The library logs every certificate it signs: there is no such line for a
+// review, and one for the signature. The test does not run in parallel
+// with the others: the formatter of xlog is one for the process.
+func TestReviewSignsNothing(t *testing.T) {
 	ctx := context.Background()
 	f := newReviewFiles(t)
 	plain := f.request("plain", plainLeaf)
 
-	out := &locked{}
-	formatter := xlog.NewJSONFormatter(out)
-	remove := xlog.InstallFormatter(formatter)
-	review, err := f.r.ReviewSign(ctx, f.sign(plain, "leaf", "logged"))
-	remove()
-	formatter.Flush()
-	require.NoError(t, err)
-
-	serial := review.Preview.Certificate.Serial
-	require.NotEmpty(t, serial)
-	var said bool
-	for line := range strings.SplitSeq(out.String(), "\n") {
-		if strings.Contains(line, `"status":"previewed"`) {
-			said = true
-			assert.Contains(t, line, `"serial":"`+serial+`"`)
-			assert.Contains(t, line, `"profile":"leaf"`)
-			assert.Contains(t, line, `"written":false`)
-			assert.Contains(t, line, "a key in memory")
-		}
+	logged := func(run func()) string {
+		out := &locked{}
+		formatter := xlog.NewJSONFormatter(out)
+		remove := xlog.InstallFormatter(formatter)
+		run()
+		remove()
+		formatter.Flush()
+		return out.String()
 	}
-	assert.True(t, said, out.String())
-	assert.NotContains(t, out.String(), "PRIVATE KEY")
+	const signed = `"signed":"cert"`
+
+	var (
+		review *SignReview
+		err    error
+	)
+	text := logged(func() {
+		review, err = f.r.ReviewSign(ctx, f.sign(plain, "leaf", "logged"))
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, review.Preview.Certificate.Serial)
+	assert.NotContains(t, text, signed, "a review signs nothing")
+	assert.NotContains(t, text, review.Preview.Certificate.Serial)
+
+	var res *SignCSRResult
+	text = logged(func() {
+		res, err = f.r.SignCSR(ctx, review.Request, approved(t, review.Request))
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(text, signed), text)
+	assert.NotEqual(t, review.Preview.Certificate.Serial, res.Certificate.Serial)
+	assert.NotContains(t, text, "PRIVATE KEY")
 }

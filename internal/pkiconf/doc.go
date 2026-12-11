@@ -46,7 +46,11 @@
 // signs what the real key would sign. Its keys are made in a provider of
 // its own that keeps them in the memory of the process; no key of a
 // provider of the operator signs, and nothing is written. The review of a
-// signature in ops is made with it.
+// signature in ops makes the request of a CSR profile with it (Request).
+//
+// ParseCAConfig gives the content of a CA configuration to the library,
+// which takes no value from a file or a store of secrets then
+// (OutsideValueError). The lint and ops read a configuration with it.
 //
 // EditFile changes a YAML or a JSON file by Edits: a value set, a key or
 // a list item removed, a list of texts set (DESIGN.md, section 7.3). A

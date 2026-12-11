@@ -51,13 +51,13 @@ The design is accepted and the implementation has started. What works now:
   in a file in plain is called out before and after. A file that exists
   is replaced only when the form says so, and a file the operation reads
   is never replaced: a new key is not written over the key of its CA.
-  What is shown for a certificate is the certificate itself: the program
-  signs it once in its memory, with a key that stands in for the key of
-  the CA, so what the library refuses (a rule of the profile about the
-  key or the names, an extension the profile does not allow) is said
-  before the approval, and before the key of a root is made. A CA
-  configuration with values from other places (`file://`, `secret://`)
-  is refused for now.
+  What is shown for a certificate is the certificate itself: the library
+  makes it without signing it, so what the library refuses (a rule of the
+  profile about the key or the names, an extension the profile does not
+  allow) is said before the approval, and before the key of a root is
+  made. A CA configuration with values from other places (`file://`,
+  `secret://`) is refused: the file that was shown is all that decides
+  it.
 - Inspect does what `xpki-tool` does. It shows a folder with what every
   file is, and a certificate or a chain, a certificate request, a CRL and
   an OCSP response as `xpki-tool` prints them, from a file or from pasted

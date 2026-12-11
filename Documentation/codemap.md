@@ -42,7 +42,7 @@ packages.
 | `internal/provider/`                                                        | The provider session: `Inspect`, `Open` with the PINs and the confirmed modules, tokens, `Close`; which providers the build has                                                                                                                                                                                                                                                                                                                                                                         | no                 |
 | `internal/provider/providertest/`                                           | Test helper: a provider that stands for a PKCS#11 module, with tokens and a PIN and no module to load                                                                                                                                                                                                                                                                                                                                                                                                   | no                 |
 | `internal/pkiconf/`                                                         | Configuration files: findings with file and line; the check of a token or crypto configuration (keys the library does not know, the static rules of each kind of provider, what the open providers answer); the lint of a CSR profile and of a CA configuration, and of a certificate profile with its use; the preview of a profile, issued in memory; a new configuration planned, checked and written; changes of a YAML or JSON file that keep its comments and its order (`EditFile`); a line diff | no                 |
-| `internal/ceremony/`                                                        | The plan of a key ceremony: the schema, version 1 (roots, requests, signings, bundles), its check with the findings of `pkiconf`, the files of a plan as a session copies them, the plan digest; the templates of a new plan and its draft. The engine of the sessions is not built yet                                                                                                                                                                                                                 | no                 |
+| `internal/ceremony/`                                                        | The plan of a key ceremony: the schema, version 1 (roots, requests, signings, bundles), its check with the findings of `pkiconf`, the files of a plan as a session copies them, the plan digest; the templates of a new plan and its draft; the engine of the request and the signing session                                                                                                                                                                                                                 | no                 |
 | `internal/evidence/`                                                        | The record of a ceremony session: its folder with the plan, the results, the transcript whose records are chained, and the log; the manifest and the report that seal it; the plan digest. Resuming and verifying a session are not built yet                                                                                                                                                                                                                                                           | no                 |
 | `internal/pkitest/`                                                         | Test helper: a root, a CA and a certificate, with a server on the loopback that answers for the CA (CRL, OCSP, the certificate of the CA)                                                                                                                                                                                                                                                                                                                                                               | no                 |
 | `internal/ops/`                                                             | One typed operation for each command of `hsm-tool hsm key`, `hsm-tool csr` and `xpki-tool`; the approval of a signature; the one HTTP client; where every flag of the tools is in the program                                                                                                                                                                                                                                                                                                           | no                 |
@@ -154,7 +154,7 @@ the parity test of `ops`, a `_test.go` file.
 | What the open providers answer (the live level)                                                                                                             | `internal/pkiconf/live.go`                                                                                 | `CheckLive`, `LiveReport`, `LivePageSize`                                                                                                                                                                                                        |
 | The three levels of the check of a configuration together                                                                                                   | `internal/pkiconf/validate.go`                                                                             | `Validate`, `Validation`                                                                                                                                                                                                                         |
 | The lint of a CSR profile and of a CA configuration; a certificate profile with its use, key and issuer                                                     | `internal/pkiconf/profile.go`                                                                              | `LintCSRProfile`, `LintCSRProfileData`, `CSROptions`, `Use`, `CSRProfileReport`, `LintCAConfig`, `LintCAConfigData`, `CAOptions`, `CAConfigReport`, `ProfileInfo`, `CAConfigReport.Pair`, `Pairing`, `IssuerInfo`, `IssuerOf`, `IssuerOfProfile` |
-| The preview: a certificate issued with a profile and a key in memory, self-signed, under a previewed issuer, or under the stand-in of an issuer that exists | `internal/pkiconf/preview.go`                                                                              | `Preview`, `NewPreview`, `Preview.Root`, `Preview.Sign`, `PreviewRequest`, `PreviewCert`, `PreviewCert.CanSign`, `ErrNoPreviewKey`, `ErrPreviewRequest`, `DefaultKeyAlgo`, `DefaultKeySize`, `Preview.StandIn`, `ErrNoStandIn`                   |
+| The preview: a certificate issued with a profile and a key in memory, self-signed, under a previewed issuer, or under the stand-in of an issuer that exists; a request of a CSR profile with a key in memory | `internal/pkiconf/preview.go`                                                                              | `Preview`, `NewPreview`, `Preview.Root`, `Preview.Sign`, `Preview.Request`, `PreviewRequest`, `PreviewCert`, `PreviewCert.CanSign`, `ErrNoPreviewKey`, `ErrPreviewRequest`, `DefaultKeyAlgo`, `DefaultKeySize`, `Preview.StandIn`, `ErrNoStandIn` |
 | A new token configuration: its content, its place in a crypto configuration, the plan, the save                                                             | `internal/pkiconf/newconfig.go`                                                                            | `TokenSpec`, `NewConfigRequest`, `PlanConfig`, `ConfigPlan.Save`, `PlannedFile`, `Format`, `PINMask`                                                                                                                                             |
 | A change of a YAML file that keeps its comments and its order                                                                                               | `internal/pkiconf/edit.go`                                                                                 | `apply`, `change`, `setKey`, `addToList`, `source`                                                                                                                                                                                               |
 | A change of a profile: a value, a key, a list; in the text of a YAML file or from its tree; the save with the copy                                          | `internal/pkiconf/editfile.go`                                                                             | `EditFile`, `Edit`, `EditOp`, `Set`, `Remove`, `SetList`, `Edited`, `Edited.Save`, `Edited.Changed`, `ErrEdit`                                                                                                                                   |
@@ -169,6 +169,11 @@ the parity test of `ops`, a `_test.go` file.
 | The files of a plan and the plan digest                                                                                                                     | `internal/evidence/listing.go`, `internal/ceremony/lint.go`                                                | `evidence.File`, `Listing`, `Digest`, `Report.Files`, `Report.Digest`, `linter.files`                                                                                                                                                            |
 | The templates of a new plan, and the answers a plan is made from                                                                                            | `internal/ceremony/template.go`                                                                            | `Template`, `Templates`, `TemplateInfo`, `NewPlan`, `NewPlanRequest`, `NewCA`, `NewPlanRequest.Validate`, `specs`, `slot`, `ErrNoTemplate`                                                                                                       |
 | A new plan before it is written: its files, the copies of the files it needs, its check, the save                                                           | `internal/ceremony/draft.go`, `lint.go`                                                                    | `NewDraft`, `Draft`, `DraftFile`, `Draft.Save`, `Draft.seal`, `openMade`, `writeInto`, `takeBack`, `ErrNotCopied`, `builder`, `scalar`, `lintFiles`                                                                                              |
+| The two types of a session: the steps of a plan in its order, review, run with the approval, checks, failure, retry, abort, close | `internal/ceremony/engine.go`, `request.go`, `signing.go` | `Options`, `Step`, `Review`, `Result`, `NewRequestSession`, `RequestSession`, `NewSigningSession`, `SigningSession`, `core`, `ErrStepOrder`, `ErrEnded`, `ErrCheck`, `ErrPlanBlocked` |
+| A signing session creates no key and a request session uses no key it did not create: the providers behind a guard | `internal/ceremony/guard.go` | `guard`, `guarded`, `madeKey`, `Providers`, `ErrNoKeyCreated`, `ErrNoKeyLoaded`, `ErrNoKeyDestroyed` |
+| A key a failed step left over: retry with it, a new key, destroying it | `internal/ceremony/request.go` | `RequestSession.keyOf`, `RequestSession.labelFree`, `RequestSession.DestroyLeftOver`, `ErrLeftOverKey`, `ops.CreateCSRRequest.KeyID` |
+| The sealed sessions a signing session takes, and the files it copies to `in/` | `internal/ceremony/signing.go` | `Options.Inputs`, `readInput`, `takeFiles`, `SigningSession.copyInputs`, `ErrInput` |
+| The checks after a step and at the close of a session | `internal/ceremony/request.go`, `signing.go` | `RequestSession.requestChecks`, `rootChecks`, `keyInfoCheck`, `keyRefCheck`, `readBack`, `SigningSession.signingChecks`, `chainCheck`, `anchors` |
 | The folder of a ceremony session: its creation, the files it takes, the log and the streams in it                                                           | `internal/evidence/session.go`, `owner_unix.go`                                                            | `Create`, `Options`, `Session`, `openMade`, `onlyUser`, `Session.WriteFile`, `Session.AddFile`, `Session.AddPlainKey`, `Session.Log`, `Session.Streams`, `sink`, `ErrPrivateKey`                                                                 |
 | What a record of a transcript says; a record without a secret                                                                                               | `internal/evidence/record.go`                                                                              | `Entry`, `Record`, `RecordType`, `Participant` to `StepFail`, `redacted`, `redactText`                                                                                                                                                           |
 | The chain of a transcript, and a record that could not be written                                                                                           | `internal/evidence/transcript.go`                                                                          | `transcript.append`, `transcript.broken`                                                                                                                                                                                                         |
@@ -182,14 +187,14 @@ the parity test of `ops`, a `_test.go` file.
 | Destroying a key only when its label was typed                                                                                                              | `internal/ops/keys.go`                                                                                     | `DestroyKeyRequest`, `Runner.DestroyKey`, `Confirmation`, `ErrNotConfirmed`                                                                                                                                                                      |
 | Generating a key; the label of a series; sizes                                                                                                              | `internal/ops/generate.go`                                                                                 | `GenerateKeyRequest`, `Runner.GenerateKey`, `KeyLabel`, `KeySizes`, `ParsePurpose`, `NeedsOutput`                                                                                                                                                |
 | Writing a file: a secret (0600), a certificate or a request (0644)                                                                                          | `internal/ops/files.go`                                                                                    | `writeSecret`, `writePublic`, `checkOutput`, `probe`, `ErrOutputExists`; `keepSources`, `sameFile`, `ErrOutputIsInput`                                                                                                                           |
-| The approval of a signature: the word, the digest of a request, one use                                                                                     | `internal/ops/approval.go`                                                                                 | `Approve`, `Approval`, `Digest`, `Signing`, `ApprovalWord`, `ErrNotApproved`, `Approval.spend`, `checkText`                                                                                                                                      |
+| The approval of a signature: the word, the digest of a request, one use                                                                                     | `internal/ops/approval.go`                                                                                 | `Approve`, `Approval`, `Approval.Check`, `Digest`, `Signing`, `ApprovalWord`, `ErrNotApproved`, `Approval.spend`, `checkText`                                                                                                                                      |
 | Input files that are the same at the review and at the signature                                                                                            | `internal/ops/inputs.go`                                                                                   | `inputs`, `reviewing`, `pinned`, `inputs.read`, `readInput`, `ErrNotReviewed`, `ErrInputChanged`                                                                                                                                                 |
-| A CA configuration that is its file and nothing else                                                                                                        | `internal/ops/inputs.go`                                                                                   | `inputs.config`, `outside`, `loadConfig`                                                                                                                                                                                                         |
-| A new key and its certificate request; the request tried before the key                                                                                     | `internal/ops/certs.go`                                                                                    | `CreateCSRRequest`, `Runner.ReviewCSR`, `CSRReview`, `Runner.CreateCSR`, `Runner.planKey`, `tryRequest`                                                                                                                                          |
+| A CA configuration that is its content and nothing else: read once, given to the library as content, no value from a file or a store of secrets             | `internal/ops/inputs.go`, `internal/pkiconf/profile.go`                                                    | `inputs.config`; `pkiconf.ParseCAConfig`, `pkiconf.OutsideValueError`                                                                                                                                                                            |
+| A new key and its certificate request; the request tried before the key                                                                                     | `internal/ops/certs.go`                                                                                    | `CreateCSRRequest`, `Runner.ReviewCSR`, `CSRReview`, `Runner.CreateCSR`, `Runner.planKey`, `tryRequest`, `CreateCSRRequest.KeyID`, `keyThatExists`, `sameKind`                                                                                                                                          |
 | Where a new key is made: the provider and the token of the review                                                                                           | `internal/ops/certs.go`                                                                                    | `CreateCSRRequest.Token`, `CreateRootRequest.Token`, `Runner.planKey`, `currentToken`, `NewKey`                                                                                                                                                  |
 | A root: a key and its self-signed certificate in one step                                                                                                   | `internal/ops/certs.go`                                                                                    | `CreateRootRequest`, `Runner.ReviewRoot`, `RootReview`, `Runner.CreateRoot`                                                                                                                                                                      |
-| Signing a request; the key of a CA from its file                                                                                                            | `internal/ops/sign.go`                                                                                     | `SignCSRRequest`, `Runner.ReviewSign`, `SignReview`, `Runner.SignCSR`, `Runner.ReviewIssue`, `Runner.issuerKey`, `ErrKeyMismatch`                                                                                                                |
-| The certificate of a review: signed in memory, by a stand-in of the key of the CA; what the library refuses, before the approval and before a key           | `internal/ops/preview.go`, `sign.go`, `certs.go`                                                           | `CertPreview`, `previewOf`, `signPlan.try`, `Runner.checkIssuer`, `Runner.planRoot`, `previewFailed`; `pkiconf.Preview.StandIn`                                                                                                                  |
+| Signing a request; the key of a CA from its file                                                                                                            | `internal/ops/sign.go`                                                                                     | `SignCSRRequest`, `Runner.ReviewSign`, `SignReview`, `Runner.SignCSR`, `Runner.ReviewIssue`, `Runner.issuerKey`, `ErrKeyMismatch`, `SignCSRRequest.Chain`, `chainInfo`                                                                                                                |
+| The certificate of a review: what the library would sign, without a signature; what the library refuses, before the approval and before a key               | `internal/ops/preview.go`, `sign.go`, `certs.go`                                                           | `CertPreview`, `previewOf`, `libraryPreview`, `signPlan.try`, `signRequest`, `Runner.checkIssuer`, `Runner.planRoot`, `previewFailed`; `authority.Issuer.Preview`, `authority.PreviewRoot`; `pkiconf.Preview.Request`                            |
 | The profiles of a CA configuration; what a result warns about                                                                                               | `internal/ops/certs.go`                                                                                    | `Profiles`, `ProfileInfo`, `Warnings`, `CertInfo`                                                                                                                                                                                                |
 | Where every flag of `hsm-tool` is in the program                                                                                                            | `internal/ops/commands.go`, `parity_test.go`                                                               | `HSMTool`, `HSMToolCommands`, `Pending`, `Mapping`; `TestHSMToolParity`                                                                                                                                                                          |
 | Where every flag of `xpki-tool` is in the program                                                                                                           | `internal/ops/commands.go`, `parity_test.go`                                                               | `XPKITool`, `XPKIToolCommands`, `PendingXPKITool`; `TestXPKIToolParity`                                                                                                                                                                          |
@@ -1167,22 +1172,28 @@ written. No Bubble Tea, and no import of `ops`.
   the strict decoder says about a key the tree has found is not said twice
   (`document.refusals`). `CSROptions.Use` adds the rules of a CA (a
   subject without organization or country) and of a root (a small key).
-- `LintCAConfig` checks a CA configuration: the keys, which
-  `authority.LoadConfig` ignores; every profile by itself
-  (`CertProfile.Validate`, in the order of the names, because the library
-  stops at the first it meets in an order that changes from run to run);
-  then the library itself, over a copy in a folder of its own that is
-  removed (`loadCAConfig`: the library loads a path, and the content may
-  be one that is being edited). `CAConfigReport.Config` is what the
-  library loaded, `Profiles` the profiles with their lines. A panic of
-  the library is a finding.
+- `LintCAConfig` checks a CA configuration: the keys, which the library
+  ignores; every profile by itself (`CertProfile.Validate`, in the order
+  of the names, because the library stops at the first it meets in an
+  order that changes from run to run); then the library itself, over the
+  content (`ParseCAConfig`, which may be a content that is being edited).
+  `CAConfigReport.Config` is what the library read, `Profiles` the
+  profiles with their lines. A panic of the library is a finding.
+- `ParseCAConfig` gives a content to `authority.ParseConfig` (U8 of
+  `xpki`) with an expander that replaces the variables of the environment,
+  as `authority.LoadConfig` does, and refuses a value from a file or from a
+  store of secrets with an `OutsideValueError` (`contentOnly`, `noSecrets`):
+  nothing is read from there. The name of the file says the format and is
+  not read. The lint calls it after its own check of such values; `ops`
+  reads every CA configuration with it.
 - A CA configuration with a value the loader takes from another place
   (`file://`, `secret://`, also inside a variable of the environment) is
   not loaded and not expanded: `RuleOutsideValue`, an error, and no other
   rule of the values runs. The check of a file reads no other file, and
   nothing of another place gets into a finding
   (`TestCAConfigOutsideValue`). `ops` refuses such a configuration for a
-  signature for the same reason (`inputs.config`).
+  signature for the same reason (`inputs.config`, through
+  `ParseCAConfig`).
 - The rules of one file: a key usage RFC 9881 forbids for an ML-DSA key
   in a profile that allows such keys (an error when it allows no other
   key, a warning when it allows others too; `keyUsageOf` takes a key
@@ -1220,9 +1231,12 @@ written. No Bubble Tea, and no import of `ops`.
   issuer name, the authority key identifier and the `ISSUER_ID` of the
   real CA. A key that names its signature algorithm, as one of a KMS
   does, has a stand-in that signs with it (`standIn`,
-  `csr.SignatureAlgorithmer`). `ops` reviews a signature with it. A rule of a profile
-  that refuses the request is the error of the preview, and a panic of
-  the library is an error (`guard`). The key the library exports for a
+  `csr.SignatureAlgorithmer`). A chain of the preview below a CA that
+  exists is signed with it (the template check of `ceremony`); the review
+  of `ops` asks the library instead (U9). `Request` makes the request of
+  a CSR profile with a key in memory, which is what `ops` reviews before
+  the request exists. A rule of a profile that refuses the request is the
+  error of the preview, and a panic of the library is an error (`guard`). The key the library exports for a
   root is parsed into a signer and cleared. An RSA key of 4096 bits takes
   seconds to make: a screen starts a preview as an operation.
 - `PreviewProfiles` is the preview from files (`PreviewPlan`): it checks
@@ -1315,10 +1329,10 @@ written. No Bubble Tea, and no import of `ops`.
 
 ### `internal/ceremony`
 
-The plan of a key ceremony (ceremony.md, section 4), its check, and the
-templates a new plan is made from. No Bubble Tea. The engine of the
-sessions, the rehearsal and the preflight are not built (PLAN.md, M5.4 to
-M5.9).
+The plan of a key ceremony (ceremony.md, section 4), its check, the
+templates a new plan is made from, and the engine of the two sessions that
+run it (ceremony.md, sections 2 and 6). No Bubble Tea. The rehearsal, the
+preflight and resume are not built (PLAN.md, M5.5 to M5.9).
 
 - A plan is a folder with `ceremony.yaml` (`PlanFile`) and the files it
   names. `Plan` is the schema, version 1 (`Version`): `Root`, `Request`,
@@ -1508,12 +1522,104 @@ M5.9).
   its place between `os.Mkdir` and `os.OpenRoot`; the files are then
   written into that folder and stay in it.
 
+- **The engine** (`engine.go`, `request.go`, `signing.go`, `guard.go`).
+  `NewRequestSession(Options)` and `NewSigningSession(Options)` open a
+  session on a `Report` that does not block one and the providers of the
+  plan (`Providers`: `*provider.Session`), and create its evidence
+  (`evidence.Create`, with `Report.Files`). Its steps are the entries of
+  its kinds (`KindRoot` and `KindRequest`, or `KindSigning` and
+  `KindBundle`) that `Options.Steps` names, all when it is empty, in the
+  order of the plan. The two types share `core`; each has only its own
+  `Review`, `Run` and `Close`, and the request session `DestroyLeftOver`.
+  Every method holds the lock of the session: one thing at a time.
+- **The split is by construction.** A session runs the operations of
+  `ops` with its own `ops.Runner`, whose providers are `guard`: a provider
+  behind it (`guarded`) keeps exactly the optional interfaces of the one it
+  wraps (`guardedWithKeys`, `guardedWithTokens`, `guardedAll`), since `ops`
+  asks for them. The guard of a signing session refuses `GenerateKey`
+  (`ErrNoKeyCreated`) and `ExportKey`. The guard of a request session
+  gives and exports only a key it created (`ErrNoKeyLoaded`), and tells
+  the session of each new key (`keyMade`) before `GenerateKey` returns it:
+  the session records `key.created` with the provider, the ID, the label,
+  the URI and the SHA-256 of the public key, and a key it cannot record is
+  not used. Neither destroys a key, but the left-over key the operator
+  chose (`guard.destroy`, `DestroyLeftOver`). A key a request makes in
+  plain is made by `ops` in a provider of its own and is recorded from
+  its file (`plainKeyMade`).
+- A step is reviewed (`Review`: the review of `ops`, its request in
+  `Review.Request`), then run with the approval of that request
+  (`ops.Approve`) and the last review of the step to run
+  (`Review.seq`, `ErrStepOrder`). `core.approve` checks the approval
+  (`ops.Approval.Check`) before anything is recorded, and an approval is
+  given to one run (`core.used`). Then `approval` and `step.start` are
+  recorded, the operation runs with its files in `out/`, each file is
+  recorded as it is (`evidence.AddFile`, a key in plain with
+  `AddPlainKey`), the checks are recorded one by one, and `step.finish`.
+  A failure at any point is `step.fail` with the error and the keys the
+  step left over (`core.fail`), and the step is reviewed again: a run that
+  started makes its review old. A bundle needs no approval: its review has
+  the SHA-256 of each certificate (`BundleReview.Digests`), and its run
+  writes nothing when a certificate is not what was reviewed
+  (`ops.ErrInputChanged`).
+- **Retry.** A request step signs again with the key it created
+  (`keyOf`, `ops.CreateCSRRequest.KeyID`): no second key. A root step
+  makes another key, since the library makes the key and signs in one
+  call; with a label without `ops.LabelSuffix` the review is
+  `ErrLeftOverKey` until the left-over key is destroyed. A step that ran
+  replaces its files (`Force`). A key the provider could not identify has
+  no ID, and a request makes another; it can be destroyed only outside the
+  session.
+- The checks of a request (`requestChecks`): the request parses and its
+  signature verifies, it is for the new key, `KeyInfo` of the key has the
+  label, the type and the size that were asked, and is neither
+  extractable nor readable when the token reports it, with the attributes
+  of U5 in the details (`keyInfoCheck`, `protection`), and the
+  key file has the `pkcs11:` URI of the key (`keyRefCheck`); a key in plain
+  passes the last two by saying so. A root adds the certificate, that it
+  is signed by its own key and has its subject as its issuer, and that it
+  is for the new key (`rootChecks`). A signing: the certificate, that it is
+  for the key of the request, that the issuer signed it, and that the
+  certificates after it are the chain (`signingChecks`). The comparison
+  with `expect.json` is M5.5.
+- `Close` checks once more and seals (`core.seal`); a failed check is
+  `ErrCheck` and the session stays open. A request session reads the key
+  of every result back from its provider, or from its file, and compares
+  it with the request and the certificate (`readBack`). A signing session
+  verifies the chain of each certificate with the `certutil` bundler, to a
+  root of the plan or to the certificate of a CA from outside it, which is
+  trusted as it is (`anchors`, `chainCheck`). `Abort` seals as aborted.
+- A signing session takes its inputs before its evidence is created
+  (`readInput`, `takeFiles`): sealed sessions (`manifest.json`, closed, of
+  a plan with the same name), and from their `out/` the request and the
+  key reference of each signing and of each issuer, from a request
+  session only, and the certificates of the issuers up to the root and of
+  a bundle that it does not sign itself, from a request or a signing
+  session. A file that is in two inputs, or that is needed and in none, is
+  `ErrInput`. Then it records each session (`input`) and copies each file
+  to `in/`, read through the folder of its session and checked against
+  its manifest; a copy that fails aborts the new session. A key in plain
+  of an issuer (a plan in memory) is not copied: the signing reads it in
+  the folder of its session (`SigningSession.plainKeys`), after its
+  digest is checked against the manifest (`checkPlainKey`), and the
+  review pins that digest. The
+  issuer of a signing is a root (`in/`), a signing of this session
+  (`out/`) or of another (`in/`), or a CA from outside the plan (its files
+  in `plan/`); `chain` lists the issuers without the root
+  (`chainFiles`). A key reference of the request of a certificate goes
+  into `step.finish`, and so into the handover.
+- `Log` and `Streams` are the log and the standard streams of the
+  evidence, which the program points `xlog` and the file descriptors at
+  while the session is open (M6). The engine does not.
+- A test fails a step at a point (`core.fault`: `approval`, `start`,
+  `run`, `files`, `checks`, `finish`); `faults_test.go` fails the
+  provider too.
+
 ### `internal/evidence`
 
 The record of a ceremony session (ceremony.md, section 7). No Bubble Tea,
 no provider and no signature. It is below `ceremony`, whose engine (PLAN.md,
-M5.4) writes it; nothing but the plan digest uses it yet. Resuming (M5.7)
-and verifying (M5.8) a session are not built.
+M5.4) writes it. Resuming (M5.7) and verifying (M5.8) a session are not
+built.
 
 - `Create(Options)` makes `<type>-<UTC time>-<name>` with mode 0700 in a
   folder that exists, and in it `plan/` (the files of a `ceremony.Report`,
@@ -1630,7 +1736,16 @@ One typed operation for each command of `hsm-tool hsm key` and
   name of the operation and the request as JSON) and is used once. The
   zero value, the approval of another request, and one that was used give
   `ErrNotApproved` before a provider is touched. A call that is refused
-  does not use the approval up. A request with text that is not UTF-8 is
+  does not use the approval up. `Approval.Check` says the same without
+  using it: a ceremony records the approval before the call that uses it.
+- `CreateCSRRequest.KeyID` signs a request with a key that exists in the
+  place of a new one: the key of a request step that failed after its key
+  was made. The review describes the key (`keyThatExists`, a
+  `cryptoprov.KeyManager`), which keeps its label and has the type and
+  the size of the profile (`sameKind`); not with `Plain`.
+  `SignCSRRequest.Chain` are files with certificates written after the
+  certificate, read and pinned as the other inputs (`roleChain`), and
+  shown in `SignReview.Chain`. A request with text that is not UTF-8 is
   not valid and has no digest (`checkText`): JSON writes every such byte
   the same way, so two requests would have one digest.
 - A file that is read at the signature must have the digest of the review
@@ -1639,50 +1754,53 @@ One typed operation for each command of `hsm-tool hsm key` and
   MiB, looked at again when it is open, and read into one buffer
   (`readInput`): the content of a key file is cleared after use.
 - **A CA configuration is its file and nothing else** (`inputs.config`),
-  so that the digest of the file stands for it. The library loads it from
-  the path and would complete it from other places; `ops` refuses a path
-  the library would change (a variable or a `~`) and a configuration with
-  a value from a file or a store of secrets (`outside`: `file://`,
-  `secret://`, also behind a variable). A variable of the environment in a
-  value is replaced, as the library does. The file is read before and
-  after the library loads it and taken only when it was the same both
-  times; a file that is changed and changed back in between is not
-  noticed, since the library has no call that takes the content. A file
-  the library fails on with a panic is an error (`loadConfig`), and so is
-  a profile that is empty.
+  so that the digest of the file stands for it. The file is read once,
+  and its content goes to the library (`pkiconf.ParseCAConfig`, over
+  `authority.ParseConfig`, U8 of `xpki`): the path is not given to the
+  library, so a variable or a `~` in it is not replaced and no other file
+  is read. A value the library would take from a file or a store of
+  secrets (`file://`, `secret://`, also behind a variable) is refused
+  with `pkiconf.OutsideValueError`; a value under a key the library does
+  not read is not taken, and is not refused. A variable of the
+  environment in a value is replaced, as the library does. A file the
+  library fails on with a panic is an error, and so is a profile that is
+  empty.
 - **The review of a certificate is the certificate** (`preview.go`,
-  `signPlan.try`, `planRoot`; DESIGN.md, section 4.2). It is signed in
-  the memory of the program by a `pkiconf.Preview`, with the calls of the
-  library the operations make, so no key of a provider signs before the
-  approval, and what the library refuses is the error of the review:
-  - `ReviewSign` signs the request file with a key that stands in for the
-    key of the CA (`pkiconf.Preview.StandIn`, with the signature algorithm
-    of the real key: `csr.DefaultSigAlgo`). The certificate differs from
-    the one the key of the CA signs in its serial number and its
-    signature, and in its dates when the minute changes in between.
-  - `planRoot` makes the root in memory (`Preview.Root`) with a key of the
-    kind the CSR profile asks for, in the review and again in
+  `signPlan.try`, `planRoot`; DESIGN.md, section 4.2). The library makes
+  it without a signature (U9 of `xpki`), with the calls of the library
+  the operations make, so no key signs before the approval, and what the
+  library refuses is the error of the review (`libraryPreview`, with
+  `previewFailed`; a panic is an error):
+  - `ReviewSign` asks the issuer that `SignCSR` signs with
+    (`authority.Issuer.Preview`, the same `signRequest`): the library
+    takes the public key of the CA and signs nothing. The certificate
+    differs from the one the key of the CA signs in its serial number and
+    its signature, which is empty, and in its dates when the minute
+    changes in between. A CA of any key is reviewed: no key is made for a
+    review.
+  - `planRoot` asks `authority.PreviewRoot`, in the review and again in
     `CreateRoot`, before the key is made: a request no review has seen
-    makes no key for a root the library refuses.
-  - `ReviewIssue` signs, with the stand-in, a request that is made in
-    memory of the CSR profile (`checkIssuer`): a rule of the profile about
-    the key or the names is found before the key of the request is made.
-    That certificate is not shown.
+    makes no key for a root the library refuses. The key of that
+    certificate is one nobody has the private key of.
+  - `ReviewIssue` makes a request of the CSR profile with a key in memory
+    (`pkiconf.Preview.Request`; the library checks the signature of a
+    request) and asks the issuer about it (`checkIssuer`): a rule of the
+    profile about the key or the names is found before the key of the
+    request is made. That certificate is not shown.
   - `CertPreview` has the description of the certificate (`CertInfo`),
     its text as `CertInfo` of Inspect prints one with every extension
-    (`print.Certificate`), and its PEM. It is never written.
+    (`print.Certificate`), and its PEM, with an empty signature. It is
+    never written.
   - A profile that sets an extension as bytes is signed, whatever the
-    extension. A CA whose key no key in memory stands in for is not signed
-    with (`pkiconf.ErrNoStandIn`).
-  - The library logs every certificate it signs, the one of a review
-    too. `logPreview` logs a line with the same serial number
-    (`status=previewed`, `written=false`), so that the log does not read
-    as if a certificate was issued.
+    extension.
+  - The library logs no certificate for a review: it logs the ones it
+    signs (`TestReviewSignsNothing`).
   - The tests compare the whole certificate with its review (`agrees` in
     `review_test.go`: the subject, the issuer, the key, the algorithms,
     every extension in its order with its value, and the text), and count
     the signatures of the key of a CA: none at a review, one at
-    `SignCSR` (`rules_test.go`).
+    `SignCSR` (`rules_test.go`); with the key of the CA on the SoftHSM
+    token as well (`TestSoftHSMReview`).
   - Not shown: the dates of the certificate that is signed, which are of
     its own minute. The estimate of M3a.1 with the clock of the `Runner`
     is gone: the dates of a review are those of the certificate the
@@ -1973,6 +2091,7 @@ destroys them at its end.
 | Provider session                 | `internal/provider/provider_test.go`, `module_test.go`, `module_held_test.go`                    | The in-memory provider and the token of `providertest`; the gated files open SoftHSM and local-kms. `TestModuleIsLoadedAsItWasChecked` changes the path of a module between the check and the load (a file renamed over it, a link changed, the file removed): the file that was checked is loaded; a file that is written into gives no tokens. `TestHeldModule`: the name of the open file and the copy; the gated `TestSoftHSMModuleTokens` loads SoftHSM under both                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Configuration files              | `internal/pkiconf/*_test.go`                                                                     | A test for each rule of DESIGN.md, section 6.1, on files in a temporary folder; the attributes AWS KMS refuses against its loader (`providerconf_aws_test.go`), the key ring against the loader of Cloud KMS (`providerconf_gcp_test.go`); no PIN in a finding; a configuration of each kind written and read with `cryptoprov.LoadTokenConfig` and `loader.Load` (`TestWizardConfigurationLoads`), and opened with the token of `providertest`; a crypto configuration changed with its comments kept, and written from its values when it cannot be; the save: a file that exists, one that changed after the plan, the `.bak` copy, mode 0600; the lint of profiles (`profile_test.go`): the `trustyca` profiles of 2026-12-08 give one error for each key in capitals (`TestTrustyCAProfiles`), a test for each rule of DESIGN.md, section 7.1, every profile the library refuses named in every run, a value from another file not read (`TestCAConfigOutsideValue`), the steps of the `trustyca` bootstrap paired with its profiles; the preview (`preview_test.go`): the chain of `trustyca` previewed and verified, the profile with `O:` in capitals previewed without an organization, what a profile refuses, a request that exists; the stand-in of an issuer (`standin_test.go`): one request signed by a key and by its stand-in, for RSA, ECDSA and ML-DSA keys, gives the same certificate but for the serial number and the signature. `TestPreviewIsTheCertificate` in `internal/ops/preview_test.go` compares every preview with the certificate `CreateRoot` and `SignCSR` make of the same files; editing (`editfile_test.go`): every `trustyca` profile with one field changed differs in one line (`TestEditTrustyCAProfiles`), keys and list items added and removed with comments, empty lines and line ends kept, what is written from the tree and why, JSON in the order and the indentation of the file, a value with an escape sequence, the save with its copy, its mode and a file that changed. `files_test.go`: the backup of a configuration others could read is for the owner (`TestBackupIsNotForOthers`, `TestBackupOfAPlan`); a save whose second file fails takes the first back (`TestSaveIsAllOrNothing`, which fails the rename of the package and does not run in parallel); `TestStagedFile` |
 | Ceremony plan                    | `internal/ceremony/*_test.go`, `internal/pkiconf/tree_test.go`, `redact_test.go`                 | A plan in a temporary folder with a crypto configuration of three providers, a CA configuration and CSR profiles, which has no finding; `TestRules` changes it once for each rule of ceremony.md, section 4, and compares the rule, the severity, the line and the message, and that nothing else is found; a CA that is not in the plan (`TestExternalIssuer`); the plan of ceremony.md with the profiles of `ops/testdata/trustyca` (`TestExamplePlan`); the digest against the listing of `sha256sum`, changed by every file the plan names and by no other, and the same for a plan and its copy without the PIN (`digest_test.go`). Every check of the fixture asserts that no finding and no file of a report has the PIN, and that a message is one line                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Ceremony sessions | `internal/ceremony/session_test.go`, `guard_test.go`, `faults_test.go`, `inputs_test.go`, `internal/ops/retry_test.go` | A plan of a root, two issuing CAs and a bundle on a token of `providertest.HSM` (`newEngine`), with a clock a second later at each call. `TestCeremony` runs a request session and a signing session to their seals and asserts that the only certificate of the request session is the root, signed by the key its step created, and that the signing session has no `key.created`. The guard keeps the interfaces of a provider and refuses what its session may not do (`TestSigningGuard`, `TestRequestGuard`), and so do the runners of the sessions with a reviewed and approved request (`TestSigningSessionCreatesNoKey`, `TestRequestSessionLoadsNoKey`). `TestNoSignatureWithoutApproval`. `faultyProviders` fail the token at `generate`, `identify`, `export`, `getkey`, `sign` and `keyinfo`, and `core.fault` fails the engine at each of its points: every point of a root, a request and a signing step is failed once, then the step runs again to the close, or the session is aborted (`TestRootFaults`, `TestRequestFaults`, `TestSigningFaults`). A plan in memory with a key in plain, a CA and a request from outside the plan, the inputs that are refused, and the options that are refused (`inputs_test.go`). In `ops`: `Approval.Check`, a request signed again with its key, and a chain (`retry_test.go`) |
 | Plan templates                   | `internal/ceremony/template_test.go`, `draft_test.go`                                            | A site in a temporary folder: a crypto configuration with a token and a KMS, the certificate and the key reference of a CA. Each template gives a draft without a finding, whose files are compared with golden files (`testdata/templates`, `go test ./internal/ceremony -update`), and the folder it writes is checked again: the same plan, files and digest, modes 0700 and 0600; `issue` makes every certificate of the plan with `pkiconf.Preview`, until the rehearsal does. Values YAML would read as something else come back as they were typed (`TestDraftValues`); a file that is not what it is taken for, a key in plain among them, is not copied and is in no error (`TestDraftNotCopied`); a PIN of a copied token configuration is in the copy and in nothing that is shown; a key reference with a PIN is not copied; a save that fails leaves nothing, and a draft that was changed after its check is not written (`TestDraftSave`); a link, a folder or a file that is in the new folder already, and a path that leaves it (`TestWriteInto`, `TestOpenMade`). `TestKeyURIWithAPIN` in `lint_test.go`: a `pin-value` in the query or in the path of the URI of a key is an error, is redacted, and leaves a report without files                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Evidence of a session              | `internal/evidence/*_test.go` | Sessions in a temporary folder with a clock of the test; the transcript, the manifest, the report and the handover are golden files (`go test ./internal/evidence -update`). `chain` reads a transcript without the code of the package, and every anchor is compared with the log. `TestNoPIN` searches every file of a session for a PIN that is written in a configuration and one that is typed, after a library printed and logged both. A transcript whose file fails (`failing`): a part of a record, a sync, a truncation; a seal that fails at each file and is repeated (`TestSealAgain`); files that were changed or that no record names (`TestNotClosed`, `TestStrays`); another folder at the name of the session (`TestCreateErrors`); a pointer as an entry (`TestEntryValues`); a descriptor that still writes after the seal (`TestSealedFilesStay`); hostile text in the report (`TestHostileReport`) |
 | Operations                       | `internal/ops/ops_test.go`, `certs_test.go`, `review_test.go`, `rules_test.go`, `inputs_test.go` | Table tests on the in-memory provider and a provider that answers in pages; `ops_pkcs11_test.go` on SoftHSM (gated). `certs_test.go`: the approval (missing, of another request, used twice); the development hierarchy of `trustyca` from the files in `testdata/trustyca`, the root with `CreateRoot`; a file that changes after the review; the key of a CA in a token with another serial. `review_test.go`: certificates signed with profiles that take, add and leave out what a request has and that set extensions as bytes, the whole of each compared with its review (`TestReviewIsTheCertificate`, `agrees`); a request and a root the library refuses, refused before a key is made; `rules_test.go`: a rule of a profile about the key and the names, found at the review of a root, of a signature and of a certificate issued in a row, with no key made and no signature of the key of the CA, and a CA key nothing stands in for; a session that changes between a review and its operation; a file that cannot be written when the key exists; text that is not UTF-8; requests of another program with a name twice and with a name that is not valid, the second also given to the library; output files that are input files, by name and by a link. `inputs_test.go`: a CA configuration with a value from another file, which is never read; a path the library would change; a file the library panics on                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |

@@ -1,17 +1,15 @@
 package ops
 
 import (
-	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/cockroachdb/errors"
-	"github.com/effective-security/x/configloader"
-	libpath "github.com/effective-security/x/fileutil/resolve"
 	"github.com/effective-security/xpki/v2/authority"
+
+	"github.com/effective-security/xpkitui/internal/pkiconf"
 )
 
 // maxInput is the largest input file of an operation: a profile, a
@@ -139,95 +137,22 @@ func (in *inputs) read(path string) ([]byte, error) {
 	return data, nil
 }
 
-// outside returns a value of a configuration that the loader of the
-// library would take from another place than the file: from a file the
-// value names (file://) or from a store of secrets. It is empty when there
-// is none. The loader replaces the variables of the environment first, so
-// the value is looked at before and after that.
-func outside(node any) string {
-	switch v := node.(type) {
-	case string:
-		for _, source := range []string{configloader.FileSource, configloader.SecretSource} {
-			if strings.Contains(v, source) || strings.Contains(os.ExpandEnv(v), source) {
-				return v
-			}
-		}
-	case []any:
-		for _, item := range v {
-			if found := outside(item); found != "" {
-				return found
-			}
-		}
-	case map[string]any:
-		for key, item := range v {
-			if found := cmp.Or(outside(key), outside(item)); found != "" {
-				return found
-			}
-		}
-	case map[any]any:
-		for key, item := range v {
-			if found := cmp.Or(outside(key), outside(item)); found != "" {
-				return found
-			}
-		}
-	}
-	return ""
-}
-
-// loadConfig calls the loader of the library, which fails on some files
-// with a panic: a profile that is null in the file is one.
-func loadConfig(path string) (cfg *authority.Config, err error) {
-	defer func() {
-		if p := recover(); p != nil {
-			cfg, err = nil, errors.Errorf("the library can not load it: %v", p)
-		}
-	}()
-	return authority.LoadConfig(path)
-}
-
-// config loads a CA configuration as the library does, which reads the
-// file itself. The file is read before and after that: the configuration
-// is taken only when the file had the same content both times. A file that
-// is changed and changed back in between is not noticed; the library has
-// no call that takes the content.
-//
-// Only the file decides what the configuration is, so that the digest of
-// the file stands for it. The loader of the library would read another
-// file for a path with a variable or a ~ in it, and would take a value
-// that starts with file:// or secret:// from another place: such a path
-// and such a configuration are refused. A variable of the environment in a
-// value is replaced, as the library does it: the environment is the one of
-// this run, for the review and for the operation.
+// config reads a CA configuration and gives its content to the library
+// (pkiconf.ParseCAConfig), so that the file is read once and only the file
+// decides what the configuration is: the digest of the file stands for it.
+// A value the library would take from another place, a file the value
+// names (file://) or a store of secrets (secret://), is refused. A variable
+// of the environment in a value is replaced, as the library does it: the
+// environment is the one of this run, for the review and for the
+// operation.
 func (in *inputs) config(path string) (*authority.Config, error) {
-	if libpath.ExpandPath(path) != path {
-		return nil, errors.Errorf("CA configuration %s: the path has a variable or a ~, which the library replaces: it would read another file", path)
-	}
-	if _, err := in.read(path); err != nil {
+	data, err := in.read(path)
+	if err != nil {
 		return nil, errors.WithMessage(err, "CA configuration")
 	}
-	before := in.seen[path]
-
-	var tree any
-	if err := configloader.Unmarshal(path, &tree); err != nil {
-		return nil, errors.WithMessagef(err, "CA configuration %s", path)
-	}
-	if value := outside(tree); value != "" {
-		return nil, errors.Errorf("CA configuration %s: the value %q is taken from another place than this file, which was not reviewed with it", path, value)
-	}
-	cfg, err := loadConfig(path)
+	cfg, err := pkiconf.ParseCAConfig(path, data)
 	if err != nil {
 		return nil, errors.WithMessagef(err, "CA configuration %s", path)
-	}
-	if _, err := in.read(path); err != nil {
-		return nil, errors.WithMessage(err, "CA configuration")
-	}
-	if in.seen[path] != before {
-		return nil, errors.Wrapf(ErrInputChanged, "%s", path)
-	}
-	for name, profile := range cfg.Profiles {
-		if profile == nil {
-			return nil, errors.Errorf("CA configuration %s: the profile %q is empty", path, name)
-		}
 	}
 	return cfg, nil
 }

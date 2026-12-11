@@ -650,7 +650,7 @@ func TestSign(t *testing.T) {
 	assert.NotContains(t, f.files(), "server.pem")
 	// the certificate in full is under the first page
 	full := f.whole(w)
-	assert.Contains(t, full, "by a key that stands in for the key of the CA")
+	assert.Contains(t, full, "with the public key of the CA and did not sign it")
 	assert.Contains(t, full, "   Issuer: C=US, O=example.org, CN=Test Root CA\n")
 	assert.Contains(t, full, "- www.example.org")
 	assert.Contains(t, full, "- server auth")
@@ -1227,7 +1227,7 @@ func TestReviewShowsTheWholeCertificate(t *testing.T) {
 	drawn = tuitest.Plain(strings.Join(lines, "\n"))
 	assert.Contains(t, drawn, "Profile      marked: sets an extension of its own")
 	assert.Contains(t, drawn, "The certificate as the library signs it now.")
-	assert.Contains(t, drawn, "by a key that stands in for the key of the CA")
+	assert.Contains(t, drawn, "with the public key of the CA and did not sign it")
 	assert.Contains(t, drawn, "\n   SKID: 0102\n   Subject:\n   Extensions:\n     - id: 1.2.3.5\n       critical: true\n       content: "+octet)
 	assert.Contains(t, strings.Join(strings.Fields(drawn), ""), "content:"+long,
 		"a long line of the certificate is shown whole, on several lines")
