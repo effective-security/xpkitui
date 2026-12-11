@@ -271,7 +271,8 @@ func TestPreviewRefused(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, rootProfile.SAN, "the profile is not changed")
 
-	// a configuration the library fails on with a panic is an error
+	// a configuration with a profile that is not there is an error of the
+	// library
 	broken := &authority.Config{
 		Profiles: map[string]*authority.CertProfile{
 			"ROOT":  cfg.Profiles["ROOT"],
@@ -282,7 +283,14 @@ func TestPreviewRefused(t *testing.T) {
 	req.Config = broken
 	_, err = p.Root(ctx, req)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "the library fails")
+	assert.Contains(t, err.Error(), "empty profile: empty")
+
+	// a panic of the library is an error
+	err = func() (err error) {
+		defer guard(&err)
+		panic("index out of range")
+	}()
+	require.EqualError(t, err, "the library fails: index out of range")
 
 	// a context that has ended
 	ended, cancel := context.WithCancel(ctx)

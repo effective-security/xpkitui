@@ -15,6 +15,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/effective-security/xpki/v2/cryptoprov"
 
+	"github.com/effective-security/xpkitui/internal/evidence"
 	"github.com/effective-security/xpkitui/internal/filekind"
 	"github.com/effective-security/xpkitui/internal/ops"
 	"github.com/effective-security/xpkitui/internal/pkiconf"
@@ -97,6 +98,9 @@ type LintOptions struct {
 	Redact func(secret string)
 }
 
+// File is one file of a plan, as a session copies it into its evidence.
+type File = evidence.File
+
 // Report is the result of the check of a plan.
 type Report struct {
 	// Path is the file of the plan.
@@ -115,7 +119,7 @@ type Report struct {
 	// read, is not in the folder of the plan, or has a PIN that is not
 	// taken out of it: no file of a report has a PIN.
 	Files []File
-	// Digest is the plan digest: of Files, which are the contents that
+	// Digest is the plan digest (evidence.Digest): of Files, which are the contents that
 	// were checked. It is empty when Files is.
 	Digest string
 }
@@ -245,7 +249,7 @@ func (l *linter) run() (*Report, error) {
 	l.labels()
 	report.Files = l.files()
 	if report.Files != nil {
-		report.Digest = Digest(report.Files)
+		report.Digest = evidence.Digest(report.Files)
 	}
 	report.Findings = l.sorted()
 	return report, nil

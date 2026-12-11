@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "name": "trustyca-prod",
+  "type": "request",
+  "result": "closed",
+  "opened": "2026-12-07T15:02:33Z",
+  "closed": "2026-12-07T15:02:50Z",
+  "tool": {
+    "version": "v0.1.42",
+    "go": "go1.27.5",
+    "build": {
+      "-trimpath": "true"
+    },
+    "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    "providers": [
+      "pkcs11",
+      "aws"
+    ]
+  },
+  "host": {
+    "hostname": "ceremony",
+    "os": "linux/amd64",
+    "user": "operator"
+  },
+  "participants": [
+    {
+      "role": "operator",
+      "name": "Ana"
+    },
+    {
+      "role": "witness",
+      "name": "Rui"
+    }
+  ],
+  "plan_digest": "f1ccd09f390b1659481b5630cd150706d06ce82fcec0d54e2ba287ad0f1526bc",
+  "inputs": [],
+  "transcript": {
+    "records": 17,
+    "head": "e55d7cf90f5ed98a60e9fcdd72519fadccd7f6ce3b4b2ab6568bd901f5705f18"
+  },
+  "results": [
+    {
+      "step": "root",
+      "subject": "CN=TrustyCA Root CA",
+      "serial": "1234567890",
+      "not_after": "2046-12-02T15:00:00Z",
+      "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      "key_uri": "pkcs11:manufacturer=SoftHSM;id=9f3a;type=private"
+    }
+  ],
+  "files": [
+    {
+      "path": "out/trustyca_root.key",
+      "size": 48,
+      "sha256": "4aed276a2564dedee3b72314a81a5845ea6e989d26bd7c170ae8df89157ed7b3"
+    },
+    {
+      "path": "out/trustyca_root.pem",
+      "size": 12,
+      "sha256": "bc5b91f7474e3fd8ed6753d0e1db413274b3eb3d1c8366289a9cc40e654cfd91"
+    },
+    {
+      "path": "plan/ceremony.yaml",
+      "size": 11,
+      "sha256": "09bfcc6a14b83e2192b8673677725c84883ee9cd0c70e45c9ec09daa8f2b2847"
+    },
+    {
+      "path": "plan/rehearsal/expect.json",
+      "size": 18,
+      "sha256": "bab75cb9a9b14975bf5965a4b65a75de6bbdb7a4a8ad5658d7f99a8fc0205e3e"
+    },
+    {
+      "path": "plan/tokens/softhsm.yaml",
+      "size": 16,
+      "sha256": "f174a41dec69dbdd80eb8a723656f2f6727acdfa7bea51efe23ae2e110a0256b"
+    },
+    {
+      "path": "stderr.log",
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "stdout.log",
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "transcript.jsonl",
+      "size": 5146,
+      "sha256": "9d92371233831ccc29e943612a129b869e64e8a0158b0c45f06da9166376def8"
+    },
+    {
+      "path": "xpki.log",
+      "size": 35,
+      "sha256": "ad310a213ffddc2dc1d051ff563070b1e56759616454b33cd2cfccf20dd66e8e"
+    }
+  ]
+}

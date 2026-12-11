@@ -3,8 +3,10 @@
 **Status:** Accepted, 2026-12-08. Implemented on 2026-12-10: the plan, its
 lint and the plan digest (section 4; `internal/ceremony`, PLAN.md, M5.1),
 and the templates of a new plan (section 4, "Templates"; M5.2), without
-the wizard that asks for their answers (M6.1). The rehearsal, the
-sessions, the evidence and the verification are not implemented yet. Part of
+the wizard that asks for their answers (M6.1). Implemented on 2026-12-11:
+the evidence a session leaves (section 7; `internal/evidence`, M5.3),
+without its verification. The rehearsal, the sessions that write the
+evidence and the verification are not implemented yet. Part of
 [DESIGN.md](DESIGN.md), which has the architecture this document builds on.
 
 ## 1. What a ceremony is here
@@ -684,7 +686,7 @@ is written and synced to disk before the action it reports is shown as done.
 
 | Type                             | Recorded when                         | Data                                                                                                                            |
 | -------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `session.open`, `session.resume` | Start and restart                     | Session type, tool version and build, executable digest, host, OS user, plan digest                                             |
+| `session.open`, `session.resume` | Start and restart                     | Session type, steps, tool version and build, executable digest, host, OS user, plan digest                                      |
 | `participant`                    | Preflight                             | Role, name                                                                                                                      |
 | `check`                          | Each check of preflight and of a step | Name, result, details                                                                                                           |
 | `module.confirm`                 | A PKCS#11 module is confirmed         | Path, owner, mode, SHA-256                                                                                                      |
@@ -694,7 +696,7 @@ is written and synced to disk before the action it reports is shown as done.
 | `approval`                       | The approval word was typed           | Step, operation, the key that will sign (for a key that is created: its provider and label), the digest of the approved request |
 | `step.start`                     | After the approval                    | Step, kind, the request (operation and parameters), digests of the input files                                                  |
 | `key.created`                    | The library returned a new key        | Provider, key ID, label, type, size, URI, SHA-256 of the public key                                                             |
-| `file.written`                   | An output file is complete            | Path, size, SHA-256                                                                                                             |
+| `file.written`                   | An output file is complete            | Path, size, SHA-256; that it has a private key                                                                                  |
 | `step.finish`                    | The checks of the step passed         | Subject, key URI; for a certificate also serial, validity and fingerprint                                                       |
 | `step.fail`                      | A step or one of its checks failed    | The error chain; left-over keys                                                                                                 |
 | `key.destroyed`                  | The operator destroyed a key          | Provider, key ID, label                                                                                                         |
@@ -702,7 +704,8 @@ is written and synced to disk before the action it reports is shown as done.
 | `session.close`, `session.abort` | End                                   | Result per step; the reason of an abort                                                                                         |
 
 The **plan digest** is the SHA-256 of a listing of `plan/`: one line
-`<sha256>  <path>` per file, sorted by path.
+`<sha256>  <path>` per file, sorted by path, without
+`rehearsal/expect.json`, which is made after the digest it is bound to.
 
 ### The xpki log
 
@@ -743,6 +746,50 @@ requests and issuing certificates from. `REPORT.md` is the same content for
 people: the participants, the steps with subjects, digests and key URIs, the
 approvals, the left-over and destroyed keys, the transcript head, the
 manifest digest, and signature lines.
+
+#### What the implementation adds
+
+Read from `internal/evidence` on 2026-12-11.
+
+- **Steps.** `session.open` has the version of the format and the IDs of
+  the entries the session runs, in their order. A session is closed when
+  each of them has a `step.finish`; a resume goes on with the first that
+  has none.
+- **Anchors.** A `log.anchor` is written before `step.start`,
+  `step.finish`, `step.fail` and the last record. Without its log a step
+  does not start and does not succeed, and the session is not closed; a
+  failure and an abort are recorded all the same, with a failed check.
+- **The folder.** It is made and opened through the folder of the
+  sessions, and what is opened has to be empty and the operator's, with no
+  mode for others: whoever can write the folder of the sessions could put
+  another folder at its name in between.
+- **Closing.** Before a session is closed, the results, the plan and the
+  transcript are compared with what was recorded, and a difference stops
+  the close until it is put right. So does a file that no record names,
+  such as a private key that was refused and stays where an operation
+  wrote it. An abort does not look: what is there is sealed as it is, and
+  the report names first the files that no record names and which of them
+  have a private key.
+- **The seal.** The report is written before the manifest, so a session
+  with a `manifest.json` is sealed. "Read-only for the program" means that
+  the program writes nothing more; the modes of the files stay 0600.
+- **Redaction.** The texts of the records are redacted as the log is, with
+  one exception: a text that is a SHA-256 stays whole. A short PIN is in a
+  digest by chance, and a digest with a mark in it proves nothing.
+- **The standard streams.** They are searched for the PINs of the run at
+  the seal and written to new files. What a library writes to a descriptor
+  after that is not in the evidence.
+- **Private keys.** A file with a private key is refused, but for one that
+  a request asks for in plain. Its `file.written` says so, and the report
+  names these files before anything else.
+- **The handover.** `out/HANDOVER.md` is written by the session only: a
+  caller cannot write or record a file with that name.
+- **Left-over keys.** A key that a session created, or that a failed step
+  names, and that neither a result has nor the operator destroyed.
+- **The report.** A value from outside the program is between backquotes,
+  with what cannot be seen as an escape: a subject with a line feed in it
+  does not become a line of the report. An aborted session has the reason
+  in its manifest (`reason`).
 
 ### What is never in the evidence
 
