@@ -1,0 +1,8 @@
+# The subject and the key of the CA of the plan acme-prod.
+common_name: Acme CA
+names:
+  - c: US
+    o: Acme
+key:
+  algo: ML-DSA
+  size: 44

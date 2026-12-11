@@ -1,0 +1,8 @@
+# The subject and the key of the Level 1 CA of the plan acme-prod.
+common_name: Acme Level 1 CA
+names:
+  - c: US
+    o: Acme
+key:
+  algo: ML-DSA
+  size: 44

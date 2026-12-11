@@ -1,0 +1,41 @@
+# The plan of a key ceremony (xpkitui), made from the template
+# "issuing-ca": issuing CA under an existing root.
+# The paths are relative to this file, and every file is in this folder.
+version: 1
+name: acme-prod
+description: Issuing CA of Acme
+
+# Where the keys are: a crypto configuration, a token configuration, or inmem.
+crypto: crypto.yaml
+
+# The certificate profiles the roots and the signings name.
+ca_config: ca-config.yaml
+
+# A session writes <prefix><id>.csr, .key and .pem.
+output:
+  prefix: acme-prod_
+
+options:
+  # no request for a CRL, an OCSP response or a certificate during a session
+  network: false
+
+# A request session makes each key and the certificate request the key signs.
+requests:
+  - id: issuing_ca
+    provider: default
+    csr_profile: csr_profile/issuing_ca.yaml
+    key_label: acme-prod_issuing_ca*
+
+# A signing session, in another run, signs each request with the key of its issuer.
+signings:
+  - id: issuing_ca
+    # a CA that is not made by this plan: its certificate, and the pkcs11: URI of its key
+    issuer:
+      cert: issuer/root.pem
+      key: issuer/root.key
+    profile: ISSUING_CA
+
+# A signing session writes the certificates of the CAs into one file, in this order.
+bundles:
+  - id: cabundle
+    certs: [issuing_ca]

@@ -112,7 +112,8 @@ type Report struct {
 	// and every file it names, a crypto configuration with its token
 	// configurations. A PKCS#11 module and the file of a PIN are named
 	// and are no part of a plan. Files is empty when one of them is not
-	// read, or is not in the folder of the plan.
+	// read, is not in the folder of the plan, or has a PIN that is not
+	// taken out of it: no file of a report has a PIN.
 	Files []File
 	// Digest is the plan digest: of Files, which are the contents that
 	// were checked. It is empty when Files is.
@@ -168,6 +169,29 @@ func Lint(path string, opts LintOptions) (*Report, error) {
 	if stat, err := os.Stat(path); err == nil && stat.IsDir() {
 		path = filepath.Join(path, PlanFile)
 	}
+	l := newLinter(path, opts)
+	root, err := os.OpenRoot(l.dir)
+	if err != nil {
+		return nil, errors.Wrapf(err, "open the folder of %s", path)
+	}
+	defer func() { _ = root.Close() }()
+	l.root = root
+	return l.run()
+}
+
+// lintFiles checks a plan that is not written yet: path is the file it
+// will have, and files are the contents of its folder, by their paths in
+// it with "/". Nothing of the folder is read from the disk, so the check
+// is of the plan as it will be (NewDraft).
+func lintFiles(path string, files map[string][]byte, opts LintOptions) (*Report, error) {
+	l := newLinter(path, opts)
+	l.planned = files
+	return l.run()
+}
+
+// newLinter returns the check of the plan at path, which reads nothing
+// yet.
+func newLinter(path string, opts LintOptions) *linter {
 	l := &linter{
 		opts:  opts,
 		now:   opts.Now,
@@ -179,12 +203,12 @@ func Lint(path string, opts LintOptions) (*Report, error) {
 	if l.now.IsZero() {
 		l.now = time.Now()
 	}
-	root, err := os.OpenRoot(l.dir)
-	if err != nil {
-		return nil, errors.Wrapf(err, "open the folder of %s", path)
-	}
-	defer func() { _ = root.Close() }()
-	l.root = root
+	return l
+}
+
+// run reads the plan and checks it.
+func (l *linter) run() (*Report, error) {
+	path := l.path
 	data, err := l.read(path)
 	if err != nil {
 		return nil, err
@@ -262,8 +286,11 @@ type linter struct {
 	path string
 	dir  string
 	root *os.Root
-	tree *pkiconf.Tree
-	plan *Plan
+	// planned are the files of a plan that is not written yet, by their
+	// paths in its folder; with them the folder is not read from the disk.
+	planned map[string][]byte
+	tree    *pkiconf.Tree
+	plan    *Plan
 
 	// cache has every file that was read, by its cleaned path, and order
 	// the paths in the order they were read.
@@ -289,6 +316,10 @@ type linter struct {
 
 	// the issuers of the signings, as they are worked out
 	signers []signer
+
+	// withheld says that a file of the plan has a PIN that is not taken
+	// out of it: the report has no files and no digest.
+	withheld bool
 }
 
 // read returns the content of a file. A file is read once: what a rule
@@ -299,6 +330,8 @@ type linter struct {
 // followed, so nothing from another place gets into a report, its digest
 // or the copy of a session. A file whose path is outside the folder is
 // read to be checked and is no file of the plan: its finding says so.
+// The files of a plan that is not written yet are the planned ones, and
+// one that is not among them does not exist.
 func (l *linter) read(path string) ([]byte, error) {
 	key := filepath.Clean(path)
 	if c, ok := l.cache[key]; ok {
@@ -306,10 +339,15 @@ func (l *linter) read(path string) ([]byte, error) {
 	}
 	var data []byte
 	var err error
-	if rel, ok := l.inPlan(key); ok {
-		data, err = pkiconf.ReadFileIn(l.root, filepath.FromSlash(rel))
-	} else {
+	switch rel, ok := l.inPlan(key); {
+	case !ok:
 		data, err = pkiconf.ReadFile(key)
+	case l.planned != nil:
+		if data, ok = l.planned[rel]; !ok {
+			err = errors.Wrapf(fs.ErrNotExist, "read %s", key)
+		}
+	default:
+		data, err = pkiconf.ReadFileIn(l.root, filepath.FromSlash(rel))
 	}
 	l.cache[key] = content{
 		data: data,
@@ -679,6 +717,10 @@ func (l *linter) ids() {
 // files returns the files of the plan as a session copies them, or nil
 // when one of them was not read or is outside the folder of the plan.
 func (l *linter) files() []File {
+	if l.withheld {
+		// said where the file is named
+		return nil
+	}
 	files := make([]File, 0, len(l.order))
 	for _, path := range l.order {
 		c := l.cache[path]

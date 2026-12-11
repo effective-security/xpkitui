@@ -1,0 +1,28 @@
+# The plan of a key ceremony (xpkitui), made from the template
+# "root": root only.
+# The paths are relative to this file, and every file is in this folder.
+version: 1
+name: acme-prod
+description: Root CA of Acme
+
+# Where the keys are: a crypto configuration, a token configuration, or inmem.
+crypto: crypto.yaml
+
+# The certificate profiles the roots and the signings name.
+ca_config: ca-config.yaml
+
+# A session writes <prefix><id>.csr, .key and .pem.
+output:
+  prefix: acme-prod_
+
+options:
+  # no request for a CRL, an OCSP response or a certificate during a session
+  network: false
+
+# A request session makes a root in one approved step: its key and its self-signed certificate.
+roots:
+  - id: root
+    provider: default
+    csr_profile: csr_profile/root.yaml
+    key_label: acme-prod_root*
+    profile: ROOT

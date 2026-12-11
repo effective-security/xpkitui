@@ -4,6 +4,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -511,6 +512,20 @@ func (l *linter) externalIssuer(e entry, issuer Issuer) *pkiconf.IssuerInfo {
 // the plan. Nothing of the URI but the names of its provider is in a
 // finding.
 func (l *linter) keyURI(e entry, name, text string, line int) {
+	if pins := uriPINs(text); len(pins) > 0 {
+		// before anything else is done with the URI
+		if l.opts.Redact != nil {
+			for _, pin := range pins {
+				l.opts.Redact(pin)
+			}
+		}
+		// the file is a file of the plan, and no copy of the plan has a
+		// PIN: the plan has no files and no digest
+		l.withheld = true
+		l.add(pkiconf.Error, RuleIssuer, line,
+			fmt.Sprintf("%s: the key URI of %q has a PIN (%s): a session copies the files of the plan into evidence that others read", e, name, uriPINValue),
+			fmt.Sprintf("remove %s from the URI: the PIN of a token is asked for when its provider is opened, or named by its token configuration", uriPINValue))
+	}
 	uri, err := cryptoprov.ParsePrivateKeyURI(strings.TrimSpace(text))
 	if err != nil {
 		l.add(pkiconf.Error, RuleIssuer, line,
@@ -533,6 +548,40 @@ func (l *linter) keyURI(e entry, name, text string, line int) {
 				e, uri.Manufacturer(), uri.Model()),
 			"the providers are: "+strings.Join(names, ", "))
 	}
+}
+
+// uriPINValue is the attribute of a pkcs11: URI that holds a PIN (RFC
+// 7512, section 2.4). The library takes it in the query of a URI and, as
+// older versions wrote it, in its path (xpki v2.1.339, cryptoprov/uri.go,
+// read on 2026-12-11).
+const uriPINValue = "pin-value"
+
+// uriPINs returns every PIN a pkcs11: URI has as a pin-value, as it is
+// written and as it reads without its percent escapes. It parses no more
+// than that, so it finds the PIN of a URI the library refuses as well.
+func uriPINs(uri string) []string {
+	rest := strings.TrimSpace(uri)
+	if _, after, ok := strings.Cut(rest, ":"); ok {
+		rest = after
+	}
+	path, query, _ := strings.Cut(rest, "?")
+	var pins []string
+	add := func(segments []string) {
+		for _, segment := range segments {
+			name, value, ok := strings.Cut(segment, "=")
+			if !ok || name != uriPINValue || value == "" {
+				continue
+			}
+			pins = append(pins, value)
+			if plain, err := url.PathUnescape(value); err == nil && plain != value {
+				pins = append(pins, plain)
+			}
+		}
+	}
+	// a value of the path ends at ";" and one of the query at "&"
+	add(strings.Split(path, ";"))
+	add(strings.Split(query, "&"))
+	return pins
 }
 
 // bundles are the rules of the bundles: each has certificates, and each
