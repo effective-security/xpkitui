@@ -1,0 +1,361 @@
+package ceremony
+
+import (
+	"bytes"
+	"cmp"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/cockroachdb/errors"
+	"github.com/effective-security/xpki/v2/certutil"
+	"github.com/effective-security/xpki/v2/oid"
+
+	"github.com/effective-security/xpkitui/internal/evidence"
+	"github.com/effective-security/xpkitui/internal/pkiconf"
+)
+
+// ErrNotRehearsed is a plan without a rehearsal that applies to it: it
+// was not rehearsed, or it changed since.
+var ErrNotRehearsed = errors.New("the plan was not rehearsed")
+
+const (
+	// RehearsalFolder is the folder of the plan a rehearsal writes, and
+	// ExpectFile and DigestFile its files beside the certificates.
+	RehearsalFolder = "rehearsal"
+	ExpectFile      = "expect.json"
+	DigestFile      = "plan.digest"
+	// ExpectVersion is the version of the content of ExpectFile.
+	ExpectVersion = 1
+
+	// LifetimeOfIssuer is the lifetime of a certificate that ends when
+	// its issuer ends.
+	LifetimeOfIssuer = "until its issuer ends"
+
+	// checkRehearsal is the check that a result is what the rehearsal made.
+	checkRehearsal = "rehearsal"
+)
+
+// Expect is what a rehearsal made, which the sessions of the plan must
+// make again (ExpectFile): for each root, request and signing of the plan,
+// its request and its certificate without a key, a serial number or a
+// date.
+type Expect struct {
+	// Version is ExpectVersion.
+	Version int `json:"version"`
+	// Plan is the name of the plan, and PlanDigest the plan digest of
+	// what was rehearsed.
+	Plan       string `json:"plan"`
+	PlanDigest string `json:"plan_digest"`
+	// Entries are the roots, the requests and the signings, in the order
+	// of the plan.
+	Entries []Expectation `json:"entries"`
+}
+
+// Expectation is what the rehearsal made of an entry of the plan: the
+// request of a root or a request, the certificate of a root or a signing.
+type Expectation struct {
+	// ID and Kind are the ID and the kind of the entry.
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+	// Request and Certificate are what the entry made.
+	Request     *RequestShape `json:"request,omitempty"`
+	Certificate *CertShape    `json:"certificate,omitempty"`
+}
+
+// KeyShape is the kind of a key: its algorithm and size.
+type KeyShape struct {
+	Algorithm string `json:"algorithm"`
+	Size      int    `json:"size"`
+}
+
+// ExtensionShape is an extension: its identifier and criticality.
+type ExtensionShape struct {
+	ID       string `json:"id"`
+	Critical bool   `json:"critical,omitempty"`
+}
+
+// RequestShape is a certificate request without its key: what its
+// profile made of it.
+type RequestShape struct {
+	Subject    string           `json:"subject"`
+	Key        KeyShape         `json:"key"`
+	Names      []string         `json:"names,omitempty"`
+	Extensions []ExtensionShape `json:"extensions,omitempty"`
+}
+
+// CertShape is a certificate without its key, serial number and dates:
+// what its profiles made of it. Lifetime is the time from its start to
+// its end, which a session made on another day has too, or
+// LifetimeOfIssuer for a certificate that ends with its issuer: the
+// library cuts the validity there, and the time to that end depends on
+// the day it is signed.
+type CertShape struct {
+	Subject string   `json:"subject"`
+	Issuer  string   `json:"issuer"`
+	Key     KeyShape `json:"key"`
+	CA      bool     `json:"ca"`
+	// PathLength is the path length of a CA; nil for no limit.
+	PathLength  *int             `json:"path_length,omitempty"`
+	KeyUsage    []string         `json:"key_usage,omitempty"`
+	ExtKeyUsage []string         `json:"ext_key_usage,omitempty"`
+	Names       []string         `json:"names,omitempty"`
+	Extensions  []ExtensionShape `json:"extensions,omitempty"`
+	Lifetime    string           `json:"lifetime"`
+}
+
+// keyShape describes a public key.
+func keyShape(pub any) KeyShape {
+	info, err := certutil.NewKeyInfo(pub)
+	if err != nil {
+		return KeyShape{
+			Algorithm: fmt.Sprintf("%T", pub),
+		}
+	}
+	return KeyShape{
+		Algorithm: info.Type,
+		Size:      info.KeySize,
+	}
+}
+
+// extensionShapes lists extensions in the order they have.
+func extensionShapes(list []pkix.Extension) []ExtensionShape {
+	var out []ExtensionShape
+	for _, ext := range list {
+		out = append(out, ExtensionShape{
+			ID:       ext.Id.String(),
+			Critical: ext.Critical,
+		})
+	}
+	return out
+}
+
+// requestShape describes a certificate request.
+func requestShape(req *x509.CertificateRequest) *RequestShape {
+	return &RequestShape{
+		Subject:    certutil.NameToString(&req.Subject),
+		Key:        keyShape(req.PublicKey),
+		Names:      sanNames(req.DNSNames, req.IPAddresses, req.URIs, req.EmailAddresses),
+		Extensions: extensionShapes(req.Extensions),
+	}
+}
+
+// certShape describes a certificate, and issuer the certificate that
+// signed it; nil for a root.
+func certShape(crt, issuer *x509.Certificate) *CertShape {
+	shape := &CertShape{
+		Subject:     certutil.NameToString(&crt.Subject),
+		Issuer:      certutil.NameToString(&crt.Issuer),
+		Key:         keyShape(crt.PublicKey),
+		CA:          crt.IsCA,
+		KeyUsage:    oid.KeyUsages(crt.KeyUsage),
+		ExtKeyUsage: oid.ExtKeyUsages(crt.ExtKeyUsage...),
+		Names:       sanNames(crt.DNSNames, crt.IPAddresses, crt.URIs, crt.EmailAddresses),
+		Extensions:  extensionShapes(crt.Extensions),
+		Lifetime:    crt.NotAfter.Sub(crt.NotBefore).String(),
+	}
+	if issuer != nil && !crt.NotAfter.Before(issuer.NotAfter) {
+		shape.Lifetime = LifetimeOfIssuer
+	}
+	for _, id := range crt.UnknownExtKeyUsage {
+		shape.ExtKeyUsage = append(shape.ExtKeyUsage, id.String())
+	}
+	if crt.IsCA && (crt.MaxPathLen > 0 || crt.MaxPathLenZero) {
+		n := crt.MaxPathLen
+		shape.PathLength = &n
+	}
+	return shape
+}
+
+// sanNames returns subject alternative names as text, in the order DNS,
+// IP, URI, email.
+func sanNames[IP, URI fmt.Stringer](dns []string, ips []IP, uris []URI, emails []string) []string {
+	out := slices.Clone(dns)
+	for _, ip := range ips {
+		out = append(out, ip.String())
+	}
+	for _, uri := range uris {
+		out = append(out, uri.String())
+	}
+	return append(out, emails...)
+}
+
+// differences lists the fields of two shapes that differ, by their names
+// in ExpectFile: "subject: rehearsed `a`, made `b`".
+func differences(want, got any) []string {
+	fields := func(v any) map[string]json.RawMessage {
+		out := map[string]json.RawMessage{}
+		data, err := json.Marshal(v)
+		if err == nil {
+			_ = json.Unmarshal(data, &out)
+		}
+		return out
+	}
+	w, g := fields(want), fields(got)
+	var names []string
+	for name := range w {
+		names = append(names, name)
+	}
+	for name := range g {
+		if _, ok := w[name]; !ok {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	var out []string
+	shown := func(v json.RawMessage) string {
+		if v == nil {
+			return "nothing"
+		}
+		return "`" + string(v) + "`"
+	}
+	for _, name := range names {
+		if !bytes.Equal(w[name], g[name]) {
+			out = append(out, fmt.Sprintf("%s: rehearsed %s, made %s", name, shown(w[name]), shown(g[name])))
+		}
+	}
+	return out
+}
+
+// parseExpect reads ExpectFile and checks that it is the rehearsal of the
+// plan of a report, with an entry for each root, request and signing.
+func parseExpect(data []byte, r *Report) (*Expect, error) {
+	if r == nil || r.Plan == nil || r.Digest == "" {
+		return nil, errors.Wrap(ErrPlanBlocked, "the plan was not read")
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var e Expect
+	if err := dec.Decode(&e); err != nil {
+		return nil, errors.Wrapf(ErrNotRehearsed, "%s cannot be read: %s", ExpectFile, err.Error())
+	}
+	// one value, and nothing after it but white space
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.Wrapf(ErrNotRehearsed, "%s has more than one value", ExpectFile)
+	}
+	switch {
+	case e.Version != ExpectVersion:
+		return nil, errors.Wrapf(ErrNotRehearsed, "%s has the version %d, and %d is read", ExpectFile, e.Version, ExpectVersion)
+	case e.Plan != r.Plan.Name:
+		return nil, errors.Wrapf(ErrNotRehearsed, "the rehearsal is of the plan %q", e.Plan)
+	case e.PlanDigest != r.Digest:
+		return nil, errors.Wrapf(ErrNotRehearsed, "the plan changed since its rehearsal: the plan digest was %s, and it is %s",
+			e.PlanDigest, r.Digest)
+	}
+	for _, en := range r.Plan.entries() {
+		if en.kind == KindBundle {
+			continue
+		}
+		want := expected(&e, en.id, en.kind)
+		switch {
+		case want == nil:
+			return nil, errors.Wrapf(ErrNotRehearsed, "the rehearsal has no %s %q", en.kind, en.id)
+		case en.kind != KindSigning && want.Request == nil,
+			en.kind != KindRequest && want.Certificate == nil:
+			return nil, errors.Wrapf(ErrNotRehearsed, "the rehearsal of %s %q is not whole", en.kind, en.id)
+		}
+	}
+	return &e, nil
+}
+
+// expected returns the expectation of an entry; nil when there is none.
+func expected(e *Expect, id, kind string) *Expectation {
+	if e == nil {
+		return nil
+	}
+	at := slices.IndexFunc(e.Entries, func(x Expectation) bool { return x.ID == id && x.Kind == kind })
+	if at < 0 {
+		return nil
+	}
+	return &e.Entries[at]
+}
+
+// rehearsalCheck compares what a step made with what its rehearsal made:
+// the request, the certificate, or both; issuerFile is the certificate of
+// the issuer of a signing, empty for a root. Nothing when the plan was not
+// rehearsed.
+func (c *core) rehearsalCheck(st *stepState, requestFile, certFile, issuerFile string) []evidence.Check {
+	if c.expect == nil {
+		return nil
+	}
+	want := expected(c.expect, st.ID, st.Kind)
+	if want == nil {
+		return []evidence.Check{passed(checkRehearsal, errors.Errorf("the rehearsal has no %s %q", st.Kind, st.ID), "")}
+	}
+	var diff []string
+	if requestFile != "" {
+		req, err := readRequest(requestFile)
+		if err != nil {
+			return []evidence.Check{passed(checkRehearsal, err, "")}
+		}
+		for _, d := range differences(want.Request, requestShape(req)) {
+			diff = append(diff, "request "+d)
+		}
+	}
+	if certFile != "" {
+		crt, _, err := readCert(certFile)
+		var issuer *x509.Certificate
+		if err == nil && issuerFile != "" {
+			issuer, _, err = readCert(issuerFile)
+		}
+		if err != nil {
+			return []evidence.Check{passed(checkRehearsal, err, "")}
+		}
+		for _, d := range differences(want.Certificate, certShape(crt, issuer)) {
+			diff = append(diff, "certificate "+d)
+		}
+	}
+	var err error
+	if len(diff) > 0 {
+		err = errors.Newf("not as rehearsed: %s", strings.Join(diff, "; "))
+	}
+	return []evidence.Check{passed(checkRehearsal, err, "as rehearsed")}
+}
+
+// ReadRehearsal returns ExpectFile of the rehearsal of the plan of a
+// report, as a session takes it (Options.Rehearsal). It is ErrNotRehearsed
+// when the plan has no rehearsal, or when the plan changed since: its
+// digest is not the one of the plan that was rehearsed. The folder of the
+// rehearsal is read through the folder of the plan: a link that leads out
+// of it is not followed.
+func ReadRehearsal(r *Report) ([]byte, error) {
+	if r == nil || r.Plan == nil || r.Digest == "" {
+		return nil, errors.Wrap(ErrPlanBlocked, "the plan was not read")
+	}
+	root, err := os.OpenRoot(filepath.Dir(r.Path))
+	if err != nil {
+		return nil, errors.WithMessage(err, "open the folder of the plan")
+	}
+	defer func() { _ = root.Close() }()
+	read := func(name string) ([]byte, error) {
+		data, err := pkiconf.ReadFileIn(root, path.Join(RehearsalFolder, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, errors.Wrapf(ErrNotRehearsed, "%s has no %s", filepath.Dir(r.Path), path.Join(RehearsalFolder, name))
+		}
+		return data, errors.WithMessagef(err, "read %s", path.Join(RehearsalFolder, name))
+	}
+	digest, err := read(DigestFile)
+	if err != nil {
+		return nil, err
+	}
+	if got := strings.TrimSpace(string(digest)); got != r.Digest {
+		return nil, errors.Wrapf(ErrNotRehearsed, "the plan changed since its rehearsal: the plan digest was %s, and it is %s",
+			cmp.Or(got, "empty"), r.Digest)
+	}
+	data, err := read(ExpectFile)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := parseExpect(data, r); err != nil {
+		return nil, err
+	}
+	return data, nil
+}

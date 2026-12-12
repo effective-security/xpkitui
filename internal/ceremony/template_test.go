@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/effective-security/xpkitui/internal/logcapture"
 	"github.com/effective-security/xpkitui/internal/pkiconf"
 	"github.com/effective-security/xpkitui/internal/provider"
 )
@@ -369,6 +370,35 @@ func TestTemplatePlans(t *testing.T) {
 					assert.Equal(t, pathLen == 0, cert.MaxPathLenZero, id)
 				}
 			}
+
+			// the plan is rehearsed: the sessions make its CAs in memory
+			rehearsal, err := Rehearse(context.Background(), report, RehearseOptions{
+				Folder:   t.TempDir(),
+				Redactor: &logcapture.Redactor{},
+				Clock:    func() time.Time { return testNow },
+			})
+			require.NoError(t, err)
+			rehearsed := map[string]*CertShape{}
+			for _, x := range rehearsal.Expect.Entries {
+				if x.Certificate != nil {
+					rehearsed[x.ID] = x.Certificate
+				}
+			}
+			assert.Len(t, rehearsed, len(want.pathLen))
+			for id, pathLen := range want.pathLen {
+				crt := rehearsed[id]
+				require.NotNil(t, crt, id)
+				assert.True(t, crt.CA, id)
+				assert.Equal(t, certutil.NameToString(&certs[id].Subject), crt.Subject, id)
+				if pathLen < 0 {
+					assert.Nil(t, crt.PathLength, id)
+				} else {
+					require.NotNil(t, crt.PathLength, id)
+					assert.Equal(t, pathLen, *crt.PathLength, id)
+				}
+			}
+			_, err = ReadRehearsal(report)
+			require.NoError(t, err)
 		})
 	}
 }
@@ -509,6 +539,21 @@ func TestTemplateInMemory(t *testing.T) {
 			require.NoError(t, err)
 			assertModes(t, d)
 			issue(t, d.Dir)
+
+			// the rehearsal writes no key, though the plan keeps its keys
+			// in plain
+			rehearsal, err := Rehearse(context.Background(), d.Report, RehearseOptions{
+				Folder:   t.TempDir(),
+				Redactor: &logcapture.Redactor{},
+				Clock:    func() time.Time { return testNow },
+			})
+			require.NoError(t, err)
+			assert.Len(t, rehearsal.Expect.Entries, len(want.roots)+len(want.requests)+len(want.signings))
+			list, err := os.ReadDir(rehearsal.Dir)
+			require.NoError(t, err)
+			for _, f := range list {
+				assert.False(t, strings.HasSuffix(f.Name(), ".key"), f.Name())
+			}
 		})
 	}
 }

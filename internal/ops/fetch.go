@@ -298,6 +298,9 @@ func (r *Runner) FetchCRL(ctx context.Context, req *FetchCRLRequest) (*FetchCRLR
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
+	if err := r.online("fetch a CRL"); err != nil {
+		return nil, err
+	}
 	targets := req.Targets()
 	if len(targets) == 0 {
 		return nil, errors.Wrap(ErrNothingToFetch, "no CRL distribution point in the selected certificates")
@@ -488,6 +491,9 @@ func (r *FetchOCSPResult) Documents() []Document {
 // (ErrNothingToFetch), and when its issuer is not found.
 func (r *Runner) FetchOCSP(ctx context.Context, req *FetchOCSPRequest) (*FetchOCSPResult, error) {
 	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	if err := r.online("ask an OCSP responder"); err != nil {
 		return nil, err
 	}
 	subject := certutil.NameToString(&req.Cert.Subject)

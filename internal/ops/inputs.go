@@ -26,6 +26,9 @@ var (
 	// ErrInputChanged is the cause when an input file is not the one the
 	// operator was shown any more.
 	ErrInputChanged = errors.New("an input file changed after the request was reviewed")
+	// ErrOffline is an operation that reaches a network, of a runner that
+	// reaches none (Options.Offline).
+	ErrOffline = errors.New("the network is off for this session")
 )
 
 // inputs reads the files a request names. In a review it notes the SHA-256

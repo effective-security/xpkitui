@@ -3,6 +3,7 @@ package ceremony
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -69,6 +70,7 @@ func TestSessionOptions(t *testing.T) {
 	opts.Steps = []string{"l2", "l1"}
 	s, err := NewRequestSession(opts)
 	require.NoError(t, err)
+	pass(t, s)
 	steps := s.Steps()
 	require.Len(t, steps, 2)
 	assert.Equal(t, "l1", steps[0].ID, "the order of the plan")
@@ -213,11 +215,10 @@ signings:
     chain: true
 `
 
-// TestInMemoryCeremony runs a plan on the provider in memory: every key is
-// in plain in its file, and a signing session takes the key of its issuer
-// as a file.
-func TestInMemoryCeremony(t *testing.T) {
-	t.Parallel()
+// newInMemoryEngine is the engine of inMemoryPlan, on the provider in
+// memory.
+func newInMemoryEngine(t *testing.T) *engine {
+	t.Helper()
 	e := newEngine(t, false)
 	e.write(PlanFile, inMemoryPlan)
 	e.write("csr/leaf.yaml", "common_name: localhost\nsan:\n  - localhost\nkey:\n  algo: ECDSA\n  size: 256\n")
@@ -232,6 +233,16 @@ func TestInMemoryCeremony(t *testing.T) {
 	_, err = manager.Open(e.ctx, plan, plan.Confirm())
 	require.NoError(t, err)
 	e.providers = manager.Session()
+	return e
+}
+
+// TestInMemoryCeremony runs a plan on the provider in memory: every key is
+// in plain in its file, and a signing session takes the key of its issuer
+// as a file.
+func TestInMemoryCeremony(t *testing.T) {
+	t.Parallel()
+	e := newInMemoryEngine(t)
+	var err error
 
 	req := e.request()
 	root := next(t, req)
@@ -304,11 +315,11 @@ signings:
     chain: true
 `
 
-// TestSignWithExternalIssuer signs a request from outside the plan with the key of
-// a CA from outside it.
-func TestSignWithExternalIssuer(t *testing.T) {
-	t.Parallel()
-	e := newEngine(t, false)
+// useExternalPlan runs the plan of e to make the files of externalPlan,
+// and checks it: l1 is the CA from outside, and the request of l2 the one
+// from outside.
+func useExternalPlan(t *testing.T, e *engine) {
+	t.Helper()
 	sign := e.signing(sealedRequest(t, e))
 	all(t, sign)
 	_, err := sign.Close(e.ctx)
@@ -329,18 +340,26 @@ func TestSignWithExternalIssuer(t *testing.T) {
 	e.report, err = Lint(filepath.Join(e.planDir, PlanFile), LintOptions{})
 	require.NoError(t, err)
 	require.False(t, e.report.BlocksSession(), text(e.report.Findings))
+}
+
+// TestSignWithExternalIssuer signs a request from outside the plan with the key of
+// a CA from outside it.
+func TestSignWithExternalIssuer(t *testing.T) {
+	t.Parallel()
+	e := newEngine(t, false)
+	useExternalPlan(t, e)
 
 	s := e.signing()
 	res := next(t, s)
 	assert.Equal(t, []string{"out/x_l2.pem"}, res.Files)
 	chain := cert(t, filepath.Join(s.Dir(), "out", "x_l2.pem"))
 	require.Len(t, chain, 2, "the CA from outside is not a root: it is in the chain")
-	_, err = s.Close(e.ctx)
+	_, err := s.Close(e.ctx)
 	require.NoError(t, err)
 	list := records(t, s.Dir())
 	var chainCheck []string
 	for _, r := range ofType(list, evidence.TypeCheck, "") {
-		if r.Step == "" {
+		if r.Step == "" && strings.Contains(string(r.Data), `"name":"chain"`) {
 			chainCheck = append(chainCheck, string(r.Data))
 		}
 	}
@@ -363,8 +382,14 @@ func TestUnknownProvider(t *testing.T) {
 	opts.Redactor = &logcapture.Redactor{}
 	s, err := NewRequestSession(opts)
 	require.NoError(t, err)
+	res, err := s.Preflight(e.ctx, answers(t, s))
+	require.NoError(t, err)
+	assert.False(t, res.Passed)
+	providers := res.Checks[slices.IndexFunc(res.Checks, func(c evidence.Check) bool { return c.Name == checkProviders })]
+	assert.Equal(t, evidence.CheckFailed, providers.Result)
+	assert.Contains(t, providers.Details, `provider "AWSKMS" names 0 providers`)
 	_, err = s.Review(e.ctx)
-	require.ErrorContains(t, err, `provider "AWSKMS" names 0 providers`)
+	require.ErrorIs(t, err, ErrPreflight)
 	_, err = s.Abort("the test is over")
 	require.NoError(t, err)
 }
@@ -382,6 +407,7 @@ func TestSessionAfterASigningSession(t *testing.T) {
 	opts.Steps = []string{"l1"}
 	first, err := NewSigningSession(opts)
 	require.NoError(t, err)
+	pass(t, first)
 	all(t, first)
 	_, err = first.Close(e.ctx)
 	require.NoError(t, err)
@@ -390,6 +416,7 @@ func TestSessionAfterASigningSession(t *testing.T) {
 	opts.Steps = []string{"l2", "cabundle"}
 	second, err := NewSigningSession(opts)
 	require.NoError(t, err)
+	pass(t, second)
 	for _, name := range []string{"t_l1.pem", "t_root.pem", "t_l1.key", "t_l2.csr"} {
 		assert.FileExists(t, filepath.Join(second.Dir(), "in", name))
 	}

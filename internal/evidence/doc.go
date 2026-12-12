@@ -33,8 +33,17 @@
 // refused, but for one the plan asks for in plain (Session.AddPlainKey),
 // and then the report says so first.
 //
-// The package reads no provider and signs nothing. Resuming a session and
-// verifying a sealed one are not built yet (PLAN.md, M5.7 and M5.8).
+// Resume opens again the folder of a session that was not sealed when the
+// program stopped: the chain of its transcript is checked, a last record
+// that was not written whole is taken out, the plan and the log are
+// compared with the transcript, and a session.resume record says that the
+// session goes on. The records are given to the caller first
+// (ResumeOptions.Check), and nothing is written when a check fails. The
+// program that resumes a session is the one that opened it
+// (ErrOtherTool).
+//
+// The package reads no provider and signs nothing. Verifying a sealed
+// session is not built yet (PLAN.md, M5.8).
 //
 // The package does not import Bubble Tea.
 package evidence

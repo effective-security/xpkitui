@@ -291,10 +291,15 @@ func certificate(t *testing.T, name string, ca bool, pathLen int, notAfter time.
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
+	// valid at testNow, when it has not expired then
+	start := notAfter
+	if testNow.Before(start) {
+		start = testNow
+	}
 	template := &x509.Certificate{
 		SerialNumber:          big.NewInt(1),
 		Subject:               pkix.Name{CommonName: name},
-		NotBefore:             notAfter.Add(-24 * time.Hour),
+		NotBefore:             start.Add(-24 * time.Hour),
 		NotAfter:              notAfter,
 		KeyUsage:              x509.KeyUsageDigitalSignature,
 		BasicConstraintsValid: true,

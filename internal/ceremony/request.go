@@ -98,15 +98,22 @@ func (s *RequestSession) reviewRequest(ctx context.Context, st *stepState) (*ops
 		return nil, err
 	}
 	req := &ops.CreateCSRRequest{
-		Plain:      r.PlainKey,
+		// a rehearsal writes no key: its keys stay in its provider
+		Plain:      r.PlainKey && !s.rehearsing,
 		CSRProfile: profile,
 		KeyLabel:   r.KeyLabel,
 		SAN:        r.SAN,
 		Output:     s.output(evidence.OutFolder, st.ID),
 		Force:      st.Attempts > 0,
 	}
-	if !r.PlainKey {
-		if req.Provider, err = s.resolve(r.Provider); err != nil {
+	if !req.Plain {
+		name := r.Provider
+		if r.PlainKey {
+			// a rehearsal keeps the key of a plain_key in memory: the
+			// provider a plain key does not use is not resolved
+			name = ProviderDefault
+		}
+		if req.Provider, err = s.resolve(name); err != nil {
 			return nil, err
 		}
 	}
@@ -120,11 +127,13 @@ func (s *RequestSession) reviewRequest(ctx context.Context, st *stepState) (*ops
 }
 
 // keyOf returns the key a request step created and can sign with: the last
-// one with an ID that was not destroyed.
+// one with an ID and a public key that was not destroyed. A key that its
+// provider did not have when the session was resumed has no public key,
+// and the step makes another.
 func (s *RequestSession) keyOf(st *stepState) *madeKey {
 	keys := s.guard.created()
 	for i := len(keys) - 1; i >= 0; i-- {
-		if k := keys[i]; k.step == st.ID && k.id != "" && !k.destroyed {
+		if k := keys[i]; k.step == st.ID && k.id != "" && k.public != nil && !k.destroyed {
 			return k
 		}
 	}
@@ -197,6 +206,7 @@ func (s *RequestSession) runRequest(ctx context.Context, st *stepState, review *
 
 	key := s.keyFor(out.Key, from)
 	checks := s.requestChecks(ctx, rev.Key, out.Key, out.RequestFile, key)
+	checks = append(checks, s.rehearsalCheck(st, out.RequestFile, "", "")...)
 	if err := s.checks(st, res, checks); err != nil {
 		return res, s.fail(st, res, err)
 	}
@@ -247,6 +257,9 @@ func (s *RequestSession) runRoot(ctx context.Context, st *stepState, review *Rev
 	key := s.keyFor(out.Key, from)
 	checks := s.requestChecks(ctx, rev.Key, out.Key, out.RequestFile, key)
 	crt, err := s.rootChecks(&checks, out.CertificateFile, key)
+	if err == nil {
+		checks = append(checks, s.rehearsalCheck(st, out.RequestFile, out.CertificateFile, "")...)
+	}
 	if err := s.checks(st, res, checks); err != nil {
 		return res, s.fail(st, res, err)
 	}
@@ -552,7 +565,8 @@ func (s *RequestSession) Close(ctx context.Context) (evidence.Seal, error) {
 
 // readBack checks the key of a step that is done against its request and
 // its certificate: a key of a provider as the provider has it now, a key in
-// plain as its file has it.
+// plain as its file has it. A key of a provider that the provider does not
+// have, and whose file has it in plain, is the key of its file.
 func (s *RequestSession) readBack(ctx context.Context, st *stepState) evidence.Check {
 	out := s.output(evidence.OutFolder, st.ID)
 	fail := func(err error) evidence.Check {
@@ -562,6 +576,14 @@ func (s *RequestSession) readBack(ctx context.Context, st *stepState) evidence.C
 	var err error
 	if key := s.resultKey(st); key != nil {
 		pub, err = s.publicNow(ctx, key)
+		if err != nil {
+			// a key of the provider in memory is gone with the program
+			// that made it, when the session was resumed: its file has
+			// it in plain. The file of a key of a token has its URI.
+			if inFile, fileErr := plainPublic(out + ops.ExtKey); fileErr == nil {
+				pub, err = inFile, nil
+			}
+		}
 	} else {
 		pub, err = plainPublic(out + ops.ExtKey)
 	}

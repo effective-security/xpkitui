@@ -5,9 +5,9 @@ Request session, closed.
 | Value to keep | SHA-256 |
 | --- | --- |
 | Transcript head | `e55d7cf90f5ed98a60e9fcdd72519fadccd7f6ce3b4b2ab6568bd901f5705f18` |
-| Manifest digest | `ba6dedb4c5b762b7d480c84ffca89751a13db6b29d0f96bfddf45d646d4ae05e` |
+| Manifest digest | `b48794127f332c8790f7dea5a26345b65766f690d2b195ce5e7049b53ff3eeb4` |
 
-- Opened: `2026-12-07T15:02:33Z`
+- Opened: `2026-12-07T15:02:34Z`
 - Closed: `2026-12-07T15:02:50Z`
 - Plan digest: `f1ccd09f390b1659481b5630cd150706d06ce82fcec0d54e2ba287ad0f1526bc`
 - Transcript: 17 records

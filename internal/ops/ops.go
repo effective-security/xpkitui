@@ -29,6 +29,10 @@ type Options struct {
 	// Now is the clock of the time stamp in a key label; time.Now when
 	// nil.
 	Now func() time.Time
+	// Offline turns the operations that reach a network off: FetchCRL,
+	// FetchOCSP, and ValidateCert with WithAIA or Revocation are
+	// ErrOffline. A ceremony session of a plan without network has it.
+	Offline bool
 }
 
 // Runner runs the operations on the provider session of the program. It
@@ -36,6 +40,7 @@ type Options struct {
 type Runner struct {
 	providers Providers
 	now       func() time.Time
+	offline   bool
 }
 
 // New returns a Runner over the providers of the open session.
@@ -47,7 +52,23 @@ func New(providers Providers, opts Options) *Runner {
 	return &Runner{
 		providers: providers,
 		now:       now,
+		offline:   opts.Offline,
 	}
+}
+
+// Offline reports a runner whose operations reach no network
+// (Options.Offline).
+func (r *Runner) Offline() bool {
+	return r.offline
+}
+
+// online returns ErrOffline for an operation that reaches a network, when
+// the runner is offline.
+func (r *Runner) online(operation string) error {
+	if r.offline {
+		return errors.Wrapf(ErrOffline, "%s", operation)
+	}
+	return nil
 }
 
 // TokenRef selects a token of a provider that has several, which is a

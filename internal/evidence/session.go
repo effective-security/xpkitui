@@ -244,6 +244,8 @@ func Create(opts Options) (_ *Session, err error) {
 	if err != nil {
 		return nil, err
 	}
+	// opened when its first record says, as a resumed session reads it
+	s.openedAt = s.records[0].time
 	return s, nil
 }
 

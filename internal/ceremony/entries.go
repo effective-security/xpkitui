@@ -337,10 +337,12 @@ func meant(name string, known []string, intro string) string {
 	return intro + strings.Join(slices.Sorted(slices.Values(known)), ", ")
 }
 
-// The types of a PEM block with a certificate request.
+// The types of a PEM block with a certificate request, and with a
+// certificate.
 const (
-	pemRequest    = "CERTIFICATE REQUEST"
-	pemNewRequest = "NEW CERTIFICATE REQUEST"
+	pemRequest     = "CERTIFICATE REQUEST"
+	pemNewRequest  = "NEW CERTIFICATE REQUEST"
+	pemCertificate = "CERTIFICATE"
 )
 
 // externalRequest checks the file of a request that does not come from

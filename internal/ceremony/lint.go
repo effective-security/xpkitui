@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -122,6 +123,20 @@ type Report struct {
 	// Digest is the plan digest (evidence.Digest): of Files, which are the contents that
 	// were checked. It is empty when Files is.
 	Digest string
+	// Providers are the providers of the plan, as its crypto configuration
+	// names them, the one "default" names first. None is loaded: a
+	// rehearsal takes their place with its own (Rehearse).
+	Providers []PlanProvider
+}
+
+// PlanProvider is a provider of a plan, as its crypto configuration has it.
+type PlanProvider struct {
+	// Ref is what the provider is found by: its manufacturer and model.
+	Ref provider.Ref
+	// Type is the type of the provider, as its configuration says.
+	Type cryptoprov.ProviderType
+	// Default marks the provider "default" names.
+	Default bool
 }
 
 // siteRules are the rules about the machine a check runs on and not about
@@ -247,6 +262,13 @@ func (l *linter) run() (*Report, error) {
 	l.signings()
 	l.bundles()
 	l.labels()
+	for _, p := range l.providers {
+		report.Providers = append(report.Providers, PlanProvider{
+			Ref:     p.ref,
+			Type:    p.kind,
+			Default: p.isDefault,
+		})
+	}
 	report.Files = l.files()
 	if report.Files != nil {
 		report.Digest = evidence.Digest(report.Files)
@@ -441,6 +463,9 @@ func (l *linter) file(name, what string, line int) (path string, data []byte, ok
 			fmt.Sprintf("%s %q is not in the folder of the plan: a session copies that folder, and the plan digest is of its files", what, name),
 			"copy the file into the folder of the plan and write its path from there")
 		return "", nil, false
+	case reserved(filepath.ToSlash(name)):
+		l.add(pkiconf.Error, RuleFile, line, reservedMessage(what, name), reservedSuggestion)
+		return "", nil, false
 	}
 	path = filepath.Join(l.dir, name)
 	data, err := l.read(path)
@@ -453,6 +478,17 @@ func (l *linter) file(name, what string, line int) (path string, data []byte, ok
 		return "", nil, false
 	}
 	return path, data, true
+}
+
+// reservedSuggestion is what to do with a file in a folder a rehearsal
+// writes.
+const reservedSuggestion = "move the file to another folder of the plan"
+
+// reservedMessage says that a file of a plan is in a folder a rehearsal
+// writes and removes.
+func reservedMessage(what, name string) string {
+	folder, _, _ := strings.Cut(path.Clean(filepath.ToSlash(name)), "/")
+	return fmt.Sprintf("%s %q is in %s/, which a rehearsal writes and replaces", what, name, folder)
 }
 
 // readError says in words why a file was not read.
@@ -588,6 +624,10 @@ func (l *linter) crypto() {
 			l.add(pkiconf.Error, RuleFile, line,
 				fmt.Sprintf("the token configuration %s, which %s names: %s", token, p.Crypto, readError(l.cache[token].err)),
 				"copy the file itself into the folder of the plan")
+		}
+		if rel, ok := l.inPlan(token); ok && reserved(rel) {
+			l.add(pkiconf.Error, RuleFile, line,
+				reservedMessage(fmt.Sprintf("the token configuration that %s names", p.Crypto), rel), reservedSuggestion)
 		}
 		if _, ok := l.inPlan(token); !ok {
 			l.add(pkiconf.Error, RuleFile, line,
