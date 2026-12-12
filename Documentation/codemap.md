@@ -28,6 +28,7 @@ packages.
 | `internal/tui/form/`                                                        | Forms from a declaration: pages, validation, dependent options, files picked in the browser, review page. The only importer of huh                                                                                                                                                                                                                                                                                                                                                                      | yes                |
 | `internal/tui/findings/`                                                    | How findings of `pkiconf` are drawn: the summary, a finding with its place, message and suggestion                                                                                                                                                                                                                                                                                                                                                                                                      | yes                |
 | `internal/tui/screens/home/`                                                | Home workspace: files in use, files used last, picking and browsing                                                                                                                                                                                                                                                                                                                                                                                                                                     | yes                |
+| `internal/tui/screens/ceremony/`                                            | Ceremony workspace: the plan in use, a new plan from a template (the wizard, the draft with its files and check, the save), a plan opened in the browser with its entries and findings, a CSR profile or the CA configuration of a plan handed to CSR Profiles | yes                |
 | `internal/tui/screens/providers/`                                           | Providers workspace: open a configuration, the confirmation of a module, the PINs, the providers and their tokens, disconnect; the check of a configuration at its three levels; the wizard that writes a new configuration                                                                                                                                                                                                                                                                             | yes                |
 | `internal/tui/screens/keys/`                                                | Keys workspace: the keys of a token by page, filters, the description of a key, Generate, Destroy                                                                                                                                                                                                                                                                                                                                                                                                       | yes                |
 | `internal/tui/screens/certs/`                                               | Sign workspace (once Certificates): New request, Sign a request, Issue; the review of what is signed, the typed approval, the result                                                                                                                                                                                                                                                                                                                                                                                | yes                |
@@ -59,8 +60,10 @@ Dependency direction: `cmd/xpkitui` → `app` → `tui`, `screens/*`, `form` →
 `screens/inspect`, `screens/profiles` → `filekind`;
 `ops` → `provider` → `xpki`; `ops` → `filekind`; `ceremony` → `ops`,
 `pkiconf`, `provider`, `filekind`, `evidence`, `xpki`; `evidence` →
-`logcapture`, `filekind`, `version` (no screen imports `ceremony`
-yet); `ops`, `screens/providers`,
+`logcapture`, `filekind`, `version`; `screens/ceremony` → `ceremony`,
+`form`, `findings`, `filekind`, `ops` (the key sizes), and
+`screens/profiles`, whose `Open` it gives a file of a plan with (the only
+screen that imports another); `ops`, `screens/providers`,
 `screens/profiles`, `findings` →
 `pkiconf` → `provider`, `filekind`, `xpki`; `screens/providers`,
 `screens/profiles` → `findings` → `kit`; `pkiconf` does not import
@@ -93,6 +96,7 @@ the parity test of `ops`, a `_test.go` file.
 | Which workspaces exist, and their order                                                                                                                     | `internal/app/app.go`                                                                                      | `run` (the `Workspaces` list)                                                                                                                                                                                                                    |
 | Root model                                                                                                                                                  | `internal/tui/model.go`                                                                                    | `New`, `Options`, `Model`                                                                                                                                                                                                                        |
 | Routing of keys and messages                                                                                                                                | `internal/tui/model.go`                                                                                    | `Model.Update`, `Model.broadcast`                                                                                                                                                                                                                |
+| A workspace hands a file to another: it is opened and gets a message of that one | `internal/tui/kit/operation.go`, `internal/tui/model.go` | `kit.ShowMsg`, `kit.Show`, `Model.show`; `profiles.Open` |
 | A form: declaration, stages, messages                                                                                                                       | `internal/tui/form/form.go`                                                                                | `Spec`, `Field`, `Kind`, `New`, `SubmittedMsg`, `CancelledMsg`                                                                                                                                                                                   |
 | A file or folder field of a form                                                                                                                            | `internal/tui/form/path.go`                                                                                | `pathField`, `browseMsg`; `Model.browse`                                                                                                                                                                                                         |
 | Review page: what is read and written                                                                                                                       | `internal/tui/form/review.go`                                                                              | `Model.check`, `reviewMsg`, `Model.ready`                                                                                                                                                                                                        |
@@ -169,6 +173,7 @@ the parity test of `ops`, a `_test.go` file.
 | The keys a KMS makes, as far as it is known without asking it                                                                                               | `internal/ceremony/support.go`                                                                             | `keySupport`, `linter.supported`                                                                                                                                                                                                                 |
 | The files of a plan and the plan digest                                                                                                                     | `internal/evidence/listing.go`, `internal/ceremony/lint.go`                                                | `evidence.File`, `Listing`, `Digest`, `Report.Files`, `Report.Digest`, `linter.files`                                                                                                                                                            |
 | The templates of a new plan, and the answers a plan is made from                                                                                            | `internal/ceremony/template.go`                                                                            | `Template`, `Templates`, `TemplateInfo`, `NewPlan`, `NewPlanRequest`, `NewCA`, `NewPlanRequest.Validate`, `specs`, `slot`, `ErrNoTemplate`                                                                                                       |
+| What the CSR profile of a root or a request is checked as, from its plan | `internal/ceremony/lint.go` | `Report.RequestUse` (`linter.uses`) |
 | A new plan before it is written: its files, the copies of the files it needs, its check, the save                                                           | `internal/ceremony/draft.go`, `lint.go`                                                                    | `NewDraft`, `Draft`, `DraftFile`, `Draft.Save`, `Draft.seal`, `openMade`, `writeInto`, `takeBack`, `ErrNotCopied`, `builder`, `scalar`, `lintFiles`                                                                                              |
 | The two types of a session: the steps of a plan in its order, review, run with the approval, checks, failure, retry, abort, close | `internal/ceremony/engine.go`, `request.go`, `signing.go` | `Options`, `Step`, `Review`, `Result`, `NewRequestSession`, `RequestSession`, `NewSigningSession`, `SigningSession`, `core`, `ErrStepOrder`, `ErrEnded`, `ErrCheck`, `ErrPlanBlocked` |
 | A signing session creates no key and a request session uses no key it did not create: the providers behind a guard | `internal/ceremony/guard.go` | `guard`, `guarded`, `madeKey`, `Providers`, `ErrNoKeyCreated`, `ErrNoKeyLoaded`, `ErrNoKeyDestroyed` |
@@ -229,6 +234,8 @@ the parity test of `ops`, a `_test.go` file.
 | The question before a fetch; the page of a result                                                                                                           | `internal/tui/screens/inspect/inspect.go`, `view.go`, `report.go`                                          | `fetch`, `Model.confirmed`, `Model.confirmView`, `Model.network`; `outcome`, `validation`, `lists`, `answers`, `failure`, `row`                                                                                                                  |
 | The forms of Inspect: filter, Validate, issuer, save                                                                                                        | `internal/tui/screens/inspect/forms.go`                                                                    | `Model.filterForm`, `validateForm`, `validateRequest`, `issuerForm`, `caForm`, `saveForm`, `saveRequest`                                                                                                                                         |
 | CSR Profiles workspace: the open file, its findings and its text, the kind and the use, read-only files                                                         | `internal/tui/screens/profiles/profiles.go`, `view.go`                                                     | `New`, `Options`, `Options.ReadOnly`, the stages, `describe`, `check`, `Model.open`, `Model.recheck`, `Model.refuse`, `Model.fileLines`, `Model.textLines`                                                                                       |
+| Ceremony workspace: the plan in use, open a plan, its entries and findings, the links into CSR Profiles | `internal/tui/screens/ceremony/ceremony.go`, `view.go` | `New`, `Options`, `Model.lint`, `Model.linted`, `Model.link`, `rowsOf`, `Model.planLines` |
+| The wizard of a new plan: the templates, the form, the request, the draft and its save | `internal/tui/screens/ceremony/wizard.go` | `Model.wizardForm`, `planRequest`, `parseValidity`, `Model.submitted`, `Model.draftLines`, `Model.written` |
 | The fields of a profile as a form, and the edits they become                                                                                                | `internal/tui/screens/profiles/forms.go`                                                                   | `Model.editFields`, `Model.caForm`, `csrPlaces`, `caPlaces`, `changes`, `Model.submitted`                                                                                                                                                        |
 | The text of a profile in a text area; the editor of the operator on a copy                                                                                  | `internal/tui/screens/profiles/profiles.go`                                                                | `Model.source`, `Model.sourced`, `drawable`, `Model.copyOut`, `Model.external`, `Model.readBack`, `removeCopy`, `Options.Editor`, `Options.Exec`                                                                                                 |
 | The difference before a save, and the save of a profile                                                                                                     | `internal/tui/screens/profiles/profiles.go`, `view.go`, `internal/pkiconf/editfile.go`                     | `Model.saving`, `Model.saveLines`, `Model.diffLines`, `pkiconf.NewContent`, `Edited.Save`                                                                                                                                                        |
@@ -266,8 +273,10 @@ program.
   get them. The session is closed when the screen is gone and before the log is
   (`disconnect`), which does not wait longer than `closeTimeout` for a
   device that does not answer.
-- The workspaces are Home, Providers, Keys, Inspect, CSR Profiles, Sign,
-  Logs and About, in the order of the bar: Sign is after the workspaces
+- The workspaces are Home, Ceremony, Providers, Keys, Inspect, CSR
+  Profiles, Sign, Logs and About, in the order of the bar (DESIGN.md,
+  section 5.2). Ceremony gets the redactor of the log, for a PIN that is
+  written in a token configuration of a plan. Sign is after the workspaces
   of the files it takes, and opens no action without an open provider
   (`noProviderText`), as Keys. About gets `provider.Built()`
   (`builtProviders`). CSR Profiles gets the editor of the operator: the value
@@ -382,6 +391,13 @@ that runs; a workspace owns everything else.
   command belongs to the workspace that started it, which may not be the
   open one. A workspace ignores the messages it does not know. Message types
   of a workspace are unexported, so two workspaces cannot take each other's.
+- **A workspace hands something to another** with `kit.Show(title, msg)`
+  (`kit.ShowMsg`, `Model.show`): the workspace with that title becomes the
+  open one, gets `kit.ShownMsg` when it was not open, and then `msg`, which
+  no other workspace gets. `msg` is a message of the package of that
+  workspace, made by a function of it (`profiles.Open`), so its type stays
+  unexported. A title that no workspace has does nothing. The Ceremony
+  workspace opens a file of a plan in CSR Profiles with it.
 - A text that is pasted (`tea.PasteMsg`) goes to the open workspace only
   (`Model.toOpen`), as a key does: it is input of the operator, and a
   workspace that is not on the screen does not take it.
@@ -421,8 +437,8 @@ No PKI and no state: strings in, strings out.
   `shift+tab` and the digits).
 - `operation.go` has the messages between a workspace and the root model:
   `StartOperationMsg`, `CancelOperationMsg`, `LogLevelMsg`, `ProviderMsg`,
-  `WorkDirMsg`, `ShownMsg`, each with the function that returns its
-  command.
+  `WorkDirMsg`, `ShownMsg`, `ShowMsg`, each with the function that returns
+  its command.
 - `Table` (`table.go`) draws rows in columns with a head and a cursor. It
   keeps no state: the rows that are shown are the page the cursor is on. A
   column has a width, or shares what is left up to `Column.Max`. A cell is
@@ -551,6 +567,12 @@ the new key.
   `enter` confirms only when that has returned, nothing is missing and the
   values are valid; it sends `SubmittedMsg` once. `esc` builds the pages
   again with the values.
+- A review page that is longer than the body scrolls its values with the
+  arrows and `pgup`, `pgdn` (`review.scroll`, `scrollReview`): the title
+  and the lines that say what `enter` and `esc` do stay, and a line says
+  which values are shown (`reviewParts`, `reviewTop`). The names of the
+  values are as wide as the longest title, up to half the body
+  (`labelWidth`), so that the values start in one column.
 - `esc` on a page sends `CancelledMsg`. The workspace that shows the form
   takes both messages by the ID of the form.
 - `Keys` are the keys of the field with the focus, as huh names them
@@ -930,6 +952,72 @@ save what was shown. It needs no provider.
   the issuer, what is verified, the names of the files and the addresses
   come from `ops`.
 
+### `internal/tui/screens/ceremony`
+
+The Ceremony workspace (DESIGN.md, section 5.2; ceremony.md, section 4):
+for now its plans (PLAN.md, M6.1). It needs no provider. The package
+imports `internal/ceremony` as `plan`.
+
+- The stages: `stageStart` (the plan in use, `state.KindPlan`, read from
+  the store when the workspace is shown), `stageBrowse` (a `kit.Browser`
+  in which a plan file is picked, `describe`; `esc` leaves it),
+  `stagePlan`, and the wizard: `stageTemplate`, `stageForm`,
+  `stageDraft`.
+- A plan is checked in a command (`Model.lint`, `lintedMsg` with a
+  sequence number) with `plan.Lint`, at `Options.Now` and with
+  `Options.Redact`, which the program makes the redactor of the log. A plan
+  that was read is the plan in use, and the folder its folder is in is where the
+  browser of plans starts (`state.KindPlan`), whatever its findings: they
+  are what is shown. A plan file that cannot be read is an error, and an
+  open plan that is gone leads to the start page. The open plan is
+  checked again each time the workspace is shown, since a file of it may
+  have been changed in CSR Profiles, and with `r`. `View` reads nothing.
+- `stagePlan` is the head (the plan file, its name, description,
+  providers, CA configuration, digest, and what the check means: not
+  rehearsed or run, rehearsed and not run on this machine, ready), the
+  entries (`rowsOf`: kind, ID, provider or issuer, profile, the file
+  `enter` opens) and the findings, with their place relative to the folder
+  of the plan (`placeIn`). One cursor goes over the entries and then the
+  findings, and the window follows it (`window`).
+- **Links into CSR Profiles** (`Model.link`, `Model.profileFile`): `enter`
+  on a root or a request gives its CSR profile to `profiles.Open` with
+  `Report.RequestUse`, on a signing the CA configuration, and on a finding
+  its file at its line when the plan names that file as a CSR profile or
+  as its CA configuration; another finding says that the file is changed
+  in an editor (`notLinkedText`). `c` opens the CA configuration. Which
+  file is which is told by the plan, not by reading the file.
+- **The wizard** (`wizard.go`). The templates are `plan.Templates()`, with
+  the description of the one under the cursor. The form has a page for the
+  plan (folder, name, description, prefix), the subject (organization,
+  country), where the keys are (in the providers of a configuration that
+  is copied, a `form.File` of a crypto or token configuration, or
+  `inmem`), one page for each CA (common name, key algorithm and size, with
+  the sizes of `ops.KeySizes`, provider, key label, and the validity of a
+  CA whose certificate the plan makes), and the files of a CA from outside
+  the plan for a template that has one. `Spec.Validate` is
+  `planRequest(...).Validate()`, so the form and `plan.NewDraft` agree; a
+  validity is years, days or a duration of Go (`parseValidity`). The
+  defaults are the ones of `plan.NewPlan`.
+- The answers make a draft in a command (`Model.submitted`, `draftMsg`):
+  `plan.NewDraft` reads and copies the files the plan needs and writes
+  nothing. Its review (`Model.draftLines`) is the new folder, every file
+  with what it is a copy of and its text as `DraftFile.Shown` has it (a
+  token configuration without its PIN, a key reference not shown),
+  sanitized line by line and wrapped, never cut, and the check. `enter`
+  writes it (`Draft.Save`, `writtenMsg`) unless
+  `Report.BlocksRehearsal`; an error about this machine does not stop
+  it. The plan that was written is opened and is the plan in use. `esc`,
+  or an error of the draft or of the save, shows the form again with the
+  answers.
+- The workspace is a `kit.Typist` in the form and in the location line of
+  the browser, and a `kit.Modal` in the form only: the list of templates
+  and the review of a draft leave `tab` and the digits to the bar, as the
+  wizard of Providers does.
+- Everything from a plan is sanitized where it is drawn: the values of the
+  head by `ValueLine`, the cells of the entries by `kit.Table`, the
+  findings by `findings`, the files of a draft by `kit.SanitizeLine`, a
+  path in a notice.
+
 ### `internal/tui/screens/profiles`
 
 CSR profiles and CA configurations: opened, checked, changed, previewed
@@ -989,6 +1077,17 @@ and saved (DESIGN.md, section 7). It needs no provider.
   extensions and shown under the word PREVIEW with the findings of the
   files and of the profiles together. No provider key signs: there is no
   approval.
+- **A file handed over** by another workspace (`Open(path, line, use)`,
+  `openMsg`, `Model.handedOver`) is opened as a picked one, checked with
+  the use it is given, and the finding of `line` is chosen (`openedMsg.line`;
+  without one, the line is in view). The use is the workspace's once the
+  file is read (`openedMsg.use`): a file that cannot be read changes
+  nothing. It is not taken while a form, the
+  text area or a save is open (`openFormText`), while the open file has
+  changes that are not saved (`unsavedOtherText`), or while a file is read
+  or an operation runs (`busyText`): the notice says so and nothing
+  changes. The Ceremony workspace gives the CSR profile of an entry of a
+  plan and its CA configuration this way.
 - **A file a session depends on is read-only.** `Options.ReadOnly` gives
   the reason, asked in the command that reads the file; `e`, `t`, `ctrl+e`
   and `s` answer with it and change nothing (`Model.refuse`). The file is
@@ -1451,6 +1550,11 @@ Bubble Tea.
   384, and ML-DSA with a warning (not for a key in an HSM on 2026-11-12);
   both make keys that sign only. Nothing is said about a PKCS#11 token
   and about the provider in memory.
+- `Report.RequestUse(id)` is what the CSR profile of a root or a request
+  is checked as: `pkiconf.UseRoot` for a root, the use of the certificate
+  of its signing for a request (`linter.uses`: a CA when another signing
+  names it as its issuer or its profile makes one), `UseUnknown` without
+  either. The Ceremony workspace gives it to CSR Profiles with the file.
 - `Report.BlocksSession` is a plan with an error. `Report.BlocksRehearsal`
   leaves out what a rehearsal does not meet: the rules about the machine
   (`SiteRule`: `module-missing`, `module-writable`, `pin-file`,
@@ -2251,7 +2355,9 @@ Imported by tests of workspaces only.
   is given, however long it takes. A test that generates a key waits for
   the key and not for a timeout.
 - It returns the messages that are for the root model: notices, the level
-  of the log, the provider, the working folder, a request to cancel.
+  of the log, the provider, the working folder, a request to cancel, a
+  request to show another workspace (`kit.ShowMsg`), whose message a test
+  gives to that workspace itself.
   `kit.ProviderMsg` and `kit.WorkDirMsg` are given to the workspace too, as
   the root model gives them to every workspace. `Notices` and `Provider`
   read the returned messages.
@@ -2304,6 +2410,7 @@ destroys them at its end.
 | Sign workspace                   | `internal/tui/screens/certs/certs_test.go`, `forms_test.go`                                      | The same over the in-memory provider and the token of `providertest`: golden files of every page; a hierarchy made through the forms and checked with `crypto/x509`; everything but the word at each approval, after which no key and no file is there; the source of the package, in which only `approve` names a function that signs; a file that changes between the review and the approval; an operation the root model does not start; a change of the providers at each moment; the word of one approval that arrives at the next one; Issue with the name of its CA for its files; every value of every page with hostile text; the lines only some reviews have (extensions, policies, addresses of the CA); a small screen; the requests the values of a form become, and what a form refuses                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Inspect workspace                | `internal/tui/screens/inspect/inspect_test.go`, `fetch_test.go`                                  | `screentest.Drive` over a folder with a file of every kind and the server of `pkitest`: golden files of the pages at 78x19, 118x35 and a wide body; pasted text, with the line ends of a terminal; a key that is not shown; the filter, the tree, the issuer of a response; Validate with and without requests; the addresses shown before a fetch, and the count of the requests the server got; cancellation and late results; what is saved; a certificate and a file name with escape sequences on every page. A read that prints every extension is waited for (`read`, `again`): the driver would take it for a timer under the race detector                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | CSR Profiles workspace               | `internal/tui/screens/profiles/profiles_test.go`                                                 | `screentest.Drive` over a folder with a profile that has a finding, the root profile and the CA configuration of `trustyca`; golden files of every stage; the editor is a function of the test (`Options.Exec`); a file whose name and content have escape sequences; a file that is read-only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Ceremony workspace | `internal/tui/screens/ceremony/ceremony_test.go` | Golden files at 80 by 24 and 120 by 40 of the start page, the templates, the form, the draft and a plan with a finding chosen; each template made and written on `inmem` (and the one with a CA from outside on a token of a module that is not there); a PIN of a copied token configuration not drawn and given to the redactor; the links handed to a CSR Profiles workspace, which opens the file with its use and line; a plan that changed, that is not read, that is gone; hostile text from a plan and a copied file escaped |
 | Findings on the screen           | `internal/tui/findings/findings_test.go`                                                         | The summary by severity; a finding with escape sequences in its file name, message and suggestion comes out escaped, wrapped to the width and whole                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Provider session                 | `internal/provider/provider_test.go`, `module_test.go`, `module_held_test.go`                    | The in-memory provider and the token of `providertest`; the gated files open SoftHSM and local-kms. `TestModuleIsLoadedAsItWasChecked` changes the path of a module between the check and the load (a file renamed over it, a link changed, the file removed): the file that was checked is loaded; a file that is written into gives no tokens. `TestHeldModule`: the name of the open file and the copy; the gated `TestSoftHSMModuleTokens` loads SoftHSM under both                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Configuration files              | `internal/pkiconf/*_test.go`                                                                     | A test for each rule of DESIGN.md, section 6.1, on files in a temporary folder; the attributes AWS KMS refuses against its loader (`providerconf_aws_test.go`), the key ring against the loader of Cloud KMS (`providerconf_gcp_test.go`); no PIN in a finding; a configuration of each kind written and read with `cryptoprov.LoadTokenConfig` and `loader.Load` (`TestWizardConfigurationLoads`), and opened with the token of `providertest`; a crypto configuration changed with its comments kept, and written from its values when it cannot be; the save: a file that exists, one that changed after the plan, the `.bak` copy, mode 0600; the lint of profiles (`profile_test.go`): the `trustyca` profiles of 2026-12-08 give one error for each key in capitals (`TestTrustyCAProfiles`), a test for each rule of DESIGN.md, section 7.1, every profile the library refuses named in every run, a value from another file not read (`TestCAConfigOutsideValue`), the steps of the `trustyca` bootstrap paired with its profiles; the preview (`preview_test.go`): the chain of `trustyca` previewed and verified, the profile with `O:` in capitals previewed without an organization, what a profile refuses, a request that exists; the stand-in of an issuer (`standin_test.go`): one request signed by a key and by its stand-in, for RSA, ECDSA and ML-DSA keys, gives the same certificate but for the serial number and the signature. `TestPreviewIsTheCertificate` in `internal/ops/preview_test.go` compares every preview with the certificate `CreateRoot` and `SignCSR` make of the same files; editing (`editfile_test.go`): every `trustyca` profile with one field changed differs in one line (`TestEditTrustyCAProfiles`), keys and list items added and removed with comments, empty lines and line ends kept, what is written from the tree and why, JSON in the order and the indentation of the file, a value with an escape sequence, the save with its copy, its mode and a file that changed. `files_test.go`: the backup of a configuration others could read is for the owner (`TestBackupIsNotForOthers`, `TestBackupOfAPlan`); a save whose second file fails takes the first back (`TestSaveIsAllOrNothing`, which fails the rename of the package and does not run in parallel); `TestStagedFile` |

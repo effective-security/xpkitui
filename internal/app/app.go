@@ -23,6 +23,7 @@ import (
 	"github.com/effective-security/xpkitui/internal/tui"
 	"github.com/effective-security/xpkitui/internal/tui/kit"
 	"github.com/effective-security/xpkitui/internal/tui/screens/about"
+	"github.com/effective-security/xpkitui/internal/tui/screens/ceremony"
 	"github.com/effective-security/xpkitui/internal/tui/screens/certs"
 	"github.com/effective-security/xpkitui/internal/tui/screens/home"
 	"github.com/effective-security/xpkitui/internal/tui/screens/inspect"
@@ -235,6 +236,13 @@ func run(cfg config) int {
 		Clock:    time.Now,
 		Workspaces: []kit.Workspace{
 			homeScreen,
+			// the plans and the sessions of a ceremony, next to Home
+			// (DESIGN.md, section 5.2)
+			ceremony.New(theme, ceremony.Options{
+				Store:  store,
+				Dir:    lookDir,
+				Redact: func(secret string) { log.redactor.Add(secret) },
+			}),
 			providers.New(theme, providers.Options{
 				Store:    store,
 				Manager:  manager,

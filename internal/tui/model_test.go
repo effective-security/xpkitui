@@ -444,6 +444,36 @@ func TestWorkDirMsg(t *testing.T) {
 	}
 }
 
+// A workspace hands a message to another by its title: that one is opened
+// and gets it, after it was told that it is shown, and no other gets it.
+func TestShow(t *testing.T) {
+	t.Parallel()
+	const size = "size 78x19"
+	m := tuitest.Drive(t, newModel("one", "two", "three"), tuitest.Small)
+
+	m = tuitest.Drive(t, m, tuitest.Run(kit.Show("three", pingMsg{}))...)
+	assert.Equal(t, 2, m.(Model).active)
+	assert.Equal(t, []string{size, "shown", "ping"}, got(m, 2))
+	assert.Equal(t, []string{size}, got(m, 0))
+	assert.Equal(t, []string{size}, got(m, 1))
+
+	// the open one is not told again that it is shown
+	m = tuitest.Drive(t, m, tuitest.Run(kit.Show("three", pingMsg{}))...)
+	assert.Equal(t, []string{size, "shown", "ping", "ping"}, got(m, 2))
+
+	// without a message the workspace is only opened
+	m = tuitest.Drive(t, m, tuitest.Run(kit.Show("one", nil))...)
+	assert.Equal(t, 0, m.(Model).active)
+	assert.Equal(t, []string{size, "shown"}, got(m, 0))
+
+	// a title no workspace has opens nothing and gives nothing
+	m = tuitest.Drive(t, m, tuitest.Run(kit.Show("four", pingMsg{}))...)
+	assert.Equal(t, 0, m.(Model).active)
+	assert.Equal(t, []string{size, "shown"}, got(m, 0))
+	assert.Equal(t, []string{size}, got(m, 1))
+	assert.Equal(t, []string{size, "shown", "ping", "ping"}, got(m, 2))
+}
+
 // typist is a workspace in which keys are text.
 type typist struct {
 	fake

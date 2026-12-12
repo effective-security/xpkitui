@@ -62,6 +62,7 @@ var (
 	leaveKey   = key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "leave"))
 	backKey    = key.NewBinding(key.WithKeys("esc", "shift+tab"), key.WithHelp("esc", "back to the form"))
 	confirmKey = key.NewBinding(key.WithKeys("enter"))
+	scrollKey  = key.NewBinding(key.WithKeys("up", "down", "pgup", "pgdown"), key.WithHelp("up/down", "scroll"))
 	// pasteKey makes a text input read the clipboard of the system, by
 	// running a program. A form never does that: text is pasted by the
 	// terminal.

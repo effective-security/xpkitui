@@ -1,0 +1,529 @@
+package ceremony
+
+import (
+	"cmp"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+
+	plan "github.com/effective-security/xpkitui/internal/ceremony"
+	"github.com/effective-security/xpkitui/internal/filekind"
+	"github.com/effective-security/xpkitui/internal/pkiconf"
+	"github.com/effective-security/xpkitui/internal/state"
+	"github.com/effective-security/xpkitui/internal/tui/form"
+	"github.com/effective-security/xpkitui/internal/tui/kit"
+	"github.com/effective-security/xpkitui/internal/tui/screens/profiles"
+)
+
+// title is the name of the workspace.
+const title = "Ceremony"
+
+// The IDs of the browser and of the form of this workspace.
+const (
+	browseID = "ceremony/browse"
+	wizardID = "ceremony/new"
+)
+
+// The texts of notices.
+const (
+	noPlanText    = "No plan is in use: o opens one, n makes one from a template."
+	notLinkedText = "The finding is about a file CSR Profiles does not open: change it in your editor, then r reads the plan again."
+	noCAText      = "The plan names no CA configuration."
+	notReadText   = "The plan is not read: its findings say why."
+)
+
+// stage is what the workspace shows.
+type stage int
+
+const (
+	// stageStart is the plan in use and what can be done.
+	stageStart stage = iota
+	// stageBrowse is the browser a plan is opened in.
+	stageBrowse
+	// stagePlan is an open plan: its entries and its findings.
+	stagePlan
+	// stageTemplate is the list of the templates of a new plan.
+	stageTemplate
+	// stageForm is the form of the wizard.
+	stageForm
+	// stageDraft is the new plan before it is written: its files and
+	// their check.
+	stageDraft
+)
+
+var (
+	openKey     = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open the plan in use"))
+	browseKey   = key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "open a plan"))
+	newKey      = key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "new plan"))
+	linkKey     = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open in CSR Profiles"))
+	caKey       = key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "CA configuration"))
+	reloadKey   = key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "read again"))
+	moveKey     = key.NewBinding(key.WithKeys("up", "down"), key.WithHelp("up/down", "move"))
+	scrollKey   = key.NewBinding(key.WithKeys("up", "down", "pgup", "pgdown"), key.WithHelp("up/down", "scroll"))
+	chooseKey   = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "choose"))
+	writeKey    = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "write the plan"))
+	backKey     = key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back"))
+	formBackKey = key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back to the form"))
+)
+
+// Options are what the workspace works with.
+type Options struct {
+	// Store has the plan in use and the folders that were used last.
+	Store *state.Store
+	// Dir is the folder the run works in, when the program was given one:
+	// the browser starts there.
+	Dir string
+	// Redact gets a PIN that is written in a token configuration of a
+	// plan, before anything else is done with the file
+	// (logcapture.Redactor.Add).
+	Redact func(secret string)
+	// Now is the time the validity of the certificates of a plan is
+	// checked for: time.Now when nil. A test gives a fixed one.
+	Now func() time.Time
+}
+
+// lintedMsg is the check of a plan.
+type lintedMsg struct {
+	seq    int
+	path   string
+	report *plan.Report
+	err    error
+}
+
+// savedMsg is the result of writing the state file.
+type savedMsg struct {
+	err error
+}
+
+// Model is the Ceremony workspace.
+type Model struct {
+	theme  kit.Theme
+	store  *state.Store
+	redact func(secret string)
+	now    func() time.Time
+	width  int
+	height int
+	// base is the folder the run works in.
+	base string
+
+	stage stage
+	// inUse is the plan in use, as the state file had it when the
+	// workspace was shown or as it chose one.
+	inUse string
+	// browser picks a plan.
+	browser kit.Browser
+
+	// seq is the number of the last thing the workspace started; the
+	// result of another one is late. reading is set while a plan is read
+	// or written.
+	seq     int
+	reading bool
+
+	// report is the check of the open plan, rows its entries and cursor
+	// the item the keys act on: an entry, then a finding.
+	report *plan.Report
+	rows   []row
+	cursor int
+
+	// wizard is the state of the new plan.
+	wizard wizard
+	// form is the form of the wizard while it is shown.
+	form form.Model
+
+	// warned is set when the operator was told that the state is not
+	// saved.
+	warned bool
+}
+
+// New returns the Ceremony workspace. Nothing is read until it is shown.
+func New(theme kit.Theme, opts Options) Model {
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	return Model{
+		theme:  theme,
+		store:  opts.Store,
+		redact: opts.Redact,
+		now:    now,
+		base:   opts.Dir,
+	}
+}
+
+// Title is the name of the workspace.
+func (m Model) Title() string {
+	return title
+}
+
+// Init does nothing: the workspace reads when it is shown.
+func (m Model) Init() tea.Cmd {
+	return nil
+}
+
+// save writes the state file.
+func (m Model) save() tea.Msg {
+	return savedMsg{err: m.store.Save()}
+}
+
+// lintOptions are the options of the check of a plan.
+func (m Model) lintOptions() plan.LintOptions {
+	return plan.LintOptions{
+		Now:    m.now(),
+		Redact: m.redact,
+	}
+}
+
+// lint starts the check of the plan at path, a plan file.
+func (m Model) lint(path string) (Model, tea.Cmd) {
+	m.seq++
+	m.reading = true
+	seq, opts := m.seq, m.lintOptions()
+	return m, func() tea.Msg {
+		report, err := plan.Lint(path, opts)
+		return lintedMsg{seq: seq, path: path, report: report, err: err}
+	}
+}
+
+// describe says what a file is: a plan is picked, and nothing else.
+func describe(path string) kit.FileInfo {
+	info := filekind.Describe(path)
+	return kit.FileInfo{
+		ID:      string(info.Kind),
+		Kind:    info.Kind.String(),
+		Summary: info.Summary,
+		Wanted:  info.Kind == filekind.Plan,
+	}
+}
+
+// browse shows the browser of plans: in the folder the run works in, or
+// the one a plan was opened in last, with the cursor on the plan in use
+// when it is there.
+func (m Model) browse() (Model, tea.Cmd) {
+	var inUseDir string
+	if m.inUse != "" {
+		inUseDir = filepath.Dir(filepath.Dir(m.inUse))
+	}
+	dir := cmp.Or(m.base, m.store.Folder(state.KindPlan), inUseDir, m.store.Folder(state.KindFolder))
+	var focus string
+	if m.inUse != "" && filepath.Dir(filepath.Dir(m.inUse)) == dir {
+		// a plan is a folder: the cursor is on the folder of the plan
+		focus = filepath.Base(filepath.Dir(m.inUse))
+	}
+	m.browser = kit.NewBrowser(m.theme, kit.BrowserOptions{
+		ID:       browseID,
+		Title:    "Open a ceremony plan: its " + plan.PlanFile,
+		Dir:      dir,
+		Focus:    focus,
+		Describe: describe,
+	})
+	m.stage = stageBrowse
+	return m, m.browser.Init()
+}
+
+// Update handles a message.
+func (m Model) Update(msg tea.Msg) (kit.Workspace, tea.Cmd) {
+	return m.update(msg)
+}
+
+func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		if m.stage == stageForm {
+			var cmd tea.Cmd
+			m.form, cmd = m.form.Update(msg)
+			return m, cmd
+		}
+		return m, nil
+
+	case kit.WorkDirMsg:
+		if msg.Dir != "" {
+			m.base = msg.Dir
+		}
+		return m, nil
+
+	case kit.ShownMsg:
+		m.inUse = m.store.Selected(state.KindPlan)
+		if m.stage == stagePlan && !m.reading && m.report != nil {
+			// a file of the plan may have been changed in another
+			// workspace: the plan is checked again each time it is shown
+			return m.lint(m.report.Path)
+		}
+		return m, nil
+
+	case savedMsg:
+		if msg.err == nil || m.warned {
+			return m, nil
+		}
+		m.warned = true
+		return m, kit.NotifyError(msg.err)
+
+	case lintedMsg:
+		return m.linted(msg)
+
+	case draftMsg:
+		return m.drafted(msg)
+
+	case writtenMsg:
+		return m.written(msg)
+
+	case kit.PickedMsg:
+		if msg.ID == browseID && m.stage == stageBrowse {
+			return m.lint(msg.Path)
+		}
+
+	case kit.BrowserClosedMsg:
+		if msg.ID == browseID && m.stage == stageBrowse {
+			m.stage = stageStart
+		}
+		return m, nil
+
+	case form.SubmittedMsg:
+		if msg.ID == wizardID && m.stage == stageForm {
+			return m.submitted(msg.Values)
+		}
+		return m, nil
+
+	case form.CancelledMsg:
+		if msg.ID == wizardID && m.stage == stageForm {
+			m.stage, m.form = stageTemplate, form.Model{}
+		}
+		return m, nil
+	}
+
+	switch msg := msg.(type) {
+	case tea.KeyPressMsg, tea.PasteMsg:
+		return m.typed(msg)
+	}
+	// the result of a command of the form or of the browser
+	switch m.stage {
+	case stageForm:
+		var cmd tea.Cmd
+		m.form, cmd = m.form.Update(msg)
+		return m, cmd
+	case stageBrowse:
+		var cmd tea.Cmd
+		m.browser, cmd = m.browser.Update(msg)
+		return m, cmd
+	}
+	return m, nil
+}
+
+// linted takes the check of a plan. A plan whose file cannot be read is
+// an error, and the workspace stays where it was; a plan that was read is
+// the plan in use, whatever its findings say: they are what is shown.
+func (m Model) linted(msg lintedMsg) (Model, tea.Cmd) {
+	if msg.seq != m.seq {
+		return m, nil
+	}
+	m.reading = false
+	if msg.err != nil {
+		if m.stage == stagePlan && m.report != nil && m.report.Path == msg.path {
+			// the open plan is gone or cannot be read any more
+			m.stage, m.report, m.rows = stageStart, nil, nil
+		}
+		return m, kit.NotifyError(msg.err)
+	}
+	same := m.stage == stagePlan && m.report != nil && m.report.Path == msg.path
+	m.report, m.rows = msg.report, rowsOf(msg.report)
+	if !same {
+		m.cursor = 0
+	}
+	m.cursor = max(min(m.cursor, m.items()-1), 0)
+	m.stage = stagePlan
+	m.inUse = msg.path
+	m.store.Select(state.KindPlan, msg.path)
+	// the folder a plan is in is the one the browser of plans starts in
+	m.store.SetFolder(state.KindPlan, filepath.Dir(filepath.Dir(msg.path)))
+	return m, m.save
+}
+
+// typed handles a key or a paste: it is for what the screen shows.
+func (m Model) typed(msg tea.Msg) (Model, tea.Cmd) {
+	switch m.stage {
+	case stageForm:
+		var cmd tea.Cmd
+		m.form, cmd = m.form.Update(msg)
+		return m, cmd
+	case stageBrowse:
+		if m.reading {
+			// the plan that was picked is being read
+			return m, nil
+		}
+		var cmd tea.Cmd
+		m.browser, cmd = m.browser.Update(msg)
+		return m, cmd
+	}
+	press, ok := msg.(tea.KeyPressMsg)
+	if !ok || m.reading {
+		return m, nil
+	}
+	switch m.stage {
+	case stageTemplate:
+		return m.templateKey(press)
+	case stageDraft:
+		return m.draftKey(press)
+	case stagePlan:
+		return m.planKey(press)
+	}
+	return m.startKey(press)
+}
+
+// startKey handles a key of the start page.
+func (m Model) startKey(press tea.KeyPressMsg) (Model, tea.Cmd) {
+	switch {
+	case key.Matches(press, openKey):
+		if m.inUse == "" {
+			return m, kit.Notify(noPlanText)
+		}
+		return m.lint(m.inUse)
+	case key.Matches(press, browseKey):
+		return m.browse()
+	case key.Matches(press, newKey):
+		return m.startWizard()
+	}
+	return m, nil
+}
+
+// planKey handles a key of an open plan.
+func (m Model) planKey(press tea.KeyPressMsg) (Model, tea.Cmd) {
+	switch {
+	case key.Matches(press, backKey):
+		m.stage = stageStart
+		return m, nil
+	case press.String() == "up":
+		m.cursor = max(m.cursor-1, 0)
+	case press.String() == "down":
+		m.cursor = max(min(m.cursor+1, m.items()-1), 0)
+	case press.String() == "pgup":
+		m.cursor = max(m.cursor-pageItems, 0)
+	case press.String() == "pgdown":
+		m.cursor = max(min(m.cursor+pageItems, m.items()-1), 0)
+	case key.Matches(press, reloadKey):
+		return m.lint(m.report.Path)
+	case key.Matches(press, caKey):
+		if m.report.Plan == nil {
+			return m, kit.Notify(notReadText)
+		}
+		if m.report.Plan.CAConfig == "" {
+			return m, kit.Notify(noCAText)
+		}
+		return m, profiles.Open(m.inPlan(m.report.Plan.CAConfig), 0, pkiconf.UseUnknown)
+	case key.Matches(press, linkKey):
+		return m, m.link()
+	}
+	return m, nil
+}
+
+// pageItems is how far pgup and pgdn move the cursor of a plan.
+const pageItems = 10
+
+// items is the number of the items of the open plan: its entries, then
+// its findings.
+func (m Model) items() int {
+	if m.report == nil {
+		return 0
+	}
+	return len(m.rows) + len(m.report.Findings)
+}
+
+// link returns the command that opens the file of the item under the
+// cursor in CSR Profiles: the CSR profile of a root or a request, the CA
+// configuration of a signing, or the file of a finding when it is one of
+// these. A finding of another file is said.
+func (m Model) link() tea.Cmd {
+	if m.cursor < len(m.rows) {
+		r := m.rows[m.cursor]
+		if r.file == "" {
+			return nil
+		}
+		return profiles.Open(r.file, 0, r.use)
+	}
+	i := m.cursor - len(m.rows)
+	if i >= len(m.report.Findings) {
+		return nil
+	}
+	f := m.report.Findings[i]
+	if path, use, ok := m.profileFile(f.File); ok {
+		return profiles.Open(path, f.Line, use)
+	}
+	return kit.Notify(notLinkedText)
+}
+
+// profileFile returns a file CSR Profiles opens for a file a finding is
+// about: a CSR profile of the plan, with what its request is for, or its
+// CA configuration. The plan names them; nothing is read.
+func (m Model) profileFile(file string) (string, pkiconf.Use, bool) {
+	p := m.report.Plan
+	if p == nil || file == "" {
+		return "", pkiconf.UseUnknown, false
+	}
+	file = filepath.Clean(file)
+	if p.CAConfig != "" && m.inPlan(p.CAConfig) == file {
+		return file, pkiconf.UseUnknown, true
+	}
+	i := slices.IndexFunc(m.rows, func(r row) bool { return r.csrProfile && r.file == file })
+	if i < 0 {
+		return "", pkiconf.UseUnknown, false
+	}
+	return file, m.rows[i].use, true
+}
+
+// inPlan returns the path of a file a plan names: relative to the folder
+// of the plan.
+func (m Model) inPlan(name string) string {
+	if filepath.IsAbs(name) {
+		return filepath.Clean(name)
+	}
+	return filepath.Join(filepath.Dir(m.report.Path), name)
+}
+
+// Typing reports whether keys are text now: in a field of the form, and
+// in the line of the browser a location is typed in.
+func (m Model) Typing() bool {
+	switch m.stage {
+	case stageForm:
+		return m.form.Typing()
+	case stageBrowse:
+		return m.browser.Typing()
+	}
+	return false
+}
+
+// Modal reports whether the form of the wizard is shown: tab and
+// shift+tab move between its fields. The list of templates and the review
+// of a draft leave them to the bar of workspaces, as lists do.
+func (m Model) Modal() bool {
+	return m.stage == stageForm
+}
+
+// Keys are the keys of the workspace in its state, the most important
+// first: the footer shows what fits.
+func (m Model) Keys() []key.Binding {
+	switch {
+	case m.stage == stageForm:
+		return m.form.Keys()
+	case m.reading:
+		return nil
+	}
+	switch m.stage {
+	case stageBrowse:
+		return m.browser.Keys()
+	case stageTemplate:
+		return []key.Binding{chooseKey, moveKey, backKey}
+	case stageDraft:
+		if m.wizard.draft == nil || m.wizard.draft.Report.BlocksRehearsal() {
+			return []key.Binding{formBackKey, scrollKey}
+		}
+		return []key.Binding{writeKey, formBackKey, scrollKey}
+	case stagePlan:
+		return []key.Binding{linkKey, moveKey, caKey, reloadKey, backKey}
+	}
+	if m.inUse == "" {
+		return []key.Binding{newKey, browseKey}
+	}
+	return []key.Binding{openKey, browseKey, newKey}
+}

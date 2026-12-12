@@ -1,0 +1,150 @@
+
+ New plan: review
+
+   Folder     <dir>/test-ca
+              a new folder, with mode 0700; its files get mode 0600
+
+   File       ceremony.yaml
+     # The plan of a key ceremony (xpkitui), made from the template
+     # "hierarchy": root and two issuing levels.
+     # The paths are relative to this file, and every file is in this folder.
+     version: 1
+     name: test-ca
+     description: Root, Level 1 and Level 2 CAs of Example
+
+     # Where the keys are: a crypto configuration, a token configuration, or
+     inmem.
+     crypto: inmem
+
+     # The certificate profiles the roots and the signings name.
+     ca_config: ca-config.yaml
+
+     # A session writes <prefix><id>.csr, .key and .pem.
+     output:
+       prefix: test-ca_
+
+     options:
+       # no request for a CRL, an OCSP response or a certificate during a
+     session
+       network: false
+
+     # A request session makes a root in one approved step: its key and its
+     self-signed certificate.
+     roots:
+       - id: root
+         provider: default
+         csr_profile: csr_profile/root.yaml
+         key_label: test-ca_root*
+         profile: ROOT
+
+     # A request session makes each key and the certificate request the key
+     signs.
+     requests:
+       - id: l1_ca
+         provider: default
+         csr_profile: csr_profile/l1_ca.yaml
+         key_label: test-ca_l1_ca*
+
+       - id: l2_ca
+         provider: default
+         csr_profile: csr_profile/l2_ca.yaml
+         key_label: test-ca_l2_ca*
+
+     # A signing session, in another run, signs each request with the key of
+     its issuer.
+     signings:
+       - id: l1_ca
+         issuer: root
+         profile: L1_CA
+
+       - id: l2_ca
+         issuer: l1_ca
+         profile: L2_CA
+
+     # A signing session writes the certificates of the CAs into one file, in
+     this order.
+     bundles:
+       - id: cabundle
+         certs: [l2_ca, l1_ca]
+
+   File       ca-config.yaml
+     # The certificate profiles of the plan test-ca.
+     profiles:
+       # Root CA
+       ROOT:
+         expiry: 175200h
+         backdate: 30m
+         usages:
+           - cert sign
+           - crl sign
+         ca_constraint:
+           is_ca: true
+           max_path_len: -1
+
+       # Level 1 CA
+       L1_CA:
+         expiry: 87600h
+         backdate: 30m
+         usages:
+           - cert sign
+           - crl sign
+         ca_constraint:
+           is_ca: true
+           max_path_len: 1
+
+       # Level 2 CA
+       L2_CA:
+         expiry: 43800h
+         backdate: 30m
+         usages:
+           - cert sign
+           - crl sign
+         ca_constraint:
+           is_ca: true
+           max_path_len: 0
+
+   File       csr_profile/root.yaml
+     # The subject and the key of the Root CA of the plan test-ca.
+     common_name: Example Root CA
+     names:
+       - c: US
+         o: Example
+     key:
+       algo: ML-DSA
+       size: 65
+
+   File       csr_profile/l1_ca.yaml
+     # The subject and the key of the Level 1 CA of the plan test-ca.
+     common_name: Example Level 1 CA
+     names:
+       - c: US
+         o: Example
+     key:
+       algo: ML-DSA
+       size: 44
+
+   File       csr_profile/l2_ca.yaml
+     # The subject and the key of the Level 2 CA of the plan test-ca.
+     common_name: Example Level 2 CA
+     names:
+       - c: US
+         o: Example
+     key:
+       algo: ML-DSA
+       size: 44
+
+ Check  3 warnings
+   warning  ceremony.yaml:25  root "root": provider inmem keeps its keys in the
+            memory of the program, so the key of this CA is written to a file
+            in plain
+            a provider with a token or a KMS for a ceremony that is not a test
+   warning  ceremony.yaml:33  request "l1_ca": provider inmem keeps its keys in
+            the memory of the program, so the key of this CA is written to a
+            file in plain
+            a provider with a token or a KMS for a ceremony that is not a test
+   warning  ceremony.yaml:38  request "l2_ca": provider inmem keeps its keys in
+            the memory of the program, so the key of this CA is written to a
+            file in plain
+            a provider with a token or a KMS for a ceremony that is not a test
+
+ Nothing was written yet. enter writes the plan; esc goes back to the form.

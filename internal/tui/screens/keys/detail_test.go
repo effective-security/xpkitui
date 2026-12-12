@@ -418,8 +418,8 @@ func TestGenerateOnToken(t *testing.T) {
 	w = f.typed(w, "key.uri")
 	w, _ = f.press(w, "enter", "enter")
 	review := f.view(w)
-	assert.Contains(t, review, "Algorithm             ECDSA")
-	assert.Contains(t, review, "Size                  P-256")
+	assert.Contains(t, review, "Algorithm                 ECDSA")
+	assert.Contains(t, review, "Size                      P-256")
 	assert.Contains(t, review, filepath.Join("<dir>", "key.uri")+"  new")
 	w, out = f.press(w, "enter")
 	assert.Empty(t, out)
@@ -448,7 +448,7 @@ func TestGenerateOnToken(t *testing.T) {
 	// it is replaced when the form says so
 	w = file(w, "again")
 	w, _ = f.press(w, "enter", "down", "enter")
-	assert.Contains(t, f.view(w), "A file that exists    is replaced")
+	assert.Contains(t, f.view(w), "A file that exists        is replaced")
 	w, out = f.press(w, "enter")
 	assert.Empty(t, out)
 	require.Equal(t, stageResult, stageOf(w))
@@ -470,10 +470,10 @@ func TestGenerateOnToken(t *testing.T) {
 	// key of the size after the first
 	w, _ = f.press(w, "esc", "enter", "up", "enter", "down", "enter", "enter", "enter", "tab", "enter", "enter")
 	review = f.view(w)
-	assert.Contains(t, review, "Label                 wrap")
-	assert.Contains(t, review, "Algorithm             RSA")
-	assert.Contains(t, review, "Size                  2048 bits")
-	assert.Contains(t, review, "Purpose               encryption")
+	assert.Contains(t, review, "Label                     wrap")
+	assert.Contains(t, review, "Algorithm                 RSA")
+	assert.Contains(t, review, "Size                      2048 bits")
+	assert.Contains(t, review, "Purpose                   encryption")
 	w, out = f.press(w, "enter")
 	assert.Empty(t, out)
 	require.Equal(t, stageResult, stageOf(w))
@@ -515,7 +515,7 @@ func TestGeneratePlain(t *testing.T) {
 	w = f.typed(w, "offline.key")
 	w, _ = f.press(w, "enter", "enter")
 	review := f.view(w)
-	assert.Contains(t, review, "Key store             in a file, in plain")
+	assert.Contains(t, review, "Key store                 in a file, in plain")
 	assert.Contains(t, review, filepath.Join("<dir>", "offline.key"))
 	w, out := f.press(w, "enter")
 	assert.Empty(t, out)
@@ -542,7 +542,7 @@ func TestGenerateInMemoryNeedsAFile(t *testing.T) {
 	w, _ = f.generate(w, "lost", 1, 0, "")
 	require.Equal(t, stageGenerate, stageOf(w), "the review page stays")
 	assert.Contains(t, f.view(w), ops.ErrOutputRequired.Error())
-	assert.Contains(t, f.view(w), "Key store             in inmem")
+	assert.Contains(t, f.view(w), "Key store                 in inmem")
 }
 
 // TestStateNotSaved checks that a state file that cannot be written does

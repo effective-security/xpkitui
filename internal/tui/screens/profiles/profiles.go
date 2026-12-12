@@ -48,6 +48,11 @@ const (
 	rewrittenText  = "The change could not be made in the text of the file: it is written from its structure. s shows the difference."
 	notChangedText = "The form changed nothing."
 	tooLargeText   = "The file has more lines than the text area takes. Change its fields (e), or use your editor (ctrl+e)."
+	// the texts of a file another workspace hands over and that is not
+	// opened
+	busyText         = "CSR Profiles is reading a file or running an operation: open the file again when it is done."
+	openFormText     = "CSR Profiles has a form, a text or a save open: finish it or leave it with esc, then open the file again."
+	unsavedOtherText = "CSR Profiles has changes that are not saved: save them (s) or leave them (esc), then open the file again."
 )
 
 // stage is what the workspace shows.
@@ -120,7 +125,11 @@ type checked struct {
 
 // openedMsg is a file that was read and checked.
 type openedMsg struct {
-	seq  int
+	seq int
+	// line is the line whose finding is chosen; 0 for none.
+	line int
+	// use is what the file was checked for.
+	use  pkiconf.Use
 	path string
 	kind filekind.Kind
 	// known says that the content of the file told its kind.
@@ -186,6 +195,28 @@ type previewedMsg struct {
 	text     string
 	findings pkiconf.Findings
 	err      error
+}
+
+// openMsg is a file another workspace hands over (Open).
+type openMsg struct {
+	path string
+	line int
+	use  pkiconf.Use
+}
+
+// Open returns the command that opens a file in the CSR Profiles
+// workspace, as another workspace hands it over: the Ceremony workspace
+// with a CSR profile or the CA configuration of a plan. line is the line
+// of the finding to choose, 0 for none, and use what the certificate of a
+// CSR profile is for, which the rules of a CA and of a root need. The
+// workspace does not take it while it has changes that are not saved, a
+// form or a text open, or something running: it says so.
+func Open(path string, line int, use pkiconf.Use) tea.Cmd {
+	return kit.Show(title, openMsg{
+		path: path,
+		line: line,
+		use:  use,
+	})
 }
 
 // savedMsg is the result of writing the state file.
@@ -380,9 +411,16 @@ func check(path string, kind filekind.Kind, data []byte, use pkiconf.Use) checke
 // open starts reading and checking a file. An empty kind is decided by
 // the content of the file.
 func (m Model) open(path string, kind filekind.Kind) (Model, tea.Cmd) {
+	return m.openAt(path, kind, 0, m.use)
+}
+
+// openAt is open with the line whose finding is chosen when the file is
+// open, 0 for none, and the use the file is checked for, which the
+// workspace takes when the file is read.
+func (m Model) openAt(path string, kind filekind.Kind, line int, use pkiconf.Use) (Model, tea.Cmd) {
 	m.seq++
 	m.reading = true
-	seq, use, readOnly := m.seq, m.use, m.readOnly
+	seq, readOnly := m.seq, m.readOnly
 	return m, func() tea.Msg {
 		data, err := pkiconf.ReadFile(path)
 		if err != nil {
@@ -399,6 +437,8 @@ func (m Model) open(path string, kind filekind.Kind) (Model, tea.Cmd) {
 		}
 		msg := openedMsg{
 			seq:     seq,
+			line:    line,
+			use:     use,
 			path:    path,
 			kind:    kind,
 			known:   known && told == kind,
@@ -501,6 +541,9 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 
 	case openedMsg:
 		return m.opened(msg)
+
+	case openMsg:
+		return m.handedOver(msg)
 
 	case checkedMsg:
 		if msg.seq == m.seq {
@@ -629,6 +672,21 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 	return m, tea.Batch(cmds...)
 }
 
+// handedOver opens a file another workspace hands over. What the operator
+// has open here is not dropped for it: a form, a text, a difference before
+// a save, changes that are not saved, a read or an operation that runs.
+func (m Model) handedOver(msg openMsg) (Model, tea.Cmd) {
+	switch {
+	case m.busy != "" || m.reading:
+		return m, kit.Notify(busyText)
+	case m.stage == stageForm || m.stage == stageSource || m.stage == stageSave:
+		return m, kit.Notify(openFormText)
+	case m.stage != stageBrowse && m.changed():
+		return m, kit.Notify(unsavedOtherText)
+	}
+	return m.openAt(msg.path, filekind.Unknown, msg.line, msg.use)
+}
+
 // opened takes a file that was read.
 func (m Model) opened(msg openedMsg) (Model, tea.Cmd) {
 	if msg.seq != m.seq {
@@ -638,12 +696,21 @@ func (m Model) opened(msg openedMsg) (Model, tea.Cmd) {
 	if msg.err != nil {
 		return m, kit.NotifyError(msg.err)
 	}
-	m.path, m.kind = msg.path, msg.kind
+	m.path, m.kind, m.use = msg.path, msg.kind, msg.use
 	m.disk, m.content = msg.data, msg.data
 	m.locked = msg.readOnly
 	m.cursor, m.rewritten, m.leaving = 0, false, false
 	m.stage = stageFile
 	m = m.took(msg.checked)
+	if msg.line > 0 {
+		// the finding of the line another workspace asked for
+		if i := slices.IndexFunc(m.checked.findings, func(f pkiconf.Finding) bool { return f.Line == msg.line }); i >= 0 {
+			m.cursor = i
+			m.top = m.follow()
+		} else {
+			m.top = max(msg.line-1-m.sourceHeight()/3, 0)
+		}
+	}
 
 	// a file is remembered as what its content says it is
 	if msg.known {
