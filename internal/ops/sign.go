@@ -35,40 +35,38 @@ type signPlan struct {
 	csrPEM  []byte
 	request *x509.CertificateRequest
 	profile ProfileInfo
-	// cfg is the CA configuration as the library loaded it.
-	cfg    *authority.Config
-	cert   *x509.Certificate
-	signer crypto.Signer
-	issuer *authority.Issuer
-	key    IssuerKey
+	cert    *x509.Certificate
+	issuer  *authority.Issuer
+	key     IssuerKey
+	// chain are the certificates that follow the certificate in its file.
+	chain []*x509.Certificate
 }
 
-// try signs, in the memory of the program, what the plan signs: a request
-// that exists (what.CSR), or one that is made of a CSR profile with a key
-// of its own (what.Request), before a key of a provider is made for it.
-// The key that signs stands in for the key of the CA
-// (pkiconf.Preview.StandIn), and the call of the library is the one SignCSR
-// makes, so the certificate is the one the key of the CA signs, but for its
-// serial number and its signature, and what the library refuses is refused
-// here: the key of the CA signs nothing for it.
-func (plan *signPlan) try(ctx context.Context, req *SignCSRRequest, what pkiconf.PreviewRequest) (*pkiconf.PreviewCert, error) {
-	preview := pkiconf.NewPreview()
-	issuer, err := preview.StandIn(ctx, plan.cert, csr.DefaultSigAlgo(plan.signer))
-	if err != nil {
-		return nil, errors.WithMessage(err, "the certificate can not be tried before it is signed")
+// signRequest is what the library is asked to sign for req: the request
+// in PEM, the profile, and the names of the signature.
+func signRequest(req *SignCSRRequest, csrPEM []byte) csr.SignRequest {
+	sreq := csr.SignRequest{
+		Request: string(csrPEM),
+		Profile: req.Profile,
 	}
-	what.Config = plan.cfg
-	what.Profile = req.Profile
-	what.SAN = req.SAN
-	what.AiaURL = req.AiaURL
-	what.OcspURL = req.OcspURL
-	what.CrlURL = req.CrlURL
-	crt, err := preview.Sign(ctx, issuer, what)
-	if err != nil {
-		return nil, errors.WithMessage(err, previewFailed)
+	if len(req.SAN) > 0 {
+		// a list that is empty and not nil would take the names of the
+		// request away
+		sreq.SAN = req.SAN
 	}
-	logPreview(crt, req.Profile)
-	return crt, nil
+	return sreq
+}
+
+// try returns the certificate the issuer of the plan signs for a request,
+// without a signature (authority.Issuer.Preview): the issuer is the one
+// SignCSR signs with, so the certificate is the one the key of the CA
+// signs, but for its serial number, its signature and the minute of its
+// dates, and what the library refuses is refused here. The key of the CA
+// signs nothing for it: the library takes its public key only.
+func (plan *signPlan) try(req *SignCSRRequest, csrPEM []byte) (*x509.Certificate, error) {
+	return libraryPreview(func() (*x509.Certificate, error) {
+		return plan.issuer.Preview(signRequest(req, csrPEM))
+	})
 }
 
 // issuerKey finds the key a key file stands for: a key in PEM, or the key
@@ -167,7 +165,6 @@ func (r *Runner) planIssuer(ctx context.Context, in *inputs, req *SignCSRRequest
 	if err != nil {
 		return err
 	}
-	plan.cfg = cfg
 	if plan.profile, err = profileInfo(cfg, req.Profile); err != nil {
 		return err
 	}
@@ -179,6 +176,17 @@ func (r *Runner) planIssuer(ctx context.Context, in *inputs, req *SignCSRRequest
 	if plan.cert, err = certutil.ParseFromPEM(certPEM); err != nil {
 		return errors.WithMessagef(err, "certificate of the CA %s", req.CACert)
 	}
+	for _, path := range req.Chain {
+		data, err := in.read(path)
+		if err != nil {
+			return errors.WithMessage(err, roleChain)
+		}
+		certs, err := certutil.ParseChainFromPEM(data)
+		if err != nil || len(certs) == 0 {
+			return errors.Errorf("%s has no certificate in PEM", path)
+		}
+		plan.chain = append(plan.chain, certs...)
+	}
 
 	keyData, err := in.read(req.CAKey)
 	defer clear(keyData)
@@ -189,7 +197,7 @@ func (r *Runner) planIssuer(ctx context.Context, in *inputs, req *SignCSRRequest
 	if err != nil {
 		return err
 	}
-	plan.key, plan.signer = key, signer
+	plan.key = key
 	// a key that can not be compared is not taken for the key of the
 	// certificate
 	if pub, ok := signer.Public().(interface{ Equal(crypto.PublicKey) bool }); !ok || !pub.Equal(plan.cert.PublicKey) {
@@ -221,9 +229,10 @@ func (r *Runner) planIssuer(ctx context.Context, in *inputs, req *SignCSRRequest
 
 // checkIssuer reports what would keep a CA from signing, before the
 // request it signs exists: the profile, the certificate of the CA, its
-// key, and the output file. The file of the request is not read: the
+// key, and the output file. The file of the request is not read: a
 // request is made in memory of the CSR profile it will be made of, with a
-// key of the kind the profile asks for, and signed there (signPlan.try).
+// key of the kind the profile asks for, and the library says whether it
+// signs it (signPlan.try).
 func (r *Runner) checkIssuer(ctx context.Context, req *SignCSRRequest, profile *csr.CertificateRequest) error {
 	if err := req.Validate(); err != nil {
 		return err
@@ -232,9 +241,11 @@ func (r *Runner) checkIssuer(ctx context.Context, req *SignCSRRequest, profile *
 	if err := r.planIssuer(ctx, reviewing(), req, plan); err != nil {
 		return err
 	}
-	_, err := plan.try(ctx, req, pkiconf.PreviewRequest{
-		Request: profile,
-	})
+	csrPEM, err := pkiconf.NewPreview().Request(ctx, profile)
+	if err != nil {
+		return errors.WithMessage(err, "the request can not be made of its CSR profile")
+	}
+	_, err = plan.try(req, csrPEM)
 	return err
 }
 
@@ -275,8 +286,8 @@ func (r *Runner) ReviewIssue(ctx context.Context, req *CreateCSRRequest, follow 
 // request with its SHA-256, the profile, the certificate of the CA and its
 // key, and the request with the digests of its files. The key of the CA is
 // found and compared with its certificate; it signs nothing. The
-// certificate of the review is signed in memory by a key that stands in
-// for it (signPlan.try), and a request the library refuses fails here.
+// certificate of the review is the one the library would sign, without a
+// signature (signPlan.try), and a request the library refuses fails here.
 func (r *Runner) ReviewSign(ctx context.Context, req *SignCSRRequest) (*SignReview, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
@@ -286,9 +297,7 @@ func (r *Runner) ReviewSign(ctx context.Context, req *SignCSRRequest) (*SignRevi
 	if err != nil {
 		return nil, err
 	}
-	preview, err := plan.try(ctx, req, pkiconf.PreviewRequest{
-		CSR: plan.csrPEM,
-	})
+	preview, err := plan.try(req, plan.csrPEM)
 	if err != nil {
 		return nil, err
 	}
@@ -304,6 +313,7 @@ func (r *Runner) ReviewSign(ctx context.Context, req *SignCSRRequest) (*SignRevi
 		Profile:       plan.profile,
 		Issuer:        certInfo(plan.cert),
 		Key:           plan.key,
+		Chain:         chainInfo(plan.chain),
 		Writes:        outputs(req.Output, ExtCertificate),
 	}
 
@@ -348,16 +358,7 @@ func (r *Runner) SignCSR(ctx context.Context, req *SignCSRRequest, a Approval) (
 		return nil, err
 	}
 
-	sreq := csr.SignRequest{
-		Request: string(plan.csrPEM),
-		Profile: req.Profile,
-	}
-	if len(req.SAN) > 0 {
-		// a list that is empty and not nil would take the names of the
-		// request away
-		sreq.SAN = req.SAN
-	}
-	crt, _, err := plan.issuer.Sign(ctx, sreq)
+	crt, _, err := plan.issuer.Sign(ctx, signRequest(req, plan.csrPEM))
 	if err != nil {
 		return nil, errors.WithMessage(err, "sign the request")
 	}
@@ -375,7 +376,7 @@ func (r *Runner) SignCSR(ctx context.Context, req *SignCSRRequest, a Approval) (
 		"key", plan.key.ID,
 		"profile", req.Profile,
 	)
-	encoded, err := certutil.EncodeToPEMString(req.PemInfo, crt)
+	encoded, err := certutil.EncodeToPEMString(req.PemInfo, append([]*x509.Certificate{crt}, plan.chain...)...)
 	if err != nil {
 		return res, errors.WithMessagef(err, "the certificate %s was signed, but it can not be written", res.Certificate.Serial)
 	}
@@ -384,4 +385,13 @@ func (r *Runner) SignCSR(ctx context.Context, req *SignCSRRequest, a Approval) (
 	}
 	res.CertificateFile = req.Output + ExtCertificate
 	return res, nil
+}
+
+// chainInfo describes the certificates of a chain; nil for none.
+func chainInfo(chain []*x509.Certificate) []CertInfo {
+	var out []CertInfo
+	for _, crt := range chain {
+		out = append(out, certInfo(crt))
+	}
+	return out
 }

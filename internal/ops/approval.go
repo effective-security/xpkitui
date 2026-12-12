@@ -153,15 +153,28 @@ func (a Approval) Digest() string {
 	return a.digest
 }
 
-// spend uses the approval for a call with req. It fails with
-// ErrNotApproved when the approval is the zero value, was given for
-// another request, or was used before.
-func (a Approval) spend(req Signing) error {
+// Check reports whether a call with req can use the approval: it was
+// given for req and was not used. It uses nothing up, so a ceremony
+// records an approval before the call that spends it.
+func (a Approval) Check(req Signing) error {
 	if a.spent == nil || a.digest == "" {
 		return errors.Wrapf(ErrNotApproved, "%s", req.Operation())
 	}
 	if a.digest != Digest(req) {
 		return errors.Wrapf(ErrNotApproved, "%s: the approval is of another request", req.Operation())
+	}
+	if a.spent.Load() {
+		return errors.Wrapf(ErrNotApproved, "%s: the approval was used already", req.Operation())
+	}
+	return nil
+}
+
+// spend uses the approval for a call with req. It fails with
+// ErrNotApproved when the approval is the zero value, was given for
+// another request, or was used before.
+func (a Approval) spend(req Signing) error {
+	if err := a.Check(req); err != nil {
+		return err
 	}
 	if !a.spent.CompareAndSwap(false, true) {
 		return errors.Wrapf(ErrNotApproved, "%s: the approval was used already", req.Operation())

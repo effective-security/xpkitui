@@ -194,7 +194,7 @@ func TestProfileOptions(t *testing.T) {
 	assert.Contains(t, reason(f.path("empty.yaml")), "profiles")
 	assert.NotEmpty(t, reason(f.path(rootProfile)))
 	f.write("outside.yaml", "profiles:\n  leaf:\n    description: file:///no/such/file\n    expiry: 1h\n    usages:\n      - signing\n")
-	assert.Equal(t, `the value "file:///no/such/file" is taken from another place than this file, which was not reviewed with it`,
+	assert.Equal(t, `the value "file:///no/such/file" is taken from another place than this file`,
 		reason(f.path("outside.yaml")))
 
 	f.write("plain.yaml", "profiles:\n  leaf:\n    expiry: 1h\n    usages:\n      - signing\n")

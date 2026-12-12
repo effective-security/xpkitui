@@ -91,7 +91,10 @@ Why a root is one step:
 
 The engine enforces the split: a session has a type, the engine of a signing
 session is built without the means to generate a key, and the engine of a
-request session without the means to load one.
+request session without the means to load one. Each session calls the
+operations with providers behind a guard: the guard of a signing session
+refuses to create a key, and the one of a request session gives the
+operations no key but the ones it created (`internal/ceremony/guard.go`).
 
 A session may run several steps of its kind: one request session can create
 a root with its certificate and the keys and requests of two issuing CAs,
@@ -239,8 +242,10 @@ The engine calls these functions in the process of `xpkitui`; no CLI runs.
 A root step is one call: `authority.NewRoot` creates the key, the request
 and the certificate, and returns the reference of the key (read in `xpki`
 on 2026-12-08). It does not say which key it created when it fails after
-creating it, so the engine decides the label before the call and finds a
-left-over key by it.
+creating it. The engine knows it all the same: the guard of the request
+session sees each key the provider returns, and the session records it
+(`key.created`) before the call goes on. The label is decided before the
+call too, so a key the provider could not identify is found by it.
 
 ### Templates
 
@@ -571,7 +576,10 @@ A signing step:
    - the request parses, its signature verifies, and it equals `expect.json`
      in subject, key and names;
    - its public key equals the public key of the provider key;
-   - `KeyInfo` of the key has the requested label, type and size;
+   - `KeyInfo` of the key has the requested label, type and size, and a
+     token that reports the attributes does not let the key be exported
+     (`CKA_EXTRACTABLE`) or its value be read (`CKA_SENSITIVE`); the check
+     records the four attributes of U5 the token reports;
    - the key stayed in the provider: `ExportKey` returned a `pkcs11:` URI and
      no key bytes.
 
@@ -597,7 +605,8 @@ key signs.
 - A failed step stops the session. The error chain is shown and recorded
   (`step.fail`). The choices are retry and abort.
 - **A signing step leaves nothing behind.** It creates no key. A retry needs
-  a new approval.
+  a new review and a new approval: an approval is for one run, and a step
+  that started is reviewed again.
 - **A request step may leave a key.** When the key was created and the
   request could not be signed, the retry signs with the key that exists,
   after a new approval; no second key is created. When the operator aborts
@@ -608,8 +617,11 @@ key signs.
   left over. With a label that does not end in `*` the two keys would have
   the same label; the retry is refused until the left-over key is destroyed.
 - **No key is deleted automatically.** The operator may destroy a left-over
-  key through the Keys workspace, with the typed confirmation, and that is
-  recorded.
+  key of the session, with the typed confirmation of its label as in the
+  Keys workspace, and that is recorded (`key.destroyed`). The session
+  destroys no other key. A key the provider could not identify has no ID;
+  it is destroyed outside the session, and a root step with a fixed label
+  is then aborted.
 - **Resume.** The session state is the transcript. A program that stopped
   (a closed terminal, a power loss) reopens the session directory, verifies
   the chain so far, shows the last recorded event, records
@@ -635,6 +647,41 @@ When every chosen step is done:
 
 The request session directory is what the signing session needs. It is
 carried to the signing site as it is; it has no private key.
+
+#### What the engine adds
+
+Built in M5.4 (`internal/ceremony`, `engine.go`, `request.go`,
+`signing.go`):
+
+- The steps of a session run in the order of the plan. A step is reviewed
+  and then run with the approval of that review; a review that is not the
+  last one of the step to run is refused.
+- Nothing is recorded before the approval is checked: the `approval`
+  record is the first record of a run, and the approval is given to one
+  run only.
+- A file a step wrote is recorded as soon as the operation returns, also
+  when it fails, and a step that runs again replaces its files.
+- A signing session takes the sealed sessions of the same plan name. It
+  copies to `in/` what its steps need from their `out/`: the request and
+  the key reference of each signing and of each issuer, from a request
+  session only, and the certificates of the issuers up to the root and of
+  a bundle that it does not sign itself, from a request session or an
+  earlier signing session. Each file is checked against the manifest of
+  its session. A key in plain of an issuer, of a plan in memory, is not
+  copied: it is read where its session wrote it, once its digest is the
+  one of that manifest, so that a signing session has no private key.
+  A file that two sessions have, or that none has, stops the session before
+  it is created. A copy that fails aborts the session that was created.
+- `chain` appends the certificates of the issuers, without the root: the
+  issuer, and its own chain when its signing has none. A CA from outside
+  the plan is in the chain unless it is a root. At the close it is trusted
+  as it is, as a root of the plan is.
+- The key reference of the request of a CA is in its `step.finish`, and so
+  in `HANDOVER.md`.
+- A bundle is written from the certificates as they were reviewed: a
+  certificate that changed since its review fails the step.
+- The comparison with `expect.json` (M5.5), the preflight (M5.6) and
+  resume after the program stopped (M5.7) are not built.
 
 ## 7. Evidence
 

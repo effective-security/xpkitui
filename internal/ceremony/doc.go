@@ -58,8 +58,41 @@
 // that was changed since is refused. The files are created through the
 // new folder, so no path and no link leads a file out of it.
 //
-// The engine of the sessions, the rehearsal and the preflight are not
-// built yet (PLAN.md, M5).
+// A plan runs in two sessions of different types, each with its evidence
+// (package evidence). NewRequestSession opens a request session: its steps
+// are the roots, a key and its self-signed certificate in one step, and the
+// requests, a key and the request it signs. NewSigningSession opens a
+// signing session: its steps sign requests with keys that exist, and write
+// bundles. A signing session takes what it signs and signs with from the
+// sealed sessions it is given (Options.Inputs): it copies each file it
+// needs to its folder in, as the manifest of its session has it, and
+// records the session. A request and a key reference come from a request
+// session only. A key in plain of an issuer is not copied: it is read
+// where its request session wrote it, once it is the file of that
+// manifest.
+//
+// The split is by construction. A session calls the operations of package
+// ops with a Runner whose providers are behind a guard: the guard of a
+// signing session creates no key (ErrNoKeyCreated), and the one of a
+// request session gives, exports and destroys no key it did not create
+// (ErrNoKeyLoaded, ErrNoKeyDestroyed). A request session has no operation
+// that signs a certificate other than a root, and a signing session none
+// that creates a key. The guard tells a request session of a new key as
+// soon as the provider returns it, and the session records it before the
+// key signs.
+//
+// A step runs in the order of the plan: Review, then Run with the approval
+// of the review (ops.Approve). Without it nothing is recorded and nothing
+// runs; an approval is for one run. Run records the approval and the start,
+// runs the operation, records each file and the checks after the step, and
+// the step is done when they pass. A step that fails is recorded with the
+// keys it left over and is reviewed and approved again: a request signs
+// with the key it made, a root makes another, and a root whose label is
+// fixed waits until its left-over key is destroyed
+// (RequestSession.DestroyLeftOver). Abort seals a session as aborted; Close
+// checks what the session made once more and seals it.
+//
+// The rehearsal and the preflight are not built yet (PLAN.md, M5).
 //
 // The package does not import Bubble Tea.
 package ceremony

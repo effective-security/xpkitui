@@ -19,8 +19,8 @@
    <dir>/root.pem
 
  The certificate in full
- The certificate as the library signs it now. This one was made in the memory of this program, since the key of the root does not exist yet: its key, the identifiers of that key (SKID, IKID), its
- serial number and its signature are its own, and its dates are of this minute. Nothing else differs from the root that is made.
+ The certificate as the library signs it now. The library made it without a signature, since the key of the root does not exist yet: its key, the identifiers of that key (SKID, IKID) and its serial
+ number are its own, and its dates are of this minute. Nothing else differs from the root that is made.
 
    SKID: <hex>
    IKID:

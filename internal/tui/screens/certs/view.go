@@ -34,13 +34,13 @@ const (
 	noSubject = "(none: the profile does not take the subject of the request)"
 	// fullTitle is the title of the text of the certificate.
 	fullTitle       = "The certificate in full"
-	signPreviewText = "The certificate as the library signs it now. This one was signed in the memory of this " +
-		"program, by a key that stands in for the key of the CA: its serial number and its signature are its " +
-		"own, and its dates are of this minute. Nothing else differs from what the key of the CA signs."
-	rootPreviewText = "The certificate as the library signs it now. This one was made in the memory of this " +
-		"program, since the key of the root does not exist yet: its key, the identifiers of that key (SKID, " +
-		"IKID), its serial number and its signature are its own, and its dates are of this minute. Nothing " +
-		"else differs from the root that is made."
+	signPreviewText = "The certificate as the library signs it now. The library made it with the public key of " +
+		"the CA and did not sign it: its serial number is its own, it has no signature, and its dates are of " +
+		"this minute. Nothing else differs from what the key of the CA signs."
+	rootPreviewText = "The certificate as the library signs it now. The library made it without a signature, " +
+		"since the key of the root does not exist yet: its key, the identifiers of that key (SKID, IKID) and " +
+		"its serial number are its own, and its dates are of this minute. Nothing else differs from the root " +
+		"that is made."
 )
 
 // certIndent is the indent of the text of a certificate.

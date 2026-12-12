@@ -366,61 +366,55 @@ func (r *Runner) SignCSR(ctx context.Context, req *SignCSRRequest, a Approval) (
   (`ErrTokenNotFound`).
 
 The review of a signature shows the certificate, not a description of it.
-The certificate is signed in the memory of the program by a key that is
-made for it (the preview of section 7.2), with the call of the library the
-operation makes, so the library says what it makes of a profile and a
+The library makes the certificate without a signature, with the calls the
+operation makes (`authority.Issuer.Preview` and `authority.PreviewRoot`,
+U9 of section 14), so the library says what it makes of a profile and a
 request, and what it refuses:
 
-- **A request that is signed** (`ReviewSign`). The request is signed with
-  the profile, the names and the addresses of the signature by a key that
-  stands in for the key of the CA: a key of the same kind and size, with a
-  certificate that has the subject, the issuer, the validity and every
-  extension of the certificate of the CA, the identifier of its key among
-  them. The library takes nothing else from the certificate of an issuer,
-  so the certificate of the review differs from the one the key of the CA
-  signs in its serial number and its signature, and in its dates when the
-  minute changes in between. The key of the CA is found and compared with
-  its certificate, as before; it signs nothing before the approval.
-- **A root** (`ReviewRoot`). The root is made once in memory by
-  `authority.NewRoot`, with a key of the kind its CSR profile asks for.
-  The key of the root does not exist yet, so the key of that certificate,
-  the identifiers of the key, the serial number and the signature are of
-  the review. `CreateRoot` makes the root in memory once more before it
-  makes the key, so that a request no review has seen makes no key either.
+- **A request that is signed** (`ReviewSign`). The issuer is the one the
+  operation signs with, made with the certificate and the key of the CA;
+  the library takes the public key of the CA and signs nothing. The
+  certificate of the review differs from the one the key of the CA signs
+  in its serial number and its signature, which is empty, and in its dates
+  when the minute changes in between. The key of the CA is found and
+  compared with its certificate, as before; it signs nothing before the
+  approval. A CA of any key is reviewed: no key is made for a review.
+- **A root** (`ReviewRoot`). `authority.PreviewRoot` says what
+  `authority.NewRoot` makes, without a key of the root: its certificate
+  has a key of the kind and the size of the CSR profile that nobody has the
+  private key of, so the key, the identifiers of the key and the serial
+  number are of the review. `CreateRoot` asks once more before it makes
+  the key, so that a request no review has seen makes no key either.
 - **A certificate that is issued in a row** (`ReviewIssue`). The request
   does not exist at the first review. One is made in memory of the same
-  CSR profile, with a key of the kind the profile asks for, and signed by
-  the stand-in. Its certificate is not shown: the review of the signature
-  that follows shows the certificate of the request that was written.
+  CSR profile, with a key of the kind the profile asks for (the library
+  checks the signature of a request), and the issuer is asked about it.
+  Its certificate is not shown: the review of the signature that follows
+  shows the certificate of the request that was written.
 - **What the library refuses is refused at the review:** a rule of a
   profile about what it signs (the key algorithms, the patterns of names),
   an extension of the request the profile does not allow, a name that is
   not valid, an extension whose value does not decode, a key usage an
   ML-DSA key must not have. The error is the one of the library. It comes
   before the approval, before the key of a root or of a request that is
-  issued in a row is made, and without a signature of a key of a provider.
+  issued in a row is made, and without a signature.
 - **A profile that sets an extension as bytes is signed**, whatever the
   extension: the review shows what the bytes make of the certificate.
-- **What a review has** (`CertPreview`): the certificate in PEM, its text
-  as Inspect prints one with every extension, and its description
-  (subject, issuer, names, CA, validity). It is shown and never written.
-  The library logs every certificate it signs; a line of `ops` with the
-  same serial number says that this one is a preview.
-- **A key nothing stands in for.** The library makes RSA keys of 2048 to
-  4096 bits, ECDSA keys on P-256, P-384 and P-521 and ML-DSA keys in
-  memory. A CA with another key is not signed with here
-  (`pkiconf.ErrNoStandIn`): what it would sign cannot be shown before. A
-  key that names its signature algorithm, as a key of a KMS does, has a
-  stand-in that signs with that algorithm.
+- **What a review has** (`CertPreview`): the certificate in PEM, with an
+  empty signature, its text as Inspect prints one with every extension,
+  and its description (subject, issuer, names, CA, validity). It is shown
+  and never written. The library logs the certificates it signs, so a
+  review leaves no line of a certificate in the log.
 - **A CSR profile the library cannot make a request of** is found at the
   review as well: the request is made once, with a key that is made for
   it and thrown away, before the key exists.
 - **A CA configuration is its file.** The digest of the file stands for
-  the configuration only when nothing else decides it. The loader of the
-  library replaces a variable or a `~` in the path, and takes a value that
-  starts with `file://` or `secret://` from that place. A path and a
-  configuration of that kind are refused; a variable of the environment in
-  a value is replaced, with the environment of the run.
+  the configuration only when nothing else decides it. The file is read
+  once and its content goes to the library (`authority.ParseConfig`, U8 of
+  section 14): the path is not given to the library, so nothing replaces
+  a variable or a `~` in it, and a value that starts with `file://` or
+  `secret://` is refused, not taken from that place. A variable of the
+  environment in a value is replaced, with the environment of the run.
 - **A file that is read is never written.** A file that exists is
   replaced when the request says so, but not a file the operation reads
   (`ErrOutputIsInput`): the certificate of a CA is not replaced by the
@@ -432,19 +426,17 @@ request, and what it refuses:
   CA that was going to sign it.
 - **What a review does not show.** The dates of the certificate are those
   of the minute of the review: the library dates a certificate with the
-  clock of the machine when it signs. The library reads the configuration
-  from its path, so the file is read before and after and has to be the
-  same; a file that is changed and changed back in between is not noticed
-  (section 14, U8). The library has no call that says what it would sign
-  without signing (U9): the review signs in memory instead, and is right
-  as far as the stand-in is the CA to the library, which the tests check.
+  clock of the machine when it is made. The signature algorithm of a root
+  whose key names its own, as a key of a KMS does, is the one of the kind
+  and the size of the key: the key does not exist at the review.
 
 The tests sign with profiles of each kind and compare the whole
 certificate with its review (`TestReviewIsTheCertificate`: the subject,
 the issuer, the key, the algorithms and every extension in its order with
-its value), and sign one request with a key and with its stand-in for RSA,
-ECDSA and ML-DSA keys (`TestStandIn`). What is said here about the library
-is true of `xpki` v2.1.338, read in its source on 2026-12-10.
+its value), also with the key of the CA on the SoftHSM token
+(`TestSoftHSMReview`) and with a key the library makes none of
+(`TestCAOfAnyKey`). What is said here about the library is true of `xpki`
+v2.1.341, read in its source on 2026-12-11.
 
 `CreateCSR` and `CreateRoot` have the same three calls (`ReviewCSR`,
 `ReviewRoot`).
@@ -1031,9 +1023,9 @@ What the implementation adds to these rules:
   configuration (error); an extension whose value does not decode (error);
   a CSR profile without `key` (note: the request gets the default key).
 - **Content that is being edited** is checked as well as a file
-  (`LintCSRProfileData`, `LintCAConfigData`). The library loads a CA
-  configuration from a path only, so the content goes to a copy in a
-  temporary folder of its own, which is removed (section 14, U8).
+  (`LintCSRProfileData`, `LintCAConfigData`). The library reads a CA
+  configuration from its content (`authority.ParseConfig`, section 14,
+  U8), so nothing is written for the check.
 
 ### 7.2 Preview
 
@@ -1068,7 +1060,9 @@ What the implementation adds:
   memory, with a certificate that has the subject, the issuer, the validity
   and every extension of its certificate, so that what the stand-in signs
   has the issuer, the authority key identifier and the addresses the real
-  key gives it. The review of a signature uses it (section 4.2).
+  key gives it. A chain of a plan below a CA that is not in the plan is
+  previewed with it; the review of a signature asks the library instead
+  (section 4.2).
 - A request that exists can be signed in a preview in place of a CSR
   profile. The certificate then has the key of the request and cannot be
   an issuer of the preview.
@@ -1285,25 +1279,25 @@ and contains nothing but the call into `internal/app`.
 
 ## 14. Requests to xpki
 
-U1 to U7 are in `xpki` v2.1.338, the version of `go.mod` (checked in its
-source on 2026-12-09). None of them blocked the work, so a part of the
-program still has the workaround it was written with; the last column says
-which. U6, signing a request with its own key for a key that exists, was
-withdrawn on 2026-12-08: a root is made in one step with
-`authority.NewRoot`. U8 and U9 are new, of 2026-12-09: the review of a
-signature (section 4.2) found them. They block nothing either; without
-them the review refuses more than it would have to.
+U1 to U7 are in `xpki` v2.1.338 (checked in its source on 2026-12-09),
+U8 and U9 in v2.1.341, the version of `go.mod` (checked in its source on
+2026-12-11). None of them blocked the work, so a part of the program still
+has the workaround it was written with; the last column says which. U6,
+signing a request with its own key for a key that exists, was withdrawn on
+2026-12-08: a root is made in one step with `authority.NewRoot`. U8 and U9
+were added on 2026-12-09, when the review of a signature (section 4.2)
+found them, and replaced their workarounds on 2026-12-11.
 
-| ID  | Request                                                                                                                                 | In `xpki` v2.1.338                                                                          | In `xpkitui`                                                                                                                                                                                                                                             |
+| ID  | Request                                                                                                                                 | In `xpki`                                                                                   | In `xpkitui`                                                                                                                                                                                                                                             |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | U1  | Load a provider from a `TokenConfig` value that is not a file                                                                           | `cryptoprov.LoadProviderFromConfig`                                                         | Not used yet: `internal/provider` chooses the exported loader by provider type                                                                                                                                                                           |
 | U2  | List the slots and tokens of a PKCS#11 module without a token selector and without login                                                | `crypto11.ListModuleTokens`                                                                 | Used since M4.7: the wizard lists the tokens of a module (section 6.2)                                                                                                                                                                                   |
 | U3  | Strict decoding of CSR profiles, for `hsm-tool csr` as well (unknown keys are errors)                                                   | `csr.DecodeProfile`                                                                         | Used: `ops` reads every CSR profile with it (M3a.1)                                                                                                                                                                                                      |
 | U4  | The revocation checks and the token selection of `hsm key` as library functions                                                         | `certutil.CheckOCSP`, `CheckCRL`, `FetchCRL`; `cryptoprov.SelectTokens`                     | Used in part: `ops.ValidateCert` calls `CheckOCSP` and `CheckCRL`, `FetchOCSP` calls `CheckOCSP`, `FetchCRL` calls `certutil.FetchCRL` (M3b.2). Not used yet: `SelectTokens`; `ops.Runner.store` has its own token selection, guarded by the parity test |
-| U5  | `KeyInfo.Meta` of `crypto11` with `CKA_EXTRACTABLE`, `CKA_SENSITIVE` and `CKA_NEVER_EXTRACTABLE`                                        | `cryptoprov.MetaExtractable`, `MetaNeverExtractable` and the others of `cryptoprov/keys.go` | For the evidence (M5.4)                                                                                                                                                                                                                                  |
+| U5  | `KeyInfo.Meta` of `crypto11` with `CKA_EXTRACTABLE`, `CKA_SENSITIVE` and `CKA_NEVER_EXTRACTABLE`                                        | `cryptoprov.MetaExtractable`, `MetaNeverExtractable` and the others of `cryptoprov/keys.go` | Used since M5.4: the check of a new key records them and fails a key the token lets out                                                                                                                                                                                                                                  |
 | U7  | Which providers a build has, and why one is left out                                                                                    | `loader.Providers` (`cryptoprov/loader/build.go`)                                           | Not used yet: `internal/provider` repeats the build constraints of `xpki` in `built_*.go`; a test of each reduced build compares them with the loaders                                                                                                   |
-| U8  | Load a CA configuration from its content, and without values from other places (`file://`, `secret://`) unless the caller asks for them | No: `authority.LoadConfig` takes a path and expands every value                             | `ops` reads the file before and after the library does and refuses a path or a value the library would take from another place (`inputs.config`); `pkiconf` gives a content that is edited to the library as a file of a temporary folder                |
-| U9  | What `Issuer.Sign` and `NewRoot` would sign, without a signature: the certificate that is to be signed, or the error                    | No: the checks of a profile are a part of the signature                                     | Since M4.8 the review signs in memory, with a key that stands in for the key of the CA (`pkiconf.Preview.StandIn`, `signPlan.try`), and shows that certificate. With U9 no key would be made for a review                                                |
+| U8  | Load a CA configuration from its content, and without values from other places (`file://`, `secret://`) unless the caller asks for them | `authority.ParseConfig` (v2.1.341), with an expander of the caller; `authority.LoadConfig` takes a path and expands every value | Used: `pkiconf.ParseCAConfig` gives it the content that was read, with an expander that replaces variables of the environment and refuses `file://` and `secret://`; the lint and `ops` read every CA configuration with it |
+| U9  | What `Issuer.Sign` and `NewRoot` would sign, without a signature: the certificate that is to be signed, or the error                    | `authority.Issuer.Preview` and `authority.PreviewRoot` (v2.1.341) | Used: the review of a signature and of a root shows the certificate the library makes without a signature (`signPlan.try`, `planRoot`); no key is made for a review. `pkiconf.Preview.StandIn` stays for the preview of a chain below a CA that exists |
 
 Reported to `trustyca`, not to `xpki`: the uppercase `names` keys of
 `etc/dev/certs/csr_profile/*.yaml` (section 1). With U3 they are no longer

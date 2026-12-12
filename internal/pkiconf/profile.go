@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
@@ -387,8 +386,8 @@ type ProfileInfo struct {
 type CAConfigReport struct {
 	// Path is the file.
 	Path string
-	// Config is the configuration as authority.LoadConfig returns it;
-	// nil when the library refuses the file.
+	// Config is the configuration as the library reads it
+	// (ParseCAConfig); nil when the library refuses the file.
 	Config *authority.Config
 	// Profiles are the certificate profiles of the file, by name, also
 	// of a file the library refuses for another reason than its syntax.
@@ -408,7 +407,7 @@ func (r *CAConfigReport) Profile(name string) (ProfileInfo, bool) {
 }
 
 // LintCAConfig checks the CA configuration at path: the keys, which
-// authority.LoadConfig ignores when it does not know them, what the
+// the library ignores when it does not know them, what the
 // library refuses, and the rules of DESIGN.md, section 7.1, that a file
 // can be checked for alone. The error is for a file that cannot be read.
 func LintCAConfig(path string, opts CAOptions) (*CAConfigReport, error) {
@@ -484,7 +483,7 @@ func LintCAConfigData(path string, data []byte, opts CAOptions) *CAConfigReport 
 
 	// the library itself; it does not survive a profile without content
 	if !empty {
-		loaded, err := loadCAConfig(path, data)
+		loaded, err := ParseCAConfig(path, data)
 		switch {
 		case err == nil:
 			report.Config = loaded
@@ -539,7 +538,7 @@ func (d *document) scalars(n *yaml.Node, depth int, visit func(*yaml.Node)) {
 	}
 }
 
-// invalidProfile is in the error of authority.LoadConfig about a profile
+// invalidProfile is in the error of authority.ParseConfig about a profile
 // its validation refuses.
 const invalidProfile = "invalid configuration: invalid "
 
@@ -571,29 +570,66 @@ func mapValue(n *yaml.Node, name string) *yaml.Node {
 	return nil
 }
 
-// loadCAConfig loads data with authority.LoadConfig, which reads a file:
-// the data goes to a file of the same name in a folder of its own, which
-// is removed. A panic of the library is an error.
-func loadCAConfig(path string, data []byte) (cfg *authority.Config, err error) {
-	dir, err := os.MkdirTemp("", "xpkitui-lint-*")
-	if err != nil {
-		return nil, errors.WithMessage(err, "create a folder for the check")
+// OutsideValueError is the error of a value of a CA configuration that the
+// library would take from another place than the content: a file the value
+// names (file://) or a store of secrets (secret://). Nothing is read from
+// there.
+type OutsideValueError struct {
+	// Value is the value the library would resolve: the source and its
+	// name, after the variables of the environment are replaced.
+	Value string
+}
+
+// Error says which value it is.
+func (e *OutsideValueError) Error() string {
+	return fmt.Sprintf("the value %q is taken from another place than this file", e.Value)
+}
+
+// noSecrets is the store of secrets of ParseCAConfig: it has none.
+type noSecrets struct{}
+
+// GetSecret refuses the secret.
+func (noSecrets) GetSecret(name string) (string, error) {
+	return "", &OutsideValueError{
+		Value: configloader.SecretSource + name,
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	file := filepath.Join(dir, filepath.Base(path))
-	if err := os.WriteFile(file, data, FileMode); err != nil {
-		return nil, errors.WithMessage(err, "write the copy for the check")
+}
+
+// contentOnly returns the expander of ParseCAConfig: the variables of the
+// environment are replaced, as authority.LoadConfig replaces them, and a
+// value from a file or from a store of secrets is an OutsideValueError.
+func contentOnly() *configloader.Expander {
+	return &configloader.Expander{
+		ReadFile: func(name string) ([]byte, error) {
+			return nil, &OutsideValueError{
+				Value: configloader.FileSource + name,
+			}
+		},
+		SecretProvider: noSecrets{},
 	}
+}
+
+// ParseCAConfig returns the CA configuration with the content data, as the
+// library reads it (authority.ParseConfig): name is the name of its file,
+// whose extension says the format, and which is not read. The variables of
+// the environment are replaced, as authority.LoadConfig replaces them; a
+// value the library would take from a file or from a store of secrets is
+// an *OutsideValueError, and no other file is read. So the configuration
+// is the content and the environment of the process, and a digest of the
+// content stands for it. A panic of the library is an error.
+func ParseCAConfig(name string, data []byte) (cfg *authority.Config, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			cfg, err = nil, errors.Errorf("the library fails on the file: %v", r)
 		}
-		if err != nil {
-			// the copy is not what the operator has
-			err = errors.New(strings.ReplaceAll(err.Error(), file, path))
-		}
 	}()
-	return authority.LoadConfig(file)
+	cfg, err = authority.ParseConfig(name, data, contentOnly())
+	var outside *OutsideValueError
+	if errors.As(err, &outside) {
+		// what the library says around it is about its expander
+		return nil, outside
+	}
+	return cfg, err
 }
 
 // keyUsageOf returns the key usages of the certificates of a profile: its

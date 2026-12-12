@@ -500,15 +500,69 @@ func TestCAConfigRefused(t *testing.T) {
 	report = lintCA(t, "ca.yaml", "", CAOptions{})
 	only(t, report.Findings, RuleSyntax)
 
-	// the copy the library reads is removed
-	left, err := filepath.Glob(filepath.Join(os.TempDir(), "xpkitui-lint-*"))
+}
+
+// TestParseCAConfig reads a CA configuration from its content: what the
+// library would take from another place is refused, and that place is not
+// read.
+func TestParseCAConfig(t *testing.T) {
+	const (
+		config = "profiles:\n  p:\n    description: %s\n    expiry: 1h\n    usages: [signing]\n"
+		kept   = "KEPT-OUT-OF-THE-CONFIGURATION"
+	)
+	other := write(t, t.TempDir(), "other.txt", kept, 0o600)
+	t.Setenv("XPKITUI_TEST_VALUE", "from the environment")
+	t.Setenv("XPKITUI_TEST_FILE", "file://"+other)
+
+	parse := func(value string) (*authority.Config, error) {
+		return ParseCAConfig("ca.yaml", []byte(strings.Replace(config, "%s", value, 1)))
+	}
+	for value, outside := range map[string]string{
+		"file://" + other:                          "file://" + other,
+		`"${XPKITUI_NOT_SET}file://` + other + `"`: "file://" + other,
+		`"${file://` + other + `}"`:                "file://" + other,
+		`"${XPKITUI_TEST_FILE}"`:                   "file://" + other,
+		"secret://ca/description":                  "secret://ca/description",
+		`"${secret://ca/description}"`:             "secret://ca/description",
+	} {
+		cfg, err := parse(value)
+		assert.Nil(t, cfg, value)
+		var refused *OutsideValueError
+		require.ErrorAs(t, err, &refused, value)
+		assert.Equal(t, outside, refused.Value, value)
+		assert.Equal(t, `the value "`+outside+`" is taken from another place than this file`, err.Error(), value)
+		assert.NotContains(t, err.Error(), kept, value)
+	}
+
+	for value, description := range map[string]string{
+		"plain":                      "plain",
+		`"${XPKITUI_TEST_VALUE}"`:    "from the environment",
+		`"env://XPKITUI_TEST_VALUE"`: "from the environment",
+		`"$XPKITUI_TEST_VALUE"`:      "$XPKITUI_TEST_VALUE",
+	} {
+		cfg, err := parse(value)
+		require.NoError(t, err, value)
+		assert.Equal(t, description, cfg.Profiles["p"].Description, value)
+	}
+
+	// the name says the format, and is not read
+	cfg, err := ParseCAConfig(filepath.Join(t.TempDir(), "missing.json"),
+		[]byte(`{"profiles":{"p":{"expiry":"1h","usages":["signing"]}}}`))
 	require.NoError(t, err)
-	for _, dir := range left {
-		// a check of another test may run now; its folder goes with it
-		stat, err := os.Stat(dir)
-		if err == nil {
-			assert.Less(t, time.Since(stat.ModTime()), time.Minute, dir)
-		}
+	assert.Contains(t, cfg.Profiles, "p")
+	_, err = ParseCAConfig("ca.json", []byte(strings.Replace(config, "%s", "plain", 1)))
+	require.Error(t, err, "YAML is not JSON")
+
+	for _, content := range []string{
+		"profiles:\n  p:\n",
+		"authority:\n  issuers:\n    - label: ca\nprofiles:\n  ca:\n",
+		"",
+	} {
+		assert.NotPanics(t, func() {
+			cfg, err := ParseCAConfig("ca.yaml", []byte(content))
+			require.Error(t, err, content)
+			assert.Nil(t, cfg, content)
+		})
 	}
 }
 

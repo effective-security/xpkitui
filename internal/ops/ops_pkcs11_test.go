@@ -136,3 +136,71 @@ func TestSoftHSMKeys(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, listed.Keys, 2)
 }
+
+// TestSoftHSMReview makes a root on the token of the SoftHSM fixture and
+// signs with its key: the review is the certificate that is signed, and
+// needs the public key of the CA only. The key has a label of this run and
+// is destroyed at the end. The test does not run in parallel with
+// TestSoftHSMKeys: a listing of the token while another session makes a key
+// on it can miss keys.
+func TestSoftHSMReview(t *testing.T) {
+	config := testenv.RequireSoftHSM(t)
+	ctx := context.Background()
+
+	m := provider.New(provider.Options{})
+	plan, err := m.Inspect(ctx, provider.Source{Config: config})
+	require.NoError(t, err)
+	_, err = m.Open(ctx, plan, plan.Confirm())
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, m.Close()) })
+	r := New(m, Options{})
+
+	prefix := "xpkitui_review_" + uuid.NewV4().String()[:8] + "_"
+	t.Cleanup(func() {
+		left, err := r.ListKeys(ctx, &ListKeysRequest{Prefix: prefix})
+		if !assert.NoError(t, err) {
+			return
+		}
+		assert.Len(t, left.Keys, 1, "the key of the root")
+		for _, key := range left.Keys {
+			_, err := r.DestroyKey(ctx, &DestroyKeyRequest{ID: key.ID, Confirm: Confirmation(&key)})
+			assert.NoError(t, err)
+		}
+	})
+
+	f := &reviewFiles{
+		t:   t,
+		r:   r,
+		dir: t.TempDir(),
+	}
+	f.config = f.write("ca.yaml", reviewConfig)
+	f.ca = filepath.Join(f.dir, "ca")
+	root, err := r.ReviewRoot(ctx, &CreateRootRequest{
+		CSRProfile: f.write("ca_profile.yaml", reviewCA),
+		KeyLabel:   prefix + "ca" + LabelSuffix,
+		CAConfig:   f.config,
+		Profile:    "ca",
+		Output:     f.ca,
+	})
+	require.NoError(t, err)
+	assert.Empty(t, root.Warnings, "the key is on the token")
+	made, err := r.CreateRoot(ctx, root.Request, approved(t, root.Request))
+	require.NoError(t, err)
+	keyURI, err := os.ReadFile(f.ca + ExtKey)
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(string(keyURI), "pkcs11:"), "the file of the key has its URI")
+	rootCert := certificate(t, made.CertificateFile)
+	assert.Equal(t, root.Preview.Certificate.Subject, certInfo(rootCert).Subject)
+
+	plain := f.request("plain", plainLeaf)
+	for _, profile := range []string{"leaf", "ca"} {
+		review, err := r.ReviewSign(ctx, f.sign(plain, profile, "signed_"+profile))
+		require.NoError(t, err, profile)
+		assert.False(t, review.Key.Plain, profile)
+		res, err := r.SignCSR(ctx, review.Request, approved(t, review.Request))
+		require.NoError(t, err, profile)
+		crt := certificate(t, res.CertificateFile)
+		agrees(t, review, crt)
+		require.NoError(t, crt.CheckSignatureFrom(rootCert), profile)
+	}
+}

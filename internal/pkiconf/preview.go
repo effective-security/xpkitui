@@ -212,6 +212,38 @@ func (p *Preview) Root(ctx context.Context, req PreviewRequest) (cert *PreviewCe
 	}, nil
 }
 
+// Request makes a certificate request of a CSR profile, as "hsm-tool csr
+// create" makes one, with a key of the kind the profile asks for that is
+// made in memory: what a request of the profile will be, before its key
+// exists. The profile is not changed.
+func (p *Preview) Request(ctx context.Context, profile *csr.CertificateRequest) (csrPEM []byte, err error) {
+	defer guard(&err)
+	if profile == nil {
+		return nil, errors.Wrap(ErrPreviewRequest, "no CSR profile")
+	}
+	csrPEM, _, err = p.makeRequest(ctx, profile)
+	return csrPEM, err
+}
+
+// makeRequest makes a key in memory for a CSR profile and the request it
+// signs. The signer is nil for a key that does not sign: its certificate
+// is not an issuer of the preview.
+func (p *Preview) makeRequest(ctx context.Context, profile *csr.CertificateRequest) ([]byte, crypto.Signer, error) {
+	creq, err := p.request(profile)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, errors.WithStack(err)
+	}
+	csrPEM, prv, _, err := csr.NewProvider(p.provider).GenerateKeyAndRequest(ctx, creq)
+	if err != nil {
+		return nil, nil, errors.WithMessage(err, "make the request")
+	}
+	signer, _ := prv.(crypto.Signer)
+	return csrPEM, signer, nil
+}
+
 // Sign previews a certificate that issuer signs: an earlier certificate of
 // this preview. For a CSR profile a key is made in memory and signs the
 // request; a request that exists is taken as it is. The issuer is made
@@ -230,20 +262,9 @@ func (p *Preview) Sign(ctx context.Context, issuer *PreviewCert, req PreviewRequ
 		signer crypto.Signer
 	)
 	if req.Request != nil {
-		creq, err := p.request(req.Request)
-		if err != nil {
+		if csrPEM, signer, err = p.makeRequest(ctx, req.Request); err != nil {
 			return nil, err
 		}
-		if err := ctx.Err(); err != nil {
-			return nil, errors.WithStack(err)
-		}
-		made, prv, _, err := csr.NewProvider(p.provider).GenerateKeyAndRequest(ctx, creq)
-		if err != nil {
-			return nil, errors.WithMessage(err, "make the request")
-		}
-		csrPEM = made
-		// a key that does not sign makes a certificate no other is signed with
-		signer, _ = prv.(crypto.Signer)
 	} else {
 		csrPEM = slices.Clone(req.CSR)
 	}
