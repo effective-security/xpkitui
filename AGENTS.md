@@ -152,9 +152,10 @@ Do not start by grepping the tree.
 - Unit tests use no network, no HSM and no KMS. A test that needs a
   fixture is gated with `internal/testenv` and is skipped without it,
   unless `XPKI_INTEGRATION=required`.
-- The SoftHSM token of the fixture is shared with other tests and with
-  `xpki`. A test that creates keys on it gives them a label of its run and
-  destroys them at its end. Do not run `make hsmconfig` to repair a test:
+- The SoftHSM token and the local-kms emulators of the fixtures are shared
+  by the tests of this module (not with `xpki`, which has its own). A test
+  that creates keys on them gives them a label of its run and destroys
+  them at its end. Do not run `make hsmconfig` to repair a test:
   it erases the token.
 - A file that needs a provider has the build constraint of that provider
   (`//go:build cgo && !xpki_without_pkcs11`, `//go:build !xpki_without_aws`),
@@ -175,9 +176,13 @@ Do not start by grepping the tree.
 - `make test-tags`: vet and test the builds that leave a provider out (each
   of `xpki_without_aws`, `xpki_without_gcp`, `xpki_without_pkcs11`, the
   three together, and `CGO_ENABLED=0`)
-- `make hsmconfig`: SoftHSM with a new token under `~/.xpki`, for the gated
-  tests. It erases the token that was there
-- `make start-local-kms`: the local-kms containers of the gated tests
+- `make hsmconfig`: SoftHSM with a new token under `~/.xpkitui`, for the
+  gated tests, and its configuration copied into `etc/dev`. It erases the
+  token that was there
+- `make start-local-kms`: the local-kms containers of the gated tests, on
+  the ports 14565 and 14566; `make stop-local-kms` removes them
+- `etc/dev`: the provider configurations of the fixtures, profiles and a
+  ceremony plan, which the end-to-end tests run (`etc/dev/README.md`)
 
 CI (`.github/workflows/unittest.yml`) runs `make lint`, `make build`, the
 two fixture targets, `make covtest` with `XPKI_INTEGRATION=required` and

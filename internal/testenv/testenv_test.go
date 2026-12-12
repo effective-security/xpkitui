@@ -138,11 +138,11 @@ func TestRequireFile(t *testing.T) {
 func TestSoftHSMConfig(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	assert.Equal(t, filepath.Join(home, ".xpki", "softhsm_unittest.json"), testenv.SoftHSMConfig())
+	assert.Equal(t, filepath.Join(home, ".xpkitui", "softhsm_unittest.json"), testenv.SoftHSMConfig())
 
 	// with no home directory the path is relative, and RequireFile reports it
 	t.Setenv("HOME", "")
-	assert.Equal(t, filepath.Join(".xpki", "softhsm_unittest.json"), testenv.SoftHSMConfig())
+	assert.Equal(t, filepath.Join(".xpkitui", "softhsm_unittest.json"), testenv.SoftHSMConfig())
 }
 
 // softHSMFixture creates the softhsm2.conf of the fixture under a temporary
@@ -152,7 +152,7 @@ func softHSMFixture(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	conf := filepath.Join(home, ".xpki", "softhsm2pqc", "softhsm2.conf")
+	conf := filepath.Join(home, ".xpkitui", "softhsm2pqc", "softhsm2.conf")
 	require.Equal(t, conf, testenv.SoftHSMConf())
 	require.NoError(t, os.MkdirAll(filepath.Dir(conf), 0700))
 	require.NoError(t, os.WriteFile(conf, []byte("directories.tokendir = /nonexistent\n"), 0600))
@@ -226,8 +226,8 @@ func TestUseSoftHSMConf(t *testing.T) {
 		t.Setenv("HOME", home)
 		unsetenv(t, testenv.SoftHSMConfEnv)
 		// a file where the directory of the fixture is expected
-		require.NoError(t, os.MkdirAll(filepath.Join(home, ".xpki"), 0700))
-		require.NoError(t, os.WriteFile(filepath.Join(home, ".xpki", "softhsm2pqc"), nil, 0600))
+		require.NoError(t, os.MkdirAll(filepath.Join(home, ".xpkitui"), 0700))
+		require.NoError(t, os.WriteFile(filepath.Join(home, ".xpkitui", "softhsm2pqc"), nil, 0600))
 
 		err := testenv.UseSoftHSMConf()
 		require.ErrorContains(t, err, "can not be read")
@@ -253,6 +253,9 @@ func TestRequireSoftHSM(t *testing.T) {
 		assert.Empty(t, r.skipped)
 		assert.Empty(t, r.failed)
 		assert.Equal(t, conf, os.Getenv(testenv.SoftHSMConfEnv))
+		// the test has the token: the lock of the fixture is next to its
+		// configuration
+		assert.FileExists(t, filepath.Join(filepath.Dir(config), "softhsm.lock"))
 	})
 	t.Run("missing", func(t *testing.T) {
 		t.Setenv("HOME", t.TempDir())
@@ -276,8 +279,8 @@ func TestRequireSoftHSM(t *testing.T) {
 		home := t.TempDir()
 		t.Setenv("HOME", home)
 		unsetenv(t, testenv.SoftHSMConfEnv)
-		require.NoError(t, os.MkdirAll(filepath.Join(home, ".xpki"), 0700))
-		require.NoError(t, os.WriteFile(filepath.Join(home, ".xpki", "softhsm2pqc"), nil, 0600))
+		require.NoError(t, os.MkdirAll(filepath.Join(home, ".xpkitui"), 0700))
+		require.NoError(t, os.WriteFile(filepath.Join(home, ".xpkitui", "softhsm2pqc"), nil, 0600))
 		require.NoError(t, os.WriteFile(testenv.SoftHSMConfig(), []byte("{}"), 0600))
 
 		r := &recorder{TB: t}

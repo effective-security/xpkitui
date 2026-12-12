@@ -74,6 +74,10 @@ func (m Model) View(width, height int) string {
 // menuView lists the actions.
 func (m Model) menuView(width int) []string {
 	lines := []string{"", " " + m.theme.Title.Render(title), ""}
+	if len(m.infos) == 0 {
+		lines = append(lines, " No provider is open.", "")
+		return append(lines, m.theme.HintLines("Open a configuration in Providers: a request, a root and a signature are made with the keys of its tokens. m in Providers opens the provider in memory, whose keys are written in plain to their files, for a test.", width)...)
+	}
 	for i, e := range menu {
 		mark, name := "   ", e.name
 		if i == m.cursor {
@@ -84,9 +88,6 @@ func (m Model) menuView(width int) []string {
 	lines = append(lines, "")
 	lines = append(lines, m.theme.HintLines(menu[m.cursor].hint, width)...)
 	lines = append(lines, "")
-	if len(m.infos) == 0 {
-		return append(lines, m.theme.HintLines("No provider is open: a key is created in a file, in plain, and a CA whose key is in a token cannot sign. Providers opens one.", width)...)
-	}
 	names := make([]string, len(m.infos))
 	for i, info := range m.infos {
 		names[i] = storeName(info)

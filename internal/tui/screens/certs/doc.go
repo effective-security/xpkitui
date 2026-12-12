@@ -1,4 +1,4 @@
-// Package certs is the Certificates workspace: a new key with its
+// Package certs is the Sign workspace: a new key with its
 // certificate request, the signature of a request by a CA, and both in a
 // row, or a root that signs itself.
 //

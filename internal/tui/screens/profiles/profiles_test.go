@@ -270,7 +270,7 @@ func TestBrowse(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	var w kit.Workspace = New(kit.NewTheme(false), Options{Store: f.store, Dir: f.dir})
-	assert.Equal(t, "Profiles", w.Title())
+	assert.Equal(t, "CSR Profiles", w.Title())
 	assert.Nil(t, w.Init())
 	// no folder is read before the workspace is shown
 	w, _ = screentest.Drive(t, w, f.size)

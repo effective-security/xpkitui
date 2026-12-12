@@ -248,12 +248,6 @@ func run(cfg config) int {
 				Runner:  runner,
 				Dir:     lookDir,
 			}),
-			certs.New(theme, certs.Options{
-				Store:   store,
-				Manager: manager,
-				Runner:  runner,
-				Dir:     lookDir,
-			}),
 			inspect.New(theme, inspect.Options{
 				Store:  store,
 				Runner: runner,
@@ -264,6 +258,14 @@ func run(cfg config) int {
 				Runner: runner,
 				Dir:    lookDir,
 				Editor: cfg.editor,
+			}),
+			// Sign is after the files it takes: profiles, CA
+			// configurations, requests
+			certs.New(theme, certs.Options{
+				Store:   store,
+				Manager: manager,
+				Runner:  runner,
+				Dir:     lookDir,
 			}),
 			logs.New(theme, logs.Options{
 				Context: ctx,

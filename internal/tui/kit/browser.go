@@ -62,7 +62,8 @@ type BrowserOptions struct {
 	Dir string
 	// Focus is the name of the entry of Dir to put the cursor on.
 	Focus string
-	// Folders makes the browser pick a folder: the one it is in.
+	// Folders makes the browser pick a folder: the one it is in. It
+	// lists the folders only, as a file cannot be picked.
 	Folders bool
 	// Fixed is a browser that is not left: the first page of a workspace.
 	// The key that closes a browser does nothing in it and is not listed.
@@ -216,14 +217,15 @@ func (b Browser) Dir() string {
 
 // load returns the command that lists a folder.
 func (b Browser) load(dir, focus string) tea.Cmd {
-	id, seq, describe := b.opts.ID, b.seq, b.opts.Describe
+	id, seq, describe, folders := b.opts.ID, b.seq, b.opts.Describe, b.opts.Folders
 	return func() tea.Msg {
-		return listFolder(id, seq, dir, focus, describe)
+		return listFolder(id, seq, dir, focus, describe, folders)
 	}
 }
 
-// listFolder reads a folder and looks at its entries.
-func listFolder(id string, seq int, dir, focus string, describe func(string) FileInfo) browserLoadedMsg {
+// listFolder reads a folder and looks at its entries; with folders, at
+// the folders among them only.
+func listFolder(id string, seq int, dir, focus string, describe func(string) FileInfo, folders bool) browserLoadedMsg {
 	msg := browserLoadedMsg{id: id, seq: seq, focus: focus}
 	if dir == "" {
 		dir = "."
@@ -239,19 +241,33 @@ func listFolder(id string, seq int, dir, focus string, describe func(string) Fil
 		msg.err = err
 		return msg
 	}
-	if len(list) > maxBrowserEntries {
+	if !folders && len(list) > maxBrowserEntries {
+		// an entry that is not shown is not looked at: a link is not
+		// followed to a mount that may be slow
 		msg.more = len(list) - maxBrowserEntries
 		list = list[:maxBrowserEntries]
 	}
-	for i, e := range list {
+	entries := make([]browserEntry, 0, min(len(list), maxBrowserEntries))
+	for _, e := range list {
 		entry := browserEntry{name: e.Name(), dir: e.IsDir()}
-		path := filepath.Join(abs, entry.name)
 		if e.Type()&os.ModeSymlink != 0 {
 			// a link to a folder is a folder
-			if stat, err := os.Stat(path); err == nil {
+			if stat, err := os.Stat(filepath.Join(abs, entry.name)); err == nil {
 				entry.dir = stat.IsDir()
 			}
 		}
+		if folders && !entry.dir {
+			continue
+		}
+		if len(entries) == maxBrowserEntries {
+			// only with folders: the folders after the limit are counted
+			msg.more++
+			continue
+		}
+		entries = append(entries, entry)
+	}
+	for i, entry := range entries {
+		path := filepath.Join(abs, entry.name)
 		switch {
 		case describe == nil:
 			entry.info.Wanted = !entry.dir
@@ -390,12 +406,12 @@ func (b Browser) updateGo(msg tea.KeyPressMsg) (Browser, tea.Cmd) {
 		}
 		b.seq++
 		b.loading = true
-		id, seq, dir, describe := b.opts.ID, b.seq, b.dir, b.opts.Describe
-		return b, func() tea.Msg { return goTo(id, seq, dir, typed, describe) }
+		id, seq, dir, describe, folders := b.opts.ID, b.seq, b.dir, b.opts.Describe, b.opts.Folders
+		return b, func() tea.Msg { return goTo(id, seq, dir, typed, describe, folders) }
 	case key.Matches(msg, browserGoComplete):
-		id, dir, typed := b.opts.ID, b.dir, b.path.Value()
+		id, dir, typed, folders := b.opts.ID, b.dir, b.path.Value(), b.opts.Folders
 		return b, func() tea.Msg {
-			return browserCompletedMsg{id: id, typed: typed, value: completePath(dir, typed)}
+			return browserCompletedMsg{id: id, typed: typed, value: completePath(dir, typed, folders)}
 		}
 	}
 	return b.typed(msg)
@@ -419,22 +435,22 @@ func resolvePath(dir, typed string) string {
 
 // goTo lists the folder that was typed, or the folder of the file that was
 // typed, with the cursor on the file.
-func goTo(id string, seq int, dir, typed string, describe func(string) FileInfo) tea.Msg {
+func goTo(id string, seq int, dir, typed string, describe func(string) FileInfo, folders bool) tea.Msg {
 	path := resolvePath(dir, typed)
 	stat, err := os.Stat(path)
 	switch {
 	case err != nil:
 		return browserGoFailedMsg{id: id, seq: seq, text: "There is no such file or folder: " + typed}
 	case stat.IsDir():
-		return listFolder(id, seq, path, "", describe)
+		return listFolder(id, seq, path, "", describe, folders)
 	}
-	return listFolder(id, seq, filepath.Dir(path), filepath.Base(path), describe)
+	return listFolder(id, seq, filepath.Dir(path), filepath.Base(path), describe, folders)
 }
 
 // completePath completes the last name of a location that is being typed,
 // as far as the entries of its folder agree. A folder that is the only
 // match gets its separator. What cannot be completed comes back unchanged.
-func completePath(dir, typed string) string {
+func completePath(dir, typed string, folders bool) string {
 	sep := string(filepath.Separator)
 	head, name := typed, ""
 	if i := strings.LastIndex(typed, sep); i >= 0 {
@@ -455,9 +471,20 @@ func completePath(dir, typed string) string {
 	}
 	var matches []string
 	for _, e := range list {
-		if strings.HasPrefix(e.Name(), name) && (name != "" || !strings.HasPrefix(e.Name(), ".")) {
-			matches = append(matches, e.Name())
+		if !strings.HasPrefix(e.Name(), name) || name == "" && strings.HasPrefix(e.Name(), ".") {
+			continue
 		}
+		if folders && !e.IsDir() {
+			// the type of the entry says it is not a folder, but for a
+			// link, which is a folder when its target is one
+			if e.Type()&os.ModeSymlink == 0 {
+				continue
+			}
+			if stat, err := os.Stat(filepath.Join(folder, e.Name())); err != nil || !stat.IsDir() {
+				continue
+			}
+		}
+		matches = append(matches, e.Name())
 	}
 	if len(matches) == 0 {
 		return typed

@@ -1,0 +1,9 @@
+# The providers of the fixtures of docker-compose.yml: the SoftHSM token
+# of make hsmconfig is the default provider, and the two local-kms
+# emulators of make start-local-kms are the others. softhsm.json is not in
+# the repository: make hsmconfig copies the configuration of the token
+# here, with the paths of this machine.
+default: softhsm.json
+providers:
+  - aws-kms1.yaml
+  - aws-kms2.yaml

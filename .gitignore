@@ -1,6 +1,6 @@
 /.coverage
 coverage.out
-
+/output/
 bin/
 .idea/
 .tmp/
@@ -16,3 +16,7 @@ debug.test
 .vscode/launch.json
 
 *_log.txt
+
+# the token configurations make hsmconfig copies into the examples
+/etc/dev/crypto/softhsm.json
+/etc/dev/ceremony/softhsm.json

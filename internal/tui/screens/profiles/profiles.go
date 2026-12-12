@@ -31,7 +31,7 @@ const (
 )
 
 // title is the name of the workspace.
-const title = "Profiles"
+const title = "CSR Profiles"
 
 // opPreview is the title of the preview, for the header and the log.
 const opPreview = "Preview the certificate"
@@ -193,7 +193,7 @@ type savedMsg struct {
 	err error
 }
 
-// Model is the Profiles workspace.
+// Model is the CSR Profiles workspace.
 type Model struct {
 	theme    kit.Theme
 	store    *state.Store
@@ -269,7 +269,7 @@ type Model struct {
 	warned bool
 }
 
-// New returns the Profiles workspace. No folder is read until the
+// New returns the CSR Profiles workspace. No folder is read until the
 // workspace is shown.
 func New(theme kit.Theme, opts Options) Model {
 	run := opts.Exec

@@ -21,8 +21,6 @@ const (
 	// awsEndpoint is never called: the provider makes no request until a
 	// key operation.
 	awsEndpoint = "http://127.0.0.1:1"
-	// localKMS is where the first emulator of docker-compose.yml listens.
-	localKMS = "localhost:14555"
 )
 
 // The loader of AWS KMS is the one of the provider package. It is not
@@ -90,7 +88,7 @@ func TestOpenAWS(t *testing.T) {
 // the SDK takes the credentials, which the emulator does not check, from the
 // environment.
 func TestLocalKMS(t *testing.T) {
-	testenv.RequireTCP(t, "local-kms", localKMS)
+	testenv.RequireTCP(t, testenv.LocalKMSName, testenv.LocalKMS)
 	dir := t.TempDir()
 	for name, file := range map[string]string{
 		"AWS_CONFIG_FILE":             "config",
@@ -106,7 +104,7 @@ func TestLocalKMS(t *testing.T) {
 
 	config := filepath.Join(dir, "kms.yaml")
 	require.NoError(t, os.WriteFile(config, []byte(
-		"manufacturer: "+awskmscrypto.ProviderName+"\nmodel: local\nattributes: Endpoint=http://"+localKMS+",Region="+awsRegion+"\n"), 0o600))
+		"manufacturer: "+awskmscrypto.ProviderName+"\nmodel: local\nattributes: Endpoint=http://"+testenv.LocalKMS+",Region="+awsRegion+"\n"), 0o600))
 
 	m := New(Options{})
 	ctx := context.Background()
