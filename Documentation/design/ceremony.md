@@ -321,10 +321,10 @@ Read from `internal/ceremony` on 2026-12-10 (`template.go`, `draft.go`):
   machine and run on another. What is written is what was checked: a
   draft whose files or folder were changed after the check is refused.
 
-Not built on 2026-12-10: the wizard itself (PLAN.md, M6.1), and the
-rehearsal of a plan (M5.5), so a template is tested with a plan that
-passes the lint and whose certificates are made in memory by the preview
-of the profiles ([DESIGN.md](DESIGN.md), section 7.2).
+Not built on 2026-12-10: the wizard itself (PLAN.md, M6.1). A template is
+tested with a plan that passes the lint, whose certificates are made in
+memory by the preview of the profiles ([DESIGN.md](DESIGN.md), section
+7.2), and, since M5.5, that is rehearsed.
 
 ### Plan lint
 
@@ -490,6 +490,65 @@ and dates. A rehearsal applies to exactly the plan it ran: when a file of the
 plan changes, the digest no longer matches and a session says that the plan
 was not rehearsed.
 
+### What the implementation adds
+
+Built in M5.5 (`internal/ceremony`, `rehearse.go`, `expect.go`):
+
+- **The same engine.** A rehearsal is a request session and a signing
+  session of the engine, run one after the other in a folder that is
+  removed at the end: the same reviews, operations and checks, and the
+  close of each session. Only `rehearsal/` stays.
+- **Its own providers.** One provider in memory takes the name of every
+  provider of the plan, as the crypto configuration names them, so that a
+  key reference resolves as it does in the ceremony. It keeps its keys and
+  gives the `pkcs11:` URI of a key (serial `rehearsal`), never the key:
+  nothing of a key is written. No provider of the plan is loaded, which is
+  why a rehearsal can run on any machine. A request with `plain_key` gets
+  its key there too, on the provider `default` names, since the provider
+  of a key in plain is not used: a rehearsal writes no key.
+- **No typed approval.** The rehearsal approves its own steps. No key of
+  the plan signs, and a rehearsal cannot be given providers.
+- **A CA from outside the plan** is stood in for: a certificate with its
+  subject, issuer, serial number, validity and every extension (its name
+  constraints among them), signed by a new key of the kind of its key
+  (and by a second new key when the CA is not self-signed, so that the
+  chain has the same shape). One stand-in serves every signing of the
+  certificate, whatever file has its key reference. What is rehearsed is
+  the certificate the plan makes, which is signed by it.
+- **`expect.json`** has the name and the digest of the plan and, for each
+  root, request and signing, `request` (subject, key algorithm and size,
+  names, extensions with their criticality) and `certificate` (subject,
+  issuer, key, CA, path length, key usages, extended key usages, names,
+  extensions, lifetime as a Go duration). A certificate that ends with
+  its issuer has the lifetime "until its issuer ends": the library cuts a
+  validity at the end of the issuer, and the time to it depends on the
+  day of the signature, so a duration would differ from one day to the
+  next. A certificate that the rehearsal did not cut and a session does
+  is not as rehearsed: it is shorter. A bundle has no entry; its
+  certificate is written for review.
+- **Replaced whole.** A new rehearsal writes a new folder
+  (`.rehearsal-new`), moves `rehearsal/` aside (`.rehearsal-old`), puts
+  the new one in its place and removes the old one. When the new one
+  cannot be put in place, the old one is put back; a replacement that was
+  interrupted is put right by the next rehearsal, which puts back a
+  folder that was moved aside and has no successor. Between the two moves
+  there is no `rehearsal/`; no reader runs then, since the program runs
+  one operation at a time. `rehearsal/` is not a part of the plan, so a
+  rehearsal does not change the digest it is bound to.
+- **Reserved folders.** No file of a plan is in `rehearsal/`,
+  `.rehearsal-new` or `.rehearsal-old`: the lint refuses the path
+  (`plan-file`), and a rehearsal refuses a file that is a link into them
+  before it removes anything.
+- **The comparison** is the check `rehearsal` of each root, request and
+  signing step: the request, the certificate or both against the entry,
+  field by field, and a difference names the field with the rehearsed and
+  the made value. A session is opened only with a rehearsal of its plan:
+  `expect.json` of another digest, another plan, another version, with a
+  field the program does not know, with anything after its object but
+  white space, or without an entry of the plan is
+  "not rehearsed". A session without a rehearsal makes no such check; the
+  acknowledgment of that is a part of the preflight (M5.6).
+
 ## 6. A session
 
 The operator opens a plan, chooses "Request session" or "Signing session",
@@ -519,6 +578,59 @@ Each check is shown with its result and recorded.
 A request that does not come from a session of this plan (`csr`) has no
 manifest to compare with; the operator confirms its SHA-256 against the value
 received with it, and that is recorded.
+
+What the implementation adds to the preflight:
+
+- **Shown, then answered.** `Survey` returns what the operator is shown and
+  records nothing: the time, the warnings of the plan, whether it is
+  rehearsed, the modules, the keys with a planned label and the requests
+  from outside the plan with their digests. `Preflight` takes the answers
+  (`Answers`), runs every check, and records the participants, each
+  answer (`decision`), each module (`module.confirm`), each provider with
+  its tokens (`provider.open`) and each check. A preflight that fails runs
+  again with other answers, and each run is recorded; one that passed does
+  not run again. Until it passed, a step is refused (`ErrPreflight`);
+  abort is not.
+- **Tool** fails without the version of the program, of Go, or the
+  digest of the executable. The settings of the build are in the manifest.
+- **Clock** passes when the time the operator confirmed is within five
+  minutes (`ClockSkew`) of the clock of the session. The library dates a
+  certificate by the clock of the machine, so the session clock of the
+  program is that clock.
+- **Plan**: a plan with an error opens no session, so the check of an
+  error is a second line. Each acknowledgment is a `decision`.
+- **Session** checks the mode 0700 and that a file can be written in the
+  directory and removed. The directory is new because the session creates
+  it.
+- **Participants**: the roles are `operator` and `witness`; there is an
+  operator at least; a name is not empty, at most 200 bytes, and has no
+  control character.
+- **Modules**: the module is confirmed when its provider is loaded,
+  before the session opens; the check records it, and fails for a
+  PKCS#11 provider without a confirmed module or with a module that others
+  than its owner can change.
+- **Providers**: the providers a chosen entry needs are the one of each
+  root and request (none for `plain_key`) and the one the key reference of
+  each issuer names. The login is made when the provider is loaded.
+- **Labels** asks each provider for at most 100 pages of keys. A provider
+  with more pages fails the check: a listing that is cut could hide a key
+  with the label. A provider that is not loaded is the failure of the
+  check Providers.
+- **Inputs**: a signing session takes its files when it opens, and
+  records the digest of each input manifest then. The check reads each
+  input session again: its manifest has the digest that was recorded, its
+  transcript has the number of records and the head of the manifest, and
+  each file of the manifest has its digest. The whole verification of a
+  session (section 7, `evidence.Verify`) is M5.8.
+- **Requests** checks the copy in `in/` that the steps sign, against the
+  digest of the manifest it was taken from.
+- **Issuers** leaves out an issuer that the session signs itself. A key in
+  plain is read in place, after it is checked against the manifest of its
+  session, as a step reads it.
+- **Network**: a session of a plan without network has a runner whose
+  `FetchCRL`, `FetchOCSP`, and `ValidateCert` with AIA or revocation are
+  refused (`ops.ErrOffline`). A KMS is still reached for its keys.
+- **A rehearsal** has no operator: its sessions run without a preflight.
 
 ### A step
 
@@ -680,8 +792,7 @@ Built in M5.4 (`internal/ceremony`, `engine.go`, `request.go`,
   in `HANDOVER.md`.
 - A bundle is written from the certificates as they were reviewed: a
   certificate that changed since its review fails the step.
-- The comparison with `expect.json` (M5.5), the preflight (M5.6) and
-  resume after the program stopped (M5.7) are not built.
+- Resume after the program stopped (M5.7) is not built.
 
 ## 7. Evidence
 

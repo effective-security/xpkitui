@@ -417,6 +417,29 @@ func TestRules(t *testing.T) {
 			at:       "csr_profile: /etc/root.yaml",
 		},
 		{
+			name: "a file in the folder a rehearsal writes",
+			change: func(f *fixture) {
+				f.write("rehearsal/l1_ca.yaml", f.read(l1Profile))
+				f.plan("csr_profile: csr_profile/l1_ca.yaml", "csr_profile: rehearsal/l1_ca.yaml")
+			},
+			rule:       RuleFile,
+			severity:   pkiconf.Error,
+			message:    []string{`csr_profile "rehearsal/l1_ca.yaml"`, "is in rehearsal/, which a rehearsal writes and replaces"},
+			at:         "csr_profile: rehearsal/l1_ca.yaml",
+			suggestion: "move the file",
+		},
+		{
+			name: "a file in the folder a rehearsal moves aside",
+			change: func(f *fixture) {
+				f.write(".rehearsal-old/ca.yaml", baseCA)
+				f.plan("ca_config: ca-config.yaml", "ca_config: ./.rehearsal-old/ca.yaml")
+			},
+			rule:     RuleFile,
+			severity: pkiconf.Error,
+			message:  []string{"is in .rehearsal-old/"},
+			at:       "ca_config: ./.rehearsal-old/ca.yaml",
+		},
+		{
 			name: "a path with a control character",
 			change: func(f *fixture) {
 				f.plan("csr_profile: csr_profile/root.yaml", `csr_profile: "csr_profile/\e[2Jroot.yaml"`)

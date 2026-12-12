@@ -98,15 +98,22 @@ func (s *RequestSession) reviewRequest(ctx context.Context, st *stepState) (*ops
 		return nil, err
 	}
 	req := &ops.CreateCSRRequest{
-		Plain:      r.PlainKey,
+		// a rehearsal writes no key: its keys stay in its provider
+		Plain:      r.PlainKey && !s.rehearsing,
 		CSRProfile: profile,
 		KeyLabel:   r.KeyLabel,
 		SAN:        r.SAN,
 		Output:     s.output(evidence.OutFolder, st.ID),
 		Force:      st.Attempts > 0,
 	}
-	if !r.PlainKey {
-		if req.Provider, err = s.resolve(r.Provider); err != nil {
+	if !req.Plain {
+		name := r.Provider
+		if r.PlainKey {
+			// a rehearsal keeps the key of a plain_key in memory: the
+			// provider a plain key does not use is not resolved
+			name = ProviderDefault
+		}
+		if req.Provider, err = s.resolve(name); err != nil {
 			return nil, err
 		}
 	}
@@ -197,6 +204,7 @@ func (s *RequestSession) runRequest(ctx context.Context, st *stepState, review *
 
 	key := s.keyFor(out.Key, from)
 	checks := s.requestChecks(ctx, rev.Key, out.Key, out.RequestFile, key)
+	checks = append(checks, s.rehearsalCheck(st, out.RequestFile, "", "")...)
 	if err := s.checks(st, res, checks); err != nil {
 		return res, s.fail(st, res, err)
 	}
@@ -247,6 +255,9 @@ func (s *RequestSession) runRoot(ctx context.Context, st *stepState, review *Rev
 	key := s.keyFor(out.Key, from)
 	checks := s.requestChecks(ctx, rev.Key, out.Key, out.RequestFile, key)
 	crt, err := s.rootChecks(&checks, out.CertificateFile, key)
+	if err == nil {
+		checks = append(checks, s.rehearsalCheck(st, out.RequestFile, out.CertificateFile, "")...)
+	}
 	if err := s.checks(st, res, checks); err != nil {
 		return res, s.fail(st, res, err)
 	}
