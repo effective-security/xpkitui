@@ -18,6 +18,7 @@ type RecordType string
 // The types of the records (ceremony.md, section 7, "Transcript").
 const (
 	TypeOpen         RecordType = "session.open"
+	TypeResume       RecordType = "session.resume"
 	TypeParticipant  RecordType = "participant"
 	TypeCheck        RecordType = "check"
 	TypeModule       RecordType = "module.confirm"
@@ -240,6 +241,21 @@ type opened struct {
 	PlanDigest string      `json:"plan_digest"`
 }
 
+// resumed says that the program goes on with a session after it stopped:
+// it is opened as the first record says, and the program and the machine
+// are the ones of now. Torn is the length of a record that was not written
+// whole and was taken out.
+type resumed struct {
+	Version    int         `json:"version"`
+	Session    SessionType `json:"session"`
+	Name       string      `json:"name"`
+	Steps      []string    `json:"steps"`
+	Tool       Tool        `json:"tool"`
+	Host       Host        `json:"host"`
+	PlanDigest string      `json:"plan_digest"`
+	Torn       int64       `json:"torn_bytes,omitempty"`
+}
+
 // fileWritten says that a file of the session is complete.
 type fileWritten struct {
 	FileInfo
@@ -283,6 +299,7 @@ type aborted struct {
 }
 
 func (opened) recordType() RecordType          { return TypeOpen }
+func (resumed) recordType() RecordType         { return TypeResume }
 func (Participant) recordType() RecordType     { return TypeParticipant }
 func (Check) recordType() RecordType           { return TypeCheck }
 func (ModuleConfirmed) recordType() RecordType { return TypeModule }

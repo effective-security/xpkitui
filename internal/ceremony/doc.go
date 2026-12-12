@@ -105,5 +105,11 @@
 // A session of a plan without network has a runner that is offline
 // (ops.Options.Offline).
 //
+// ResumeRequestSession and ResumeSigningSession go on with a session that
+// was not sealed when the program stopped (evidence.Resume): the steps, the
+// keys the session created and the inputs of a signing session are what
+// its transcript has, a step that started and has no end fails, and the
+// preflight runs again. A session that cannot be resumed is left as it is.
+//
 // The package does not import Bubble Tea.
 package ceremony

@@ -209,7 +209,10 @@ func (s *Session) manifest() (*Manifest, error) {
 			// as the transcript has them, without a secret
 			m.Tool, m.Host = e.Tool, e.Host
 		case Participant:
-			m.Participants = append(m.Participants, e)
+			// a session that is resumed has its people again
+			if !slices.Contains(m.Participants, e) {
+				m.Participants = append(m.Participants, e)
+			}
 		case Input:
 			m.Inputs = append(m.Inputs, e)
 		case aborted:
@@ -280,23 +283,11 @@ func (s *Session) unchanged() error {
 	if found[TranscriptFile].SHA256 != s.transcript.digest() {
 		return errors.Wrapf(ErrChanged, "%s", TranscriptFile)
 	}
-
-	var plan []File
-	for _, f := range files {
-		name, ok := cutFolder(f.Path, PlanFolder)
-		if !ok || name == RehearsalFile {
-			continue
-		}
-		data, err := s.root.ReadFile(filepath.FromSlash(f.Path))
-		if err != nil {
-			return errors.WithMessage(err, "read the plan of the session")
-		}
-		plan = append(plan, File{
-			Path: name,
-			Data: data,
-		})
+	digest, err := s.planNow()
+	if err != nil {
+		return err
 	}
-	if Digest(plan) != s.planDigest {
+	if digest != s.planDigest {
 		return errors.Wrapf(ErrChanged, "%s", PlanFolder)
 	}
 	return nil

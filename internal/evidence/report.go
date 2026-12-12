@@ -84,6 +84,7 @@ func (s *Session) report(m *Manifest, seal Seal, strays []stray) []byte {
 	t.line("| Manifest digest | %s |", quote(seal.ManifestDigest))
 	t.line("")
 	t.item("Opened", m.Opened)
+	s.reportResumes(t)
 	t.item("Closed", m.Closed)
 	t.item("Plan digest", m.PlanDigest)
 	t.line("- Transcript: %d records", m.Transcript.Records)
@@ -137,6 +138,22 @@ func (s *Session) report(m *Manifest, seal Seal, strays []stray) []byte {
 		t.line("Date: ______________  Signature: ______________________________")
 	}
 	return t.Bytes()
+}
+
+// reportResumes lists when the program went on with the session after it
+// stopped, with the program and the machine, and a record that was not
+// written whole.
+func (s *Session) reportResumes(t *text) {
+	for _, r := range s.records {
+		e, ok := r.data.(resumed)
+		if !ok {
+			continue
+		}
+		t.item("Resumed after the program stopped", when(r.time)+", by "+e.Tool.Version+" on "+e.Host.Hostname+" as "+e.Host.User)
+		if e.Torn > 0 {
+			t.line("  - A record of %d bytes was not written whole, and was taken out", e.Torn)
+		}
+	}
 }
 
 // nameOf returns the name of a participant for a file for people.

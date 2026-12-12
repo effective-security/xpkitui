@@ -742,6 +742,41 @@ key signs.
 - **Abort** records `session.abort` with the reason the operator enters and
   seals the session as aborted. An aborted session is evidence too.
 
+What the implementation adds to the resume (`internal/evidence/resume.go`,
+`internal/ceremony/resume.go`):
+
+- **What is checked first.** The folder is the operator's with no mode for
+  others and has no manifest. Every record of the transcript is read
+  strictly and its chain checked, the plan in `plan/` has the plan digest,
+  and the log begins with what its last anchor has. The session has the
+  type, the plan name and the plan digest of the plan that is opened, and
+  the steps of its `session.open` are steps of that plan. A signing session
+  is given the sealed sessions it recorded, with the same manifests. A key
+  the session made that no result has is read from its provider, and its
+  public key is the one recorded. When one of these fails nothing is
+  written: the session is left as it is, to be resumed with the right
+  plan, inputs and providers.
+- **One program.** A session is resumed by the program that opened it (the
+  SHA-256 of the executable): the manifest names one. A session of an
+  older program is aborted with that program, or left as it is.
+- **A record that was not written whole**, a last line without its line
+  feed, was not reported as done: it is cut off, and `session.resume` has
+  its length. The report says so.
+- **The step that ran** gets its `step.fail` after `session.resume`
+  ("the program stopped while the step ran"), with the keys it left over,
+  and the choices of a failed step follow. A key that its provider does not
+  have any more, which is the case of the provider in memory, does not
+  sign: the step makes another, and the first is left over.
+- **The preflight runs again**: the program is new, its providers are
+  loaded again, and the people present confirm the clock and are entered
+  again. The manifest lists each participant once.
+- **A session that ended** (its last record written, its manifest not) is
+  sealed as it ended, and gets no other record.
+- **A signing session** copies a file of its inputs that it had not copied
+  when the program stopped; a copy that fails aborts it, as at the opening.
+- **Time.** A session is opened at the time of its first record; the
+  report lists each resume with the program and the machine.
+
 ### Close
 
 When every chosen step is done:
@@ -792,7 +827,8 @@ Built in M5.4 (`internal/ceremony`, `engine.go`, `request.go`,
   in `HANDOVER.md`.
 - A bundle is written from the certificates as they were reviewed: a
   certificate that changed since its review fails the step.
-- Resume after the program stopped (M5.7) is not built.
+- Resume after the program stopped: see "What the implementation adds to
+  the resume" under "Failure and resume".
 
 ## 7. Evidence
 

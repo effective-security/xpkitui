@@ -239,22 +239,32 @@ func kindsOf(typ evidence.SessionType) []string {
 	return []string{kindSigning, kindBundle}
 }
 
-// open checks the options and creates the evidence of a session.
-func open(opts Options, typ evidence.SessionType) (*core, error) {
+// checkOptions reports options a session of a type is not opened or
+// resumed with.
+func checkOptions(opts Options, typ evidence.SessionType) error {
 	r := opts.Report
 	switch {
 	case r == nil || r.Plan == nil:
-		return nil, errors.Wrap(ErrPlanBlocked, "the plan was not read")
+		return errors.Wrap(ErrPlanBlocked, "the plan was not read")
 	case opts.rehearsing && r.BlocksRehearsal(),
 		!opts.rehearsing && r.BlocksSession():
-		return nil, errors.Wrapf(ErrPlanBlocked, "the check of %s has an error", r.Path)
+		return errors.Wrapf(ErrPlanBlocked, "the check of %s has an error", r.Path)
 	case len(r.Files) == 0:
-		return nil, errors.Wrapf(ErrPlanBlocked, "the files of %s were not all read", r.Path)
+		return errors.Wrapf(ErrPlanBlocked, "the files of %s were not all read", r.Path)
 	case opts.Providers == nil:
-		return nil, errors.New("a session has the providers of its plan")
+		return errors.New("a session has the providers of its plan")
 	case typ == evidence.SessionRequest && len(opts.Inputs) > 0:
-		return nil, errors.New("a request session takes nothing from another session")
+		return errors.New("a request session takes nothing from another session")
 	}
+	return nil
+}
+
+// open checks the options and creates the evidence of a session.
+func open(opts Options, typ evidence.SessionType) (*core, error) {
+	if err := checkOptions(opts, typ); err != nil {
+		return nil, err
+	}
+	r := opts.Report
 	steps, err := chooseSteps(r.Plan, typ, opts.Steps)
 	if err != nil {
 		return nil, err
@@ -265,6 +275,32 @@ func open(opts Options, typ evidence.SessionType) (*core, error) {
 			return nil, err
 		}
 	}
+	c := newCore(opts, typ, steps, expect)
+	ids := make([]string, len(steps))
+	for i, st := range steps {
+		ids[i] = st.ID
+	}
+	c.ev, err = evidence.Create(evidence.Options{
+		Folder:    opts.Folder,
+		Type:      typ,
+		Name:      r.Plan.Name,
+		Steps:     ids,
+		Plan:      r.Files,
+		Rehearsal: opts.Rehearsal,
+		Tool:      opts.Tool,
+		Host:      opts.Host,
+		Redactor:  opts.Redactor,
+		Clock:     c.clock,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// newCore returns the core of a session, without its evidence.
+func newCore(opts Options, typ evidence.SessionType, steps []*stepState, expect *Expect) *core {
+	r := opts.Report
 	clock := opts.Clock
 	if clock == nil {
 		clock = time.Now
@@ -291,27 +327,7 @@ func open(opts Options, typ evidence.SessionType) (*core, error) {
 		Now:     clock,
 		Offline: !r.Plan.Options.Network,
 	})
-
-	ids := make([]string, len(steps))
-	for i, st := range steps {
-		ids[i] = st.ID
-	}
-	c.ev, err = evidence.Create(evidence.Options{
-		Folder:    opts.Folder,
-		Type:      typ,
-		Name:      r.Plan.Name,
-		Steps:     ids,
-		Plan:      r.Files,
-		Rehearsal: opts.Rehearsal,
-		Tool:      opts.Tool,
-		Host:      opts.Host,
-		Redactor:  opts.Redactor,
-		Clock:     clock,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return c, nil
+	return c
 }
 
 // chooseSteps returns the steps of a session: the entries of its kinds

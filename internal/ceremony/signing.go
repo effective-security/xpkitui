@@ -267,7 +267,6 @@ func takeFiles(p *Plan, steps []*stepState, inputs []*input) ([]taken, error) {
 // them, each checked against the manifest of its session.
 func (s *SigningSession) copyInputs(inputs []*input, files []taken) error {
 	s.inputDigests = make(map[string]string, len(inputs))
-	s.takenDigests = make(map[string]string, len(files))
 	for _, in := range inputs {
 		s.inputDigests[in.dir] = in.digest
 		err := s.ev.Record("", evidence.Input{
@@ -280,13 +279,28 @@ func (s *SigningSession) copyInputs(inputs []*input, files []taken) error {
 			return err
 		}
 	}
+	return s.takeInputs(files, nil)
+}
+
+// takeInputs copies the files taken from the input sessions to InFolder,
+// each checked against the manifest of its session; a file that written
+// has, by its name in InFolder, was copied before the program stopped,
+// with that digest. A key in plain is not copied (plainKeys).
+func (s *SigningSession) takeInputs(files []taken, written map[string]string) error {
+	s.takenDigests = make(map[string]string, len(files))
 	for _, f := range files {
 		from := path.Join(evidence.OutFolder, f.name)
+		s.takenDigests[f.name] = f.from.files[from]
+		if digest, ok := written[path.Join(evidence.InFolder, f.name)]; ok {
+			if digest != f.from.files[from] {
+				return errors.Wrapf(ErrInput, "%s of %s is not the file the session took", from, f.from.name)
+			}
+			continue
+		}
 		data, err := f.from.root.ReadFile(filepath.FromSlash(from))
 		if err != nil {
 			return errors.WithMessagef(err, "read %s of %s", from, f.from.name)
 		}
-		s.takenDigests[f.name] = f.from.files[from]
 		if hexDigest(data) != f.from.files[from] {
 			clear(data)
 			return errors.Wrapf(ErrInput, "%s of %s is not the file its manifest has", from, f.from.name)

@@ -5,9 +5,9 @@ Signing session, closed.
 | Value to keep | SHA-256 |
 | --- | --- |
 | Transcript head | `9db0f3ad890273f568178b0a4f384dc5ae17fb5f5b4a933adab77d8aa9055363` |
-| Manifest digest | `b30dbcc1ba019c7bfce6fe348839326da2ffe22cdf394dc73a24c28d926ee1ab` |
+| Manifest digest | `a2a3e90e7e00d88f7cb0aa5ce1489ea4b3fe65f763bfe0a35959bbcc12346b67` |
 
-- Opened: `2026-12-07T15:02:33Z`
+- Opened: `2026-12-07T15:02:34Z`
 - Closed: `2026-12-07T15:02:48Z`
 - Plan digest: `f1ccd09f390b1659481b5630cd150706d06ce82fcec0d54e2ba287ad0f1526bc`
 - Transcript: 15 records
