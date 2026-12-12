@@ -37,10 +37,6 @@ const operationBundle = "write a bundle"
 // behind a guard that creates none.
 type SigningSession struct {
 	*core
-	// plainKeys are the keys in plain of issuers, which the session reads
-	// from the folders of their sessions and does not copy: by their name
-	// in OutFolder.
-	plainKeys map[string]issuerKeyFile
 }
 
 // issuerKeyFile is a key in plain a signing session reads from the folder of the
@@ -85,6 +81,13 @@ func NewSigningSession(opts Options) (_ *SigningSession, err error) {
 	if err != nil {
 		return nil, err
 	}
+	if opts.Rehearsal != nil {
+		// a rehearsal of another plan stops the session before its inputs
+		// are read
+		if _, err := parseExpect(opts.Rehearsal, opts.Report); err != nil {
+			return nil, err
+		}
+	}
 	inputs, err := readInputs(opts.Inputs, opts.Report.Plan.Name)
 	if err != nil {
 		return nil, err
@@ -103,9 +106,9 @@ func NewSigningSession(opts Options) (_ *SigningSession, err error) {
 	if err != nil {
 		return nil, err
 	}
+	c.plainKeys = make(map[string]issuerKeyFile)
 	s := &SigningSession{
-		core:      c,
-		plainKeys: make(map[string]issuerKeyFile),
+		core: c,
 	}
 	if err := s.copyInputs(inputs, taken); err != nil {
 		// the session is evidence of what was tried
@@ -263,7 +266,10 @@ func takeFiles(p *Plan, steps []*stepState, inputs []*input) ([]taken, error) {
 // copyInputs records the input sessions and copies the files taken from
 // them, each checked against the manifest of its session.
 func (s *SigningSession) copyInputs(inputs []*input, files []taken) error {
+	s.inputDigests = make(map[string]string, len(inputs))
+	s.takenDigests = make(map[string]string, len(files))
 	for _, in := range inputs {
+		s.inputDigests[in.dir] = in.digest
 		err := s.ev.Record("", evidence.Input{
 			Session:        in.name,
 			Type:           in.manifest.Type,
@@ -280,6 +286,7 @@ func (s *SigningSession) copyInputs(inputs []*input, files []taken) error {
 		if err != nil {
 			return errors.WithMessagef(err, "read %s of %s", from, f.from.name)
 		}
+		s.takenDigests[f.name] = f.from.files[from]
 		if hexDigest(data) != f.from.files[from] {
 			clear(data)
 			return errors.Wrapf(ErrInput, "%s of %s is not the file its manifest has", from, f.from.name)
@@ -379,8 +386,8 @@ func (s *SigningSession) reviewSigning(ctx context.Context, st *stepState) (*ops
 // checkPlainKey checks that a key in plain of an issuer, which the session
 // reads from the folder of the session that made it, is the file the
 // manifest of that session has; nothing for another key.
-func (s *SigningSession) checkPlainKey(name string) error {
-	for _, plain := range s.plainKeys {
+func (c *core) checkPlainKey(name string) error {
+	for _, plain := range c.plainKeys {
 		if plain.path != name {
 			continue
 		}
@@ -529,6 +536,9 @@ func (s *SigningSession) runSigning(ctx context.Context, st *stepState, review *
 	}
 
 	crt, checks := s.signingChecks(rev.Request, out.CertificateFile)
+	if crt != nil {
+		checks = append(checks, s.rehearsalCheck(st, "", out.CertificateFile, rev.Request.CACert)...)
+	}
 	if err := s.checks(st, res, checks); err != nil {
 		return res, s.fail(st, res, err)
 	}

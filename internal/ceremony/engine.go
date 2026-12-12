@@ -88,8 +88,9 @@ type Options struct {
 	// sessions, and the certificates of issuers an earlier signing session
 	// signed. A request session has none.
 	Inputs []string
-	// Rehearsal is expect.json of the rehearsal of the plan; nil when it
-	// was not rehearsed.
+	// Rehearsal is ExpectFile of the rehearsal of the plan (ReadRehearsal);
+	// nil when it was not rehearsed. Each request and certificate of a
+	// step is compared with it.
 	Rehearsal []byte
 	// Tool and Host are the program and the machine.
 	Tool evidence.Tool
@@ -98,6 +99,10 @@ type Options struct {
 	Redactor *logcapture.Redactor
 	// Clock is the time, time.Now when it is nil.
 	Clock func() time.Time
+
+	// rehearsing opens a session of a rehearsal (Rehearse): on its own
+	// providers, of a plan that a rehearsal takes, with no key in plain.
+	rehearsing bool
 }
 
 // Step is a step of a session and how far it came.
@@ -196,6 +201,24 @@ type core struct {
 	// fault, when it is set, fails a step at a point: a test of what a
 	// failure there leaves.
 	fault func(point string) error
+	// expect is the rehearsal of the plan; nil when it was not rehearsed.
+	expect *Expect
+	// tool is the program.
+	tool evidence.Tool
+	// inputDigests are the digests of the manifests of the input sessions
+	// as they were recorded, by their folders, and takenDigests the
+	// digests of the files taken from them, by their names, as their
+	// manifests have them.
+	inputDigests map[string]string
+	takenDigests map[string]string
+	// plainKeys are the keys in plain of issuers, which a signing session
+	// reads from the folders of their sessions and does not copy: by
+	// their name in OutFolder.
+	plainKeys map[string]issuerKeyFile
+	// preflight is a preflight that passed: no step runs before.
+	preflight bool
+	// rehearsing is a session of a rehearsal.
+	rehearsing bool
 }
 
 // The points a test fails a step at (core.fault).
@@ -222,7 +245,8 @@ func open(opts Options, typ evidence.SessionType) (*core, error) {
 	switch {
 	case r == nil || r.Plan == nil:
 		return nil, errors.Wrap(ErrPlanBlocked, "the plan was not read")
-	case r.BlocksSession():
+	case opts.rehearsing && r.BlocksRehearsal(),
+		!opts.rehearsing && r.BlocksSession():
 		return nil, errors.Wrapf(ErrPlanBlocked, "the check of %s has an error", r.Path)
 	case len(r.Files) == 0:
 		return nil, errors.Wrapf(ErrPlanBlocked, "the files of %s were not all read", r.Path)
@@ -235,17 +259,28 @@ func open(opts Options, typ evidence.SessionType) (*core, error) {
 	if err != nil {
 		return nil, err
 	}
+	var expect *Expect
+	if opts.Rehearsal != nil {
+		if expect, err = parseExpect(opts.Rehearsal, r); err != nil {
+			return nil, err
+		}
+	}
 	clock := opts.Clock
 	if clock == nil {
 		clock = time.Now
 	}
 	c := &core{
-		typ:       typ,
-		plan:      r.Plan,
-		report:    r,
-		providers: opts.Providers,
-		clock:     clock,
-		steps:     steps,
+		typ:        typ,
+		plan:       r.Plan,
+		report:     r,
+		providers:  opts.Providers,
+		clock:      clock,
+		steps:      steps,
+		expect:     expect,
+		rehearsing: opts.rehearsing,
+		tool:       opts.Tool,
+		// a rehearsal has no operator to answer
+		preflight: opts.rehearsing,
 	}
 	c.guard = &guard{
 		providers: opts.Providers,
@@ -253,7 +288,8 @@ func open(opts Options, typ evidence.SessionType) (*core, error) {
 		made:      c.keyMade,
 	}
 	c.runner = ops.New(c.guard, ops.Options{
-		Now: clock,
+		Now:     clock,
+		Offline: !r.Plan.Options.Network,
 	})
 
 	ids := make([]string, len(steps))
@@ -362,6 +398,9 @@ func (c *core) current() *stepState {
 func (c *core) reviewing() (*stepState, int, error) {
 	if c.ended {
 		return nil, 0, errors.WithStack(ErrEnded)
+	}
+	if !c.preflight {
+		return nil, 0, errors.WithStack(ErrPreflight)
 	}
 	st := c.current()
 	if st == nil {

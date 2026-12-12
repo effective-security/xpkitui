@@ -143,15 +143,24 @@ func (e *engine) options(inputs ...string) Options {
 		Providers: e.providers,
 		Folder:    e.sessions,
 		Inputs:    inputs,
+		Tool:      testTool,
 		Redactor:  &logcapture.Redactor{},
 		Clock:     e.clock,
 	}
+}
+
+// testTool is the program of the sessions of the tests.
+var testTool = evidence.Tool{
+	Version: "v0.1.0-test",
+	Go:      "go1.27",
+	SHA256:  "5d41402abc4b2a76b9719d911017c5925d41402abc4b2a76b9719d911017c592",
 }
 
 func (e *engine) request() *RequestSession {
 	e.t.Helper()
 	s, err := NewRequestSession(e.options())
 	require.NoError(e.t, err)
+	pass(e.t, s)
 	return s
 }
 
@@ -159,7 +168,49 @@ func (e *engine) signing(inputs ...string) *SigningSession {
 	e.t.Helper()
 	s, err := NewSigningSession(e.options(inputs...))
 	require.NoError(e.t, err)
+	pass(e.t, s)
 	return s
+}
+
+// preflighter is a session with a preflight.
+type preflighter interface {
+	Survey(ctx context.Context) (*Survey, error)
+	Preflight(ctx context.Context, answers Answers) (*Preflight, error)
+}
+
+// answers are the answers of an operator who confirms and acknowledges
+// what a survey shows.
+func answers(t *testing.T, s preflighter) Answers {
+	t.Helper()
+	survey, err := s.Survey(context.Background())
+	require.NoError(t, err)
+	a := Answers{
+		Participants: []evidence.Participant{
+			{Role: RoleOperator, Name: "Olga Operator"},
+			{Role: RoleWitness, Name: "Walter Witness"},
+		},
+		Clock:        survey.Clock,
+		Warnings:     true,
+		NotRehearsed: !survey.Rehearsed,
+		Labels:       true,
+		Requests:     map[string]string{},
+	}
+	for _, r := range survey.Requests {
+		a.Requests[r.File] = r.SHA256
+	}
+	return a
+}
+
+// pass runs the preflight of a session with the answers of an operator
+// who confirms and acknowledges what it shows.
+func pass(t *testing.T, s preflighter) {
+	t.Helper()
+	res, err := s.Preflight(context.Background(), answers(t, s))
+	require.NoError(t, err)
+	for _, c := range res.Checks {
+		require.Equal(t, evidence.CheckPassed, c.Result, "%s: %s", c.Name, c.Details)
+	}
+	require.True(t, res.Passed)
 }
 
 // stepper is a session of either type.
@@ -318,7 +369,7 @@ func TestCeremony(t *testing.T) {
 	assert.Equal(t, root.Finish.Key, created[0])
 	assert.Len(t, ofType(list, evidence.TypeKeyCreated, ""), 3)
 	assert.Len(t, ofType(list, evidence.TypeApproval, ""), 3)
-	assert.Len(t, ofType(list, evidence.TypeCheck, ""), 7+4+4+3, "the checks of the steps and of the close")
+	assert.Len(t, ofType(list, evidence.TypeCheck, ""), 9+7+4+4+3, "the checks of the preflight, of the steps and of the close")
 
 	sign := e.signing(req.Dir())
 	assert.Equal(t, []Step{

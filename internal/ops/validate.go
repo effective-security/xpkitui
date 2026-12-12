@@ -121,6 +121,11 @@ func (r *Runner) ValidateCert(ctx context.Context, req *ValidateCertRequest) (*V
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
+	if req.Online() {
+		if err := r.online("fetch a certificate or ask about revocation"); err != nil {
+			return nil, err
+		}
+	}
 	var roots, cas []*x509.Certificate
 	var err error
 	if req.CA != "" {
