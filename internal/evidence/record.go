@@ -173,9 +173,20 @@ type Approval struct {
 	Request string `json:"request_sha256"`
 }
 
+// The kinds of a step, as StepStart has them (ceremony.md, section 4). A
+// key signs in every kind but a bundle. A request session runs roots and
+// requests, a signing session signings and bundles.
+const (
+	KindRoot    = "root"
+	KindRequest = "request"
+	KindSigning = "signing"
+	KindBundle  = "bundle"
+)
+
 // StepStart says that a step begins.
 type StepStart struct {
-	// Kind is the kind of the entry: root, request, signing or bundle.
+	// Kind is the kind of the entry: KindRoot, KindRequest, KindSigning
+	// or KindBundle.
 	Kind string `json:"kind"`
 	// Operation is what runs, and Request its parameters, which are
 	// written as JSON. Neither has a secret.

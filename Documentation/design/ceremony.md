@@ -620,8 +620,10 @@ What the implementation adds to the preflight:
   records the digest of each input manifest then. The check reads each
   input session again: its manifest has the digest that was recorded, its
   transcript has the number of records and the head of the manifest, and
-  each file of the manifest has its digest. The whole verification of a
-  session (section 7, `evidence.Verify`) is M5.8.
+  each file of the manifest has its digest. The check verifies the input
+  sessions together (section 7, "Verify"), so the links between them are
+  checked too; it does not read their keys back, which the check Issuers
+  does for the keys the session signs with.
 - **Requests** checks the copy in `in/` that the steps sign, against the
   digest of the manifest it was taken from.
 - **Issuers** leaves out an issuer that the session signs itself. A key in
@@ -1022,6 +1024,70 @@ The command exits with 0 when everything holds and prints each failed check
 otherwise. Whoever verifies compares the transcript head and manifest digest
 with the values the witnesses kept; without them the check only shows that
 the directory is consistent with itself.
+
+#### What the implementation adds
+
+Built in M5.8 (`internal/evidence/verify.go`, `internal/ceremony/verify.go`,
+`internal/app/verify.go`):
+
+- **Byte for byte.** The manifest, with its list of files, and
+  `REPORT.md` are compared with what the program writes of the records and
+  of the files, so a changed byte in either is found, a file listed twice
+  or in another order too, and the report is covered although the
+  manifest does not list it. A change of how either is written is a new version of the
+  evidence (`version` of the manifest and of `session.open`).
+- **The transcript** is read as a resume reads it, and a last line without
+  its line feed is a finding, as is a type of a session that is neither
+  `request` nor `signing`. Every `log.anchor` is compared, not only the
+  last one, and it binds `xpki.log`: an anchor of another file is a
+  finding. A file a record names is as it was recorded last; a closed
+  session has no file that no record names, an aborted one may.
+- **Chains** are followed by signature, to a certificate that signs itself
+  or to a certificate in `plan/` (a CA from outside the plan, trusted as
+  it is), and not checked at a time: a session is verified long after its
+  certificates expire.
+- **Approvals.** Every `step.start` but of a bundle follows an `approval`
+  of its step that no earlier start took, of the operation of the start,
+  and of the digest of the request the start has: the request is read
+  back into the request of its operation and its digest made as the
+  approval made it (`ops.Digest`). The kinds of the steps are the ones of
+  the type of the session. A closed session has every step done, and its
+  last record has the states of the steps the records make.
+- **Results are what their steps make.** A file in `out/` with a
+  certificate or a request was written by a step that is done, and is
+  what the kind of the step makes: a root its certificate, which is the
+  one of its `step.finish`, and a request of the same key; a request step
+  its request; a signing its certificate and after it the chain of its
+  issuers, each a certificate of the session or of the plan that signs
+  the one before; a bundle certificates of the session or of the plan.
+  Such a file has PEM blocks without headers and blank lines, and before
+  a certificate nothing but the comment xpki writes for it
+  (`certutil.EncodeToPEM`); text after the last block, or a block that
+  cannot be read, is a finding.
+- **A request session**: each result has a `key.created` of its step with
+  the same public key (or, without a digest of it, the same key); each
+  request and root is of a key its step created; no file in `in/`.
+- **Links.** An input is found among the folders that are given by its
+  name. When each input is given, every file in `in/` of a signing session
+  is the file of that name in `out/` of one of them.
+- **What is not checked** is said: an input that is not given, keys that
+  are not read back, a key without a URI (a key in plain, or one of the
+  provider in memory).
+- **`--crypto`** loads the providers of a configuration as the Providers
+  workspace does: the operator confirms each PKCS#11 module by typing
+  `yes` after its path, owner, mode and SHA-256, and types the PIN of a
+  token whose configuration has none, on the controlling terminal and
+  without echo. The PIN is known to the redactor first, and what the
+  libraries log goes to the files of a run. The key of each result is
+  found by its URI and compared with the public key of its request or
+  certificate.
+- **The command line.** The screen is the default command of the
+  program, so `xpkitui <path>` is unchanged; a folder named `ceremony` is
+  opened as `./ceremony`. The output names each session, its two values,
+  each failed check as `FAIL <check>: <problem>` and each note as
+  `Not checked:`, every text from the session sanitized.
+- **The preflight** of a signing session verifies its inputs with the same
+  function (section 6, "Inputs").
 
 ## 8. Handing over to trustyca
 

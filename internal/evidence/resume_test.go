@@ -293,7 +293,7 @@ func TestResumeRefused(t *testing.T) {
 				require.NoError(t, os.WriteFile(name, data, 0o600))
 			},
 			cause: ErrChanged,
-			text:  "its last anchor",
+			text:  "is not what its anchor of",
 		},
 		"open to others": {
 			change: func(_ *ResumeOptions, dir string) { require.NoError(t, os.Chmod(dir, 0o750)) },

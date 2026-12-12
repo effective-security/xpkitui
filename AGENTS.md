@@ -25,7 +25,10 @@ change of the design first.
    program and remembered in the state file. Do not add a flag or an
    argument for an input of an operation. The command line has `--version`,
    `--help`, `--ascii`, and one optional path that says where the browser
-   starts.
+   starts. The commands without a screen are `ceremony verify` (the
+   folders of sealed sessions, which it only reads, and `--crypto`) and,
+   in release 2, `version --check` and `upgrade` (DESIGN.md, section
+   5.5).
 3. **A ceremony is two executions; a root is one step.** A request session
    creates a key and the request the key signs. A signing session, in
    another run, takes a request and signs it with an issuing key. A request

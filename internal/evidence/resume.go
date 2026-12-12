@@ -237,6 +237,9 @@ func readTranscript(data []byte) (*transcriptRead, error) {
 			if !ok || first.Version != Version {
 				return nil, errors.Wrapf(ErrBroken, "the first record is not %s of version %d", TypeOpen, Version)
 			}
+			if first.Session != SessionRequest && first.Session != SessionSigning {
+				return nil, errors.Wrapf(ErrBroken, "%q is not a type of a session", first.Session)
+			}
 			head = first.PlanDigest
 		}
 		switch {
@@ -419,18 +422,28 @@ func (s *Session) anchored() error {
 	if last == nil {
 		return nil
 	}
-	f, err := s.root.Open(filepath.FromSlash(last.File))
+	return s.anchoredAt(last)
+}
+
+// anchoredAt checks that the log of the session begins with what an
+// anchor has.
+func (s *Session) anchoredAt(a *anchor) error {
+	if a.File != logcapture.LogFile {
+		// an anchor binds the log, and no other file
+		return errors.Wrapf(ErrChanged, "an anchor is of %q, and not of %s", a.File, logcapture.LogFile)
+	}
+	f, err := s.root.Open(filepath.FromSlash(a.File))
 	if err != nil {
 		return errors.WithMessage(err, "read the log of the session")
 	}
 	defer func() { _ = f.Close() }()
 	sum := sha256.New()
-	n, err := io.Copy(sum, io.LimitReader(f, last.Length))
+	n, err := io.Copy(sum, io.LimitReader(f, a.Length))
 	if err != nil {
-		return errors.Wrapf(err, "read %s", last.File)
+		return errors.Wrapf(err, "read %s", a.File)
 	}
-	if n != last.Length || hex.EncodeToString(sum.Sum(nil)) != last.SHA256 {
-		return errors.Wrapf(ErrChanged, "%s is not what its last anchor has", last.File)
+	if n != a.Length || hex.EncodeToString(sum.Sum(nil)) != a.SHA256 {
+		return errors.Wrapf(ErrChanged, "%s is not what its anchor of %d bytes has", a.File, a.Length)
 	}
 	return nil
 }
