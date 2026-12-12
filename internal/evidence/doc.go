@@ -42,8 +42,16 @@
 // program that resumes a session is the one that opened it
 // (ErrOtherTool).
 //
-// The package reads no provider and signs nothing. Verifying a sealed
-// session is not built yet (PLAN.md, M5.8).
+// Verify checks sealed sessions: the plan, the transcript, the log, every
+// file, the manifest and the report against one another; the requests and
+// the certificates of the results and their chains; that the transcript
+// is consistent with them; and the links to the sessions a signing session
+// took its files from, when they are given too. The manifest and the
+// report are compared with what this program writes of the records. The
+// caller can give the function that reads the key of a result back from
+// its provider (VerifyOptions.PublicKey).
+//
+// The package reads no provider and signs nothing.
 //
 // The package does not import Bubble Tea.
 package evidence

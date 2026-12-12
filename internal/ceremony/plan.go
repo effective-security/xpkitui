@@ -5,6 +5,8 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/effective-security/xpkitui/internal/evidence"
 )
 
 const (
@@ -216,10 +218,10 @@ const nullTag = "!!null"
 // The kinds of entries of a plan, as a message names them, and the keys
 // of their lists.
 const (
-	kindRoot    = "root"
-	kindRequest = "request"
-	kindSigning = "signing"
-	kindBundle  = "bundle"
+	kindRoot    = evidence.KindRoot
+	kindRequest = evidence.KindRequest
+	kindSigning = evidence.KindSigning
+	kindBundle  = evidence.KindBundle
 
 	listRoots    = "roots"
 	listRequests = "requests"

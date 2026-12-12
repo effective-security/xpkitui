@@ -43,7 +43,7 @@ packages.
 | `internal/provider/providertest/`                                           | Test helper: a provider that stands for a PKCS#11 module, with tokens and a PIN and no module to load                                                                                                                                                                                                                                                                                                                                                                                                   | no                 |
 | `internal/pkiconf/`                                                         | Configuration files: findings with file and line; the check of a token or crypto configuration (keys the library does not know, the static rules of each kind of provider, what the open providers answer); the lint of a CSR profile and of a CA configuration, and of a certificate profile with its use; the preview of a profile, issued in memory; a new configuration planned, checked and written; changes of a YAML or JSON file that keep its comments and its order (`EditFile`); a line diff | no                 |
 | `internal/ceremony/`                                                        | The plan of a key ceremony: the schema, version 1 (roots, requests, signings, bundles), its check with the findings of `pkiconf`, the files of a plan as a session copies them, the plan digest; the templates of a new plan and its draft; the engine of the request and the signing session; the rehearsal of a plan and `expect.json`                                                                                                                                                                                                                 | no                 |
-| `internal/evidence/`                                                        | The record of a ceremony session: its folder with the plan, the results, the transcript whose records are chained, and the log; the manifest and the report that seal it; the plan digest; the resume of a session after the program stopped. Verifying a session is not built yet                                                                                                                                                                                                                                                                    | no                 |
+| `internal/evidence/`                                                        | The record of a ceremony session: its folder with the plan, the results, the transcript whose records are chained, and the log; the manifest and the report that seal it; the plan digest; the resume of a session after the program stopped; the verification of a sealed session (`Verify`) | no                 |
 | `internal/pkitest/`                                                         | Test helper: a root, a CA and a certificate, with a server on the loopback that answers for the CA (CRL, OCSP, the certificate of the CA)                                                                                                                                                                                                                                                                                                                                                               | no                 |
 | `internal/ops/`                                                             | One typed operation for each command of `hsm-tool hsm key`, `hsm-tool csr` and `xpki-tool`; the approval of a signature; the one HTTP client; where every flag of the tools is in the program                                                                                                                                                                                                                                                                                                           | no                 |
 | `internal/logcapture/`                                                      | The capture of the `xlog` log, redaction, the log files of a run, redirection of the standard streams                                                                                                                                                                                                                                                                                                                                                                                                   | no                 |
@@ -77,7 +77,7 @@ the parity test of `ops`, a `_test.go` file.
 
 | Concept                                                                                                                                                     | File                                                                                                       | Entry point                                                                                                                                                                                                                                      |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Command line (`[path]`, `--version`, `--ascii`)                                                                                                             | `internal/app/app.go`                                                                                      | `cli`, `run`, `locate`                                                                                                                                                                                                                           |
+| Command line (`[path]`, `--version`, `--ascii`, `ceremony verify`) | `internal/app/app.go`                                                                                      | `cli`, `run`, `locate`                                                                                                                                                                                                                           |
 | Exit codes                                                                                                                                                  | `internal/app/app.go`                                                                                      | `exitOK`, `exitError`; kong gives 80 for usage                                                                                                                                                                                                   |
 | Controlling terminal                                                                                                                                        | `internal/app/app.go`                                                                                      | `controllingTerminal`, `terminal`                                                                                                                                                                                                                |
 | Core files disabled                                                                                                                                         | `internal/app/harden_unix.go`                                                                              | `disableCoreDumps`                                                                                                                                                                                                                               |
@@ -186,6 +186,9 @@ the parity test of `ops`, a `_test.go` file.
 | The end of a session: what may be closed, the manifest, the seal, keys left over                                                                            | `internal/evidence/seal.go`                                                                                | `Session.Close`, `Session.Abort`, `Seal`, `Manifest`, `Session.unchanged`, `Session.strays`, `Session.leftOver`, `ErrStepsLeft`, `ErrChanged`, `ErrSealed`                                                                                       |
 | The report and the handover of a session, safe for text from outside                                                                                        | `internal/evidence/report.go`                                                                              | `Session.report`, `Session.handOver`, `quote`                                                                                                                                                                                                    |
 | The program and the machine, as the evidence has them                                                                                                       | `internal/evidence/machine.go`                                                                             | `ReadTool`, `ReadHost`, `credentialVariables`                                                                                                                                                                                                    |
+| The verification of sealed sessions: the plan, the transcript, the log, the files, the manifest and the report against one another, the results and their chains, the records against the results, the links, the keys read back | `internal/evidence/verify.go` | `Verify`, `VerifyOptions`, `Verified`, `Finding`, the `Verify*` checks, `openVerifier`, `chainUp`, `Kind*` |
+| The key of a result read back from its provider, by its URI; the digest of the request an approval is for | `internal/ceremony/verify.go` | `PublicKeys`, `ProviderFinder`, `ApprovalDigest` |
+| `xpkitui ceremony verify`: the command without a screen, the confirmation of a module and the PIN on the terminal, what is printed | `internal/app/verify.go` | `runVerify`, `openProviders`, `printVerified`, `asker`, `ttyAsker` |
 | The runner of the operations, the token of a request                                                                                                        | `internal/ops/ops.go`                                                                                      | `New`, `Runner`, `Providers`, `TokenRef`, `Runner.store`                                                                                                                                                                                         |
 | A runner that reaches no network: the fetches and the online validation are refused | `internal/ops/ops.go`, `fetch.go`, `validate.go` | `Options.Offline`, `Runner.Offline`, `Runner.online`, `ErrOffline` |
 | Listing keys: filters, pages, pages without a key                                                                                                           | `internal/ops/keys.go`                                                                                     | `ListKeysRequest`, `Runner.ListKeys`, `ListKeysRequest.Summary`, `KeyTypes`, `DefaultPageSize`                                                                                                                                                   |
@@ -271,6 +274,20 @@ program.
   the run with an error before the terminal is opened. The path is where to
   look, not the input of an operation: its folder is the working folder of
   the run, in which every browser of Home starts.
+- `xpkitui ceremony verify <session>... [--crypto <configuration>]`
+  (`verify.go`) runs without the screen and without the state file:
+  kong has the screen as its default command (`openCmd`, with
+  `default:"withargs"`), so a path is still taken without a command,
+  except a path that is the word `ceremony`. It prints each session with
+  its seal, each finding and what was not checked, every text from the
+  session through `kit.SanitizeLine`, and exits with 1 when a session
+  does not verify. With `--crypto` the log of the libraries goes to the
+  files of a run (`startLog` without redirection), the operator confirms
+  each PKCS#11 module by typing `yes` and types the PIN of a token
+  without one, on the controlling terminal (`config.ask`, `ttyAsker`;
+  the PIN is not echoed), and the PIN is given to the redactor before a
+  provider gets it. A test gives an `asker` and the loaders
+  (`config.loaders`).
 - `startLog` (`logs.go`) runs after the state was loaded and before the
   terminal is opened. It creates the directory of the run
   (`logcapture.OpenRun`), removes the directories of old runs, installs the
@@ -1653,9 +1670,11 @@ Bubble Tea.
   checks, and can run again until it passes, then not. A signing session
   keeps the digest of each input manifest (`core.inputDigests`) and of
   each file it took (`core.takenDigests`) when it opens; the check
-  `inputs` reads the input sessions again (`checkInput`: the manifest
-  digest, the count and head of the transcript, each file) and is not
-  `evidence.Verify` (M5.8). A key in plain of an issuer is read in place
+  `inputs` compares each manifest with the digest that was recorded and
+  verifies the input sessions together with `evidence.Verify`, so that
+  the links between them are checked too. It does not read their keys
+  back: the check `issuers` does that for the keys the session signs
+  with. A key in plain of an issuer is read in place
   after `core.checkPlainKey`, as a step reads it (`core.plainKeys` moved
   to the core for it). The runner of a plan without network is offline
   (`ops.Options.Offline`), and the check `network` asks it.
@@ -1723,11 +1742,21 @@ Bubble Tea.
   `rehearsal`, and the step fails. Without a rehearsal the check is not
   made; that the operator acknowledges it is the preflight (M5.6).
 
+- **Keys read back** (`verify.go`). `PublicKeys(ProviderFinder)` is the
+  `evidence.VerifyOptions.PublicKey` of the program: the key that the
+  `pkcs11:` URI of a result names, in the provider of its manufacturer
+  and model (`provider.Manager.Provider`). A key without a URI is not
+  looked for by its label. `ApprovalDigest` is the
+  `evidence.VerifyOptions.ApprovalDigest` of the program: the request of
+  a `step.start`, decoded strictly into the `ops` request of its
+  operation, and `ops.Digest` of it. The command and the preflight
+  check `inputs` give both.
+
 ### `internal/evidence`
 
 The record of a ceremony session (ceremony.md, section 7). No Bubble Tea,
 no provider and no signature. It is below `ceremony`, whose engine (PLAN.md,
-M5.4) writes it. Verifying a session (M5.8) is not built.
+M5.4) writes it, and `Verify` checks a session that is sealed (M5.8).
 
 - `Create(Options)` makes `<type>-<UTC time>-<name>` with mode 0700 in a
   folder that exists, and in it `plan/` (the files of a `ceremony.Report`,
@@ -1811,6 +1840,54 @@ M5.4) writes it. Verifying a session (M5.8) is not built.
   report. The package cannot use `kit.Sanitize`, which is a screen's.
 - `ReadHost` records of the environment the value of `SOFTHSM2_CONF` and
   the names of the credential variables that are set.
+
+- **Verify** (`verify.go`). `Verify(ctx, VerifyOptions)` checks sealed
+  sessions without a provider and returns a `Verified` for each folder:
+  the `Seal` as the files have it, the `Findings` (a check of the
+  `Verify*` constants and the problem) and `Notes` of what was not
+  checked. What cannot be read is a finding, not an error. The session
+  is rebuilt from its transcript as a `Session` that writes nothing
+  (`openVerifier`), so the checks use the code of the seal: `files`,
+  `planNow`, `anchoredAt` (every anchor, not the last one), `manifest`,
+  `report`, `readStrays`, `written`, `strays`. The manifest, its list of
+  files included, and `REPORT.md` are compared byte for byte with what
+  the program would write of the records: a change of how either is
+  written is a new `Version`. A transcript is read as resume reads it
+  (`readTranscript` refuses a type of a session that is not one), but a
+  last line without its line feed is a finding. An anchor binds
+  `xpki.log` and no other file (`anchoredAt`, which resume uses too). A file that a record names is as
+  it was recorded last; a closed session has no file that no record
+  names. The requests in `out/` and `in/` are parsed and their
+  signatures checked. A file of them with a certificate or a request has
+  PEM blocks of these types without headers, blank lines and, before a
+  certificate, the comment `certutil.EncodeToPEM` writes for it
+  (`pemBlocks`, `readFile`, `comment`). Each `step.finish` has the
+  request or the certificate with its digest among the files its step
+  wrote, and each result in `out/` is one its step makes
+  (`checkResultKinds`): a root its certificate and a request of its key,
+  a request step its request, a signing its certificate and after it
+  issuers of the session or the plan, each signing the one before, a
+  bundle certificates of the session or the plan (`known`); the chain
+  of each certificate in `out/` is followed by signature
+  (`chainUp`, `maxChain`) to a certificate that signs itself or to a
+  certificate in `plan/` (a CA from outside the plan, trusted as it is),
+  and not checked at a time: a session is verified after its
+  certificates expire. The records: an `approval` of the step before
+  each `step.start` but of a bundle, with the operation of the start
+  and, with `VerifyOptions.ApprovalDigest`, the digest of its request
+  (`checkApproval`; the raw records are kept for it, `verifier.raw`); a
+  closed session has every step done and the last record has the states
+  the records make (`checkStates`); the kinds of the type of the
+  session (`KindRoot` and the others, which `ceremony` uses too), no
+  `key.created` in a signing session, a `key.created` of the key of each
+  result of a request session, which has no file in `in/` and no
+  certificate but a root its step's key signs. The links: an input that
+  is among the folders has the recorded manifest digest, type, head and
+  plan name, and each file in `in/` of a signing session is the file of
+  that name in `out/` of an input, when every input is given.
+  `VerifyOptions.PublicKey` reads the key of each result back: the
+  caller gives it, `ceremony.PublicKeys` with the providers. A key
+  without a URI is a note.
 
 ### `internal/ops`
 

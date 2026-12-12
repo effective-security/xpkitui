@@ -1,11 +1,9 @@
 package ceremony
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -633,88 +631,36 @@ func (c *core) labelsCheck(ctx context.Context, a Answers) (evidence.Check, erro
 }
 
 // inputsCheck checks each sealed session the signing session takes from:
-// its manifest is the one recorded when the session opened, the head of
-// its transcript is the one of its manifest, and each of its files is as
-// its manifest has it. The whole verification of a session is
-// evidence.Verify (PLAN.md, M5.8).
-func (c *core) inputsCheck(context.Context, Answers) (evidence.Check, error) {
+// its manifest is the one recorded when the session opened, and the
+// session verifies (evidence.Verify), with its links to the other inputs.
+// The keys are not read back here: the check Issuers does that for the
+// keys this session signs with.
+func (c *core) inputsCheck(ctx context.Context, _ Answers) (evidence.Check, error) {
 	var problems, details []string
-	for _, dir := range slices.Sorted(maps.Keys(c.inputDigests)) {
-		detail, err := checkInput(dir, c.inputDigests[dir])
-		if err != nil {
-			problems = append(problems, fmt.Sprintf("%s: %s", filepath.Base(dir), err.Error()))
+	dirs := slices.Sorted(maps.Keys(c.inputDigests))
+	for _, v := range evidence.Verify(ctx, evidence.VerifyOptions{
+		Dirs:           dirs,
+		ApprovalDigest: ApprovalDigest,
+	}) {
+		name := filepath.Base(v.Dir)
+		recorded := c.inputDigests[v.Dir]
+		if v.Seal.ManifestDigest != recorded {
+			problems = append(problems, fmt.Sprintf("%s: the manifest has the digest %s, and %s was recorded",
+				name, v.Seal.ManifestDigest, recorded))
 			continue
 		}
-		details = append(details, detail)
+		for _, f := range v.Findings {
+			problems = append(problems, fmt.Sprintf("%s: %s: %s", name, f.Check, f.Problem))
+		}
+		if v.OK() {
+			details = append(details, fmt.Sprintf("%s: %s, manifest sha256 %s, head %s, verified",
+				name, v.Type, v.Seal.ManifestDigest, v.Seal.TranscriptHead))
+		}
 	}
 	if len(c.inputDigests) == 0 {
 		details = append(details, "no input session")
 	}
 	return checkOf(checkInputs, problems, details), nil
-}
-
-// checkInput checks a sealed session against its manifest, whose digest
-// was recorded.
-func checkInput(dir, recorded string) (string, error) {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return "", errors.WithMessage(err, "open the session")
-	}
-	defer func() { _ = root.Close() }()
-	data, err := root.ReadFile(evidence.ManifestFile)
-	if err != nil {
-		return "", errors.WithMessage(err, "read the manifest")
-	}
-	digest := hexDigest(data)
-	if digest != recorded {
-		return "", errors.Errorf("the manifest has the digest %s, and %s was recorded", digest, recorded)
-	}
-	var m evidence.Manifest
-	if err := json.Unmarshal(data, &m); err != nil {
-		return "", errors.Errorf("the manifest is not one: %s", err.Error())
-	}
-	transcript, err := root.ReadFile(evidence.TranscriptFile)
-	if err != nil {
-		return "", errors.WithMessage(err, "read the transcript")
-	}
-	records, head := transcriptHead(transcript)
-	if records != m.Transcript.Records || head != m.Transcript.Head {
-		return "", errors.Errorf("the transcript has %d records and the head %s, and the manifest %d and %s",
-			records, head, m.Transcript.Records, m.Transcript.Head)
-	}
-	for _, f := range m.Files {
-		data, err := root.ReadFile(filepath.FromSlash(f.Path))
-		if err != nil {
-			return "", errors.WithMessagef(err, "read %s", f.Path)
-		}
-		sum := hexDigest(data)
-		clear(data)
-		if sum != f.SHA256 {
-			return "", errors.Errorf("%s is not the file of the manifest", f.Path)
-		}
-	}
-	return fmt.Sprintf("%s: %s, manifest sha256 %s, %d files, head %s",
-		filepath.Base(dir), m.Type, digest, len(m.Files), head), nil
-}
-
-// transcriptHead returns the number of records of a transcript and the
-// digest of its last line.
-func transcriptHead(data []byte) (int, string) {
-	var last []byte
-	records := 0
-	lines := bufio.NewScanner(bytes.NewReader(data))
-	lines.Buffer(nil, len(data)+1)
-	for lines.Scan() {
-		if len(lines.Bytes()) == 0 {
-			continue
-		}
-		records++
-		last = slices.Clone(lines.Bytes())
-	}
-	if last == nil {
-		return 0, ""
-	}
-	return records, hexDigest(last)
 }
 
 // outsideRequests returns the requests from outside the plan the signing

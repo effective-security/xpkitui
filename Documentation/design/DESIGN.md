@@ -745,8 +745,12 @@ Rules:
 The command line is `xpkitui [path]`, with a file or folder to open in the
 browser. The flags are `--version`, `--help` and `--ascii`, which is needed
 when the screen is unreadable before About can be reached. `xpkitui ceremony
-verify <directory>`, and in release 2 `version --check` and `upgrade`, are
-commands without the UI.
+verify <directory>... [--crypto <configuration>]`, and in release 2
+`version --check` and `upgrade`, are commands without the UI. The
+directories of a verification are what is checked, not inputs of an
+operation, and nothing is written to them; `--crypto` asks for the
+confirmation of a module and a PIN on the controlling terminal
+([ceremony.md](ceremony.md), section 7, "Verify").
 
 ### 5.6 Approval before a signature
 

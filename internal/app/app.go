@@ -16,6 +16,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/effective-security/x/ctl"
 	"github.com/effective-security/xlog"
+	"github.com/effective-security/xpki/v2/cryptoprov"
 	"github.com/effective-security/xpkitui/internal/ops"
 	"github.com/effective-security/xpkitui/internal/provider"
 	"github.com/effective-security/xpkitui/internal/state"
@@ -43,12 +44,23 @@ const (
 const closeTimeout = 5 * time.Second
 
 // cli is the command line. No flag names an input of an operation: files
-// and folders are picked in the program and remembered.
+// and folders are picked in the program and remembered. The commands
+// without a screen are ceremony verify (and, in release 2, version
+// --check and upgrade: DESIGN.md, section 5.5).
 type cli struct {
-	Version ctl.VersionFlag `name:"version" help:"Print version information and quit" hidden:""`
-	ASCII   bool            `name:"ascii" help:"Draw borders with ASCII characters, for a terminal without box drawing characters"`
-	Path    string          `arg:"" optional:"" help:"File or folder to look at"`
+	Version  ctl.VersionFlag `name:"version" help:"Print version information and quit" hidden:""`
+	ASCII    bool            `name:"ascii" help:"Draw borders with ASCII characters, for a terminal without box drawing characters"`
+	Open     openCmd         `cmd:"" default:"withargs" hidden:"" help:"Start the screen"`
+	Ceremony ceremonyCmd     `cmd:"" help:"Commands of a key ceremony without the screen"`
 }
+
+// openCmd starts the screen: xpkitui [path].
+type openCmd struct {
+	Path string `arg:"" optional:"" help:"File or folder to look at"`
+}
+
+// commandVerify is the command of runVerify, as kong names it.
+const commandVerify = "ceremony verify <session>"
 
 // terminal is where the program draws and reads keys.
 type terminal struct {
@@ -84,6 +96,12 @@ type config struct {
 	editor string
 	// options are more options of the program, for tests.
 	options []tea.ProgramOption
+	// ask opens the terminal for the questions of a command without a
+	// screen: the confirmation of a module and a PIN.
+	ask func() (asker, error)
+	// loaders replace the loaders of the providers of a command without
+	// a screen, for tests.
+	loaders map[cryptoprov.ProviderType]cryptoprov.ProviderLoader
 }
 
 // The variables of the environment that name the editor of the operator,
@@ -106,6 +124,7 @@ func Main(args []string, out, errOut io.Writer) int {
 		harden:   disableCoreDumps,
 		redirect: true,
 		editor:   cmp.Or(os.Getenv(envVisual), os.Getenv(envEditor)),
+		ask:      openAsker,
 	})
 }
 
@@ -135,7 +154,8 @@ func run(cfg config) int {
 	}
 	parser, err := kong.New(&flags,
 		kong.Name("xpkitui"),
-		kong.Description("Terminal UI for xpki: key ceremonies, provider configurations, profiles, keys and certificates."),
+		kong.Description("Terminal UI for xpki: key ceremonies, provider configurations, profiles, keys and certificates.\n\n"+
+			"Without a command xpkitui starts the screen. Given a file or a folder, it starts in the browser there."),
 		kong.Writers(cfg.out, cfg.errOut),
 		kong.Exit(exit),
 		kong.Vars{"version": version.Current().String()},
@@ -145,17 +165,20 @@ func run(cfg config) int {
 		_, _ = fmt.Fprintln(cfg.errOut, err)
 		return exitError
 	}
-	_, err = parser.Parse(cfg.args[1:])
+	parsed, err := parser.Parse(cfg.args[1:])
 	if !exited {
 		parser.FatalIfErrorf(err)
 	}
 	if exited {
 		return code
 	}
+	if parsed.Command() == commandVerify {
+		return runVerify(cfg, flags.Ceremony.Verify)
+	}
 
 	var lookDir, lookFocus string
-	if flags.Path != "" {
-		if lookDir, lookFocus, err = locate(flags.Path); err != nil {
+	if flags.Open.Path != "" {
+		if lookDir, lookFocus, err = locate(flags.Open.Path); err != nil {
 			_, _ = fmt.Fprintln(cfg.errOut, "xpkitui:", err)
 			return exitError
 		}
