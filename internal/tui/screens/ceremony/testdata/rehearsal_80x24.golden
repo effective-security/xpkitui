@@ -1,0 +1,24 @@
+   Folder     <dir>/test-ca/rehearsal
+   State      of this plan
+   Earlier    there was none
+
+ Steps
+   Kind      ID          Certificate
+ > root      root        test-ca_root.pem
+   request   l1_ca       request only
+   request   l2_ca       request only
+   signing   l1_ca       test-ca_l1_ca.pem
+   signing   l2_ca       test-ca_l2_ca.pem
+   bundle    cabundle    test-ca_cabundle.pem
+
+ root "root"
+   Subject    C=US, O=Example, CN=Example Root CA
+   Issuer     itself
+   Key        ML-DSA 65
+   CA         yes, no limit of the path
+   Key usage  cert sign, crl sign
+   Ext usage  (none)
+   Names      (none)
+   Lifetime   20y
+   Extensions Key Usage (critical), Basic Constraints (critical), Subject Key I
+              dentifier

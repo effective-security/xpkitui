@@ -6,6 +6,7 @@
    CA config  ca-config.yaml
    Digest     51bc6500f4f5bf066cc88844eec5848c62ec397639f71f1e453d02c031b3bd2f
    Check      1 error, 3 warnings  not rehearsed or run until the errors are put right
+   Rehearsal  none
 
  Entries
    Kind      ID          Where                           Profile     File

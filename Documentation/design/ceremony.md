@@ -8,8 +8,8 @@ M5.3), the engine of the two sessions (M5.4), the rehearsal (section 5;
 M5.5), the preflight (M5.6) and the resume (M5.7). On 2026-12-12: the
 verification (section 7, "Verify"; M5.8), and in the Ceremony workspace
 the plans: the wizard of a new plan, an open plan with its findings
-(M6.1). The screens of the rehearsal and of the sessions are not built
-yet (PLAN.md, M6). Part of [DESIGN.md](DESIGN.md), which has the
+(M6.1), and the screen of the rehearsal (section 5, "The screen"; M6.2).
+The screens of the sessions are not built yet (PLAN.md, M6). Part of [DESIGN.md](DESIGN.md), which has the
 architecture this document builds on.
 
 ## 1. What a ceremony is here
@@ -555,6 +555,32 @@ Built in M5.5 (`internal/ceremony`, `rehearse.go`, `expect.go`):
   white space, or without an entry of the plan is
   "not rehearsed". A session without a rehearsal makes no such check; the
   acknowledgment of that is a part of the preflight (M5.6).
+
+### The screen
+
+Built in M6.2 (`internal/tui/screens/ceremony`, `rehearsal.go`):
+
+- **A plan says what its rehearsal is to it**: none, of this plan, of an
+  earlier version (a file of the plan changed since), or why the one that
+  is there does not apply. It is read with the check of the plan, which
+  runs again each time the workspace is shown.
+- **`h` rehearses the open plan** in an operation the operator can cancel.
+  The plan is checked again first, so that what is rehearsed is the plan
+  as it is then; a plan with an error a rehearsal meets is not rehearsed.
+  The rehearsal that was there is read before it is replaced, and the new
+  one is compared with it entry by entry: the request and the certificate,
+  field by field, in the words of `expect.json`, and the entries one of
+  them has and the other not (`CompareRehearsals`). A run that fails says
+  why, and the rehearsal that was there is kept.
+- **The page of a rehearsal** (also `v`, for the one that is there, without
+  a comparison) lists the steps of the plan with their certificate in
+  `rehearsal/`, and shows the preview of the step under the cursor: the
+  subject, the issuer, the key, CA and path length, the key usages, the
+  names, the lifetime and the extensions by their names, or the request of
+  a request; and what differs from the rehearsal before. `enter` opens the
+  certificate of the step in Inspect, which shows the whole of it.
+- The page stays when the operator comes back to the workspace, with the
+  plan checked again: it says when the plan changed since.
 
 ## 6. A session
 

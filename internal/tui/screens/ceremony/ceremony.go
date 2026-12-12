@@ -11,6 +11,7 @@ import (
 
 	plan "github.com/effective-security/xpkitui/internal/ceremony"
 	"github.com/effective-security/xpkitui/internal/filekind"
+	"github.com/effective-security/xpkitui/internal/logcapture"
 	"github.com/effective-security/xpkitui/internal/pkiconf"
 	"github.com/effective-security/xpkitui/internal/state"
 	"github.com/effective-security/xpkitui/internal/tui/form"
@@ -52,6 +53,9 @@ const (
 	// stageDraft is the new plan before it is written: its files and
 	// their check.
 	stageDraft
+	// stageRehearsal is the rehearsal of the open plan: the preview of
+	// each step, and what differs from the rehearsal before.
+	stageRehearsal
 )
 
 var (
@@ -81,16 +85,27 @@ type Options struct {
 	// (logcapture.Redactor.Add).
 	Redact func(secret string)
 	// Now is the time the validity of the certificates of a plan is
-	// checked for: time.Now when nil. A test gives a fixed one.
+	// checked for, and the clock of a rehearsal: time.Now when nil. A
+	// test gives a fixed one.
 	Now func() time.Time
+	// Redactor has the secrets of the run, which a rehearsal keeps out of
+	// what its sessions write (the log of the program). A new one when
+	// nil.
+	Redactor *logcapture.Redactor
+	// Scratch is the folder the sessions of a rehearsal are made in and
+	// removed from: the folder of temporary files when empty.
+	Scratch string
 }
 
-// lintedMsg is the check of a plan.
+// lintedMsg is the check of a plan, and its rehearsal as it was found:
+// findErr says why it was not read.
 type lintedMsg struct {
-	seq    int
-	path   string
-	report *plan.Report
-	err    error
+	seq     int
+	path    string
+	report  *plan.Report
+	found   *plan.Found
+	findErr error
+	err     error
 }
 
 // savedMsg is the result of writing the state file.
@@ -100,12 +115,14 @@ type savedMsg struct {
 
 // Model is the Ceremony workspace.
 type Model struct {
-	theme  kit.Theme
-	store  *state.Store
-	redact func(secret string)
-	now    func() time.Time
-	width  int
-	height int
+	theme    kit.Theme
+	store    *state.Store
+	redact   func(secret string)
+	now      func() time.Time
+	redactor *logcapture.Redactor
+	scratch  string
+	width    int
+	height   int
 	// base is the folder the run works in.
 	base string
 
@@ -118,15 +135,22 @@ type Model struct {
 
 	// seq is the number of the last thing the workspace started; the
 	// result of another one is late. reading is set while a plan is read
-	// or written.
+	// or written, and busy while it is rehearsed.
 	seq     int
 	reading bool
+	busy    bool
 
 	// report is the check of the open plan, rows its entries and cursor
 	// the item the keys act on: an entry, then a finding.
 	report *plan.Report
 	rows   []row
 	cursor int
+	// found is the rehearsal next to the open plan, as it was read with
+	// its check; findErr says why it was not read.
+	found   *plan.Found
+	findErr error
+	// rehearsal is what the page of the rehearsal shows.
+	rehearsal rehearsal
 
 	// wizard is the state of the new plan.
 	wizard wizard
@@ -144,12 +168,18 @@ func New(theme kit.Theme, opts Options) Model {
 	if now == nil {
 		now = time.Now
 	}
+	redactor := opts.Redactor
+	if redactor == nil {
+		redactor = &logcapture.Redactor{}
+	}
 	return Model{
-		theme:  theme,
-		store:  opts.Store,
-		redact: opts.Redact,
-		now:    now,
-		base:   opts.Dir,
+		theme:    theme,
+		store:    opts.Store,
+		redact:   opts.Redact,
+		now:      now,
+		redactor: redactor,
+		scratch:  opts.Scratch,
+		base:     opts.Dir,
 	}
 }
 
@@ -183,7 +213,11 @@ func (m Model) lint(path string) (Model, tea.Cmd) {
 	seq, opts := m.seq, m.lintOptions()
 	return m, func() tea.Msg {
 		report, err := plan.Lint(path, opts)
-		return lintedMsg{seq: seq, path: path, report: report, err: err}
+		msg := lintedMsg{seq: seq, path: path, report: report, err: err}
+		if err == nil {
+			msg.found, msg.findErr = plan.FindRehearsal(report)
+		}
+		return msg
 	}
 }
 
@@ -247,7 +281,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 
 	case kit.ShownMsg:
 		m.inUse = m.store.Selected(state.KindPlan)
-		if m.stage == stagePlan && !m.reading && m.report != nil {
+		if (m.stage == stagePlan || m.stage == stageRehearsal) && !m.reading && !m.busy && m.report != nil {
 			// a file of the plan may have been changed in another
 			// workspace: the plan is checked again each time it is shown
 			return m.lint(m.report.Path)
@@ -263,6 +297,9 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 
 	case lintedMsg:
 		return m.linted(msg)
+
+	case rehearsedMsg:
+		return m.rehearsed(msg)
 
 	case draftMsg:
 		return m.drafted(msg)
@@ -321,19 +358,33 @@ func (m Model) linted(msg lintedMsg) (Model, tea.Cmd) {
 	}
 	m.reading = false
 	if msg.err != nil {
-		if m.stage == stagePlan && m.report != nil && m.report.Path == msg.path {
-			// the open plan is gone or cannot be read any more
+		if (m.stage == stagePlan || m.stage == stageRehearsal) && m.report != nil && m.report.Path == msg.path {
+			// the open plan is gone or cannot be read any more: nothing of
+			// it, or of its rehearsal, is shown
 			m.stage, m.report, m.rows = stageStart, nil, nil
+			m.found, m.findErr, m.rehearsal = nil, nil, rehearsal{}
 		}
 		return m, kit.NotifyError(msg.err)
 	}
-	same := m.stage == stagePlan && m.report != nil && m.report.Path == msg.path
+	same := (m.stage == stagePlan || m.stage == stageRehearsal) && m.report != nil && m.report.Path == msg.path
 	m.report, m.rows = msg.report, rowsOf(msg.report)
+	m.found, m.findErr = msg.found, msg.findErr
 	if !same {
 		m.cursor = 0
 	}
 	m.cursor = max(min(m.cursor, m.items()-1), 0)
-	m.stage = stagePlan
+	if same && m.stage == stageRehearsal {
+		// the page of the rehearsal stays, with the rehearsal as it is to
+		// the plan now
+		if m.found == nil || m.rehearsal.err != nil {
+			m.stage = stagePlan
+		} else {
+			m.rehearsal.found = m.found
+			m.rehearsal.cursor = max(min(m.rehearsal.cursor, len(m.steps())-1), 0)
+		}
+	} else {
+		m.stage = stagePlan
+	}
 	m.inUse = msg.path
 	m.store.Select(state.KindPlan, msg.path)
 	// the folder a plan is in is the one the browser of plans starts in
@@ -361,7 +412,16 @@ func (m Model) typed(msg tea.Msg) (Model, tea.Cmd) {
 	if !ok || m.reading {
 		return m, nil
 	}
+	if m.busy {
+		// the plan is rehearsed: esc cancels it, and nothing else is done
+		if key.Matches(press, cancelKey) {
+			return m, kit.CancelOperation()
+		}
+		return m, nil
+	}
 	switch m.stage {
+	case stageRehearsal:
+		return m.rehearsalKey(press)
 	case stageTemplate:
 		return m.templateKey(press)
 	case stageDraft:
@@ -404,6 +464,10 @@ func (m Model) planKey(press tea.KeyPressMsg) (Model, tea.Cmd) {
 		m.cursor = max(min(m.cursor+pageItems, m.items()-1), 0)
 	case key.Matches(press, reloadKey):
 		return m.lint(m.report.Path)
+	case key.Matches(press, rehearseKey):
+		return m.rehearse()
+	case key.Matches(press, viewKey):
+		return m.showRehearsal()
 	case key.Matches(press, caKey):
 		if m.report.Plan == nil {
 			return m, kit.Notify(notReadText)
@@ -508,6 +572,8 @@ func (m Model) Keys() []key.Binding {
 		return m.form.Keys()
 	case m.reading:
 		return nil
+	case m.busy:
+		return []key.Binding{cancelKey}
 	}
 	switch m.stage {
 	case stageBrowse:
@@ -520,7 +586,26 @@ func (m Model) Keys() []key.Binding {
 		}
 		return []key.Binding{writeKey, formBackKey, scrollKey}
 	case stagePlan:
-		return []key.Binding{linkKey, moveKey, caKey, reloadKey, backKey}
+		keys := []key.Binding{linkKey}
+		if m.report.Plan != nil && !m.report.BlocksRehearsal() {
+			keys = append(keys, rehearseKey)
+		}
+		if m.found != nil {
+			keys = append(keys, viewKey)
+		}
+		return append(keys, moveKey, caKey, reloadKey, backKey)
+	case stageRehearsal:
+		var keys []key.Binding
+		if steps := m.steps(); m.rehearsal.cursor < len(steps) && steps[m.rehearsal.cursor].file != "" {
+			keys = append(keys, inspectKey)
+		}
+		if m.report != nil && m.report.Plan != nil && !m.report.BlocksRehearsal() {
+			keys = append(keys, rehearseKey)
+		}
+		if len(m.steps()) > 1 {
+			keys = append(keys, moveKey)
+		}
+		return append(keys, planKey)
 	}
 	if m.inUse == "" {
 		return []key.Binding{newKey, browseKey}
