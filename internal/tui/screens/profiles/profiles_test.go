@@ -1012,6 +1012,74 @@ func TestLeave(t *testing.T) {
 	assert.False(t, w.(Model).changed())
 }
 
+// handOver returns the message Open gives the workspace, through the root
+// model, which opens it.
+func handOver(t *testing.T, path string, line int, use pkiconf.Use) tea.Msg {
+	t.Helper()
+	msgs := tuitest.Run(Open(path, line, use))
+	require.Len(t, msgs, 1)
+	show, ok := msgs[0].(kit.ShowMsg)
+	require.True(t, ok, "%T", msgs[0])
+	assert.Equal(t, title, show.Title)
+	return show.Msg
+}
+
+// A file that another workspace hands over is opened with what its
+// certificate is for and the finding of its line chosen. What the operator
+// has open is not dropped for it.
+func TestOpen(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	w := f.workspace()
+
+	w, msgs := screentest.Drive(t, w, handOver(t, f.path(serverFile), 5, pkiconf.UseRoot))
+	texts, failed := screentest.Notices(msgs)
+	require.False(t, failed, texts)
+	m := w.(Model)
+	require.Equal(t, stageFile, m.stage)
+	assert.Equal(t, f.path(serverFile), m.path)
+	assert.Equal(t, pkiconf.UseRoot, m.use)
+	view := f.view(w)
+	assert.Contains(t, view, "checked as the profile of a root")
+	assert.Contains(t, view, ">   5     O: Example", "the finding of the line is chosen")
+
+	// a line without a finding is shown
+	w, _ = screentest.Drive(t, w, handOver(t, f.path(configFile), 30, pkiconf.UseUnknown))
+	m = w.(Model)
+	assert.Equal(t, filekind.CAConfig, m.kind)
+	assert.Zero(t, m.cursor)
+	assert.Positive(t, m.top)
+
+	// a file that cannot be read is said, and the open one stays as it was
+	w, msgs = screentest.Drive(t, w, handOver(t, f.path("missing.yaml"), 0, pkiconf.UseCA))
+	_, failed = screentest.Notices(msgs)
+	assert.True(t, failed)
+	assert.Equal(t, f.path(configFile), w.(Model).path)
+	assert.Equal(t, pkiconf.UseUnknown, w.(Model).use)
+
+	// changes that are not saved are not dropped
+	w = f.opened(serverFile)
+	w, _ = f.press(w, "t")
+	w = f.typed(w, "#")
+	w, msgs = screentest.Drive(t, w, handOver(t, f.path(rootFile), 0, pkiconf.UseRoot))
+	texts, _ = screentest.Notices(msgs)
+	assert.Equal(t, []string{openFormText}, texts)
+	assert.Equal(t, stageSource, w.(Model).stage)
+	w, _ = f.press(w, "esc")
+	w, msgs = screentest.Drive(t, w, handOver(t, f.path(rootFile), 0, pkiconf.UseRoot))
+	texts, _ = screentest.Notices(msgs)
+	assert.Equal(t, []string{unsavedOtherText}, texts)
+	assert.Equal(t, f.path(serverFile), w.(Model).path)
+
+	// nor is a read
+	w = f.workspace()
+	w, _ = w.Update(kit.PickedMsg{ID: browseID, Path: f.path(serverFile)})
+	require.True(t, w.(Model).reading)
+	_, cmd := w.Update(handOver(t, f.path(rootFile), 0, pkiconf.UseRoot))
+	texts, _ = screentest.Notices(tuitest.Run(cmd))
+	assert.Equal(t, []string{busyText}, texts)
+}
+
 // TestLate gives the workspace results of commands it does not wait for
 // any more: nothing changes.
 func TestLate(t *testing.T) {

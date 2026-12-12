@@ -387,6 +387,9 @@ func (m Model) updateReview(msg tea.Msg) (Model, tea.Cmd) {
 		m.form = m.build()
 		m.stage = stageEdit
 		return m, m.form.Init()
+
+	case key.Matches(press, scrollKey):
+		return m.scrollReview(press), nil
 	}
 	return m, nil
 }
@@ -441,12 +444,17 @@ func (m Model) Keys() []key.Binding {
 		if m.review.done {
 			return nil
 		}
-		if !m.ready() {
-			return []key.Binding{backKey}
+		var keys []key.Binding
+		if m.ready() {
+			confirm := confirmKey
+			confirm.SetHelp("enter", m.action())
+			keys = append(keys, confirm)
 		}
-		confirm := confirmKey
-		confirm.SetHelp("enter", m.action())
-		return []key.Binding{confirm, backKey}
+		keys = append(keys, backKey)
+		if m.scrolls() {
+			keys = append(keys, scrollKey)
+		}
+		return keys
 	}
 	// the most important first: the key that goes back is the last
 	var keys, back []key.Binding

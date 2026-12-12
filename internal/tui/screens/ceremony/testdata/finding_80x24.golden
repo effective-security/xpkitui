@@ -1,0 +1,24 @@
+   root      root        default              ROOT        csr_profile/root.yaml
+   request   l1_ca       default                          csr_profile/l1_ca.yaml
+   request   l2_ca       default                          csr_profile/l2_ca.yaml
+   signing   l1_ca       by root              L1_CA       ca-config.yaml
+   signing   l2_ca       by l1_ca             L2_CA       ca-config.yaml
+   bundle    cabundle    l2_ca, l1_ca
+
+ Findings  1 error, 3 warnings
+   warning  ceremony.yaml:25  root "root": provider inmem keeps its keys in the
+            memory of the program, so the key of this CA is written to a file
+            in plain
+            a provider with a token or a KMS for a ceremony that is not a test
+   warning  ceremony.yaml:33  request "l1_ca": provider inmem keeps its keys in
+            the memory of the program, so the key of this CA is written to a
+            file in plain
+            a provider with a token or a KMS for a ceremony that is not a test
+   warning  ceremony.yaml:38  request "l2_ca": provider inmem keeps its keys in
+            the memory of the program, so the key of this CA is written to a
+            file in plain
+            a provider with a token or a KMS for a ceremony that is not a test
+ > error    csr_profile/l1_ca.yaml:9  unknown key "bogus": the library refuses
+            the file
+            the keys are: common_name, extensions, key, names, san,
+            serial_number

@@ -127,6 +127,26 @@ type Report struct {
 	// names them, the one "default" names first. None is loaded: a
 	// rehearsal takes their place with its own (Rehearse).
 	Providers []PlanProvider
+
+	// uses are what the certificates of the signings are, by ID, as the
+	// rules worked them out.
+	uses map[string]pkiconf.Use
+}
+
+// RequestUse returns what the certificate of the request of a root or of
+// a request of the plan is for, by the ID of the entry: a root's is
+// pkiconf.UseRoot, a request's the use of the certificate its signing
+// makes, which is pkiconf.UseUnknown without a signing or a known
+// profile. A screen checks the CSR profile of the entry with it, as the
+// plan lint does.
+func (r *Report) RequestUse(id string) pkiconf.Use {
+	if r == nil || r.Plan == nil {
+		return pkiconf.UseUnknown
+	}
+	if slices.ContainsFunc(r.Plan.Roots, func(root Root) bool { return root.ID == id }) {
+		return pkiconf.UseRoot
+	}
+	return r.uses[id]
 }
 
 // PlanProvider is a provider of a plan, as its crypto configuration has it.
@@ -269,6 +289,7 @@ func (l *linter) run() (*Report, error) {
 			Default: p.isDefault,
 		})
 	}
+	report.uses = l.used
 	report.Files = l.files()
 	if report.Files != nil {
 		report.Digest = evidence.Digest(report.Files)

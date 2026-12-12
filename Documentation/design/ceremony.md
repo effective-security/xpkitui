@@ -2,12 +2,15 @@
 
 **Status:** Accepted, 2026-12-08. Implemented on 2026-12-10: the plan, its
 lint and the plan digest (section 4; `internal/ceremony`, PLAN.md, M5.1),
-and the templates of a new plan (section 4, "Templates"; M5.2), without
-the wizard that asks for their answers (M6.1). Implemented on 2026-12-11:
-the evidence a session leaves (section 7; `internal/evidence`, M5.3),
-without its verification. The rehearsal, the sessions that write the
-evidence and the verification are not implemented yet. Part of
-[DESIGN.md](DESIGN.md), which has the architecture this document builds on.
+and the templates of a new plan (section 4, "Templates"; M5.2). On
+2026-12-11: the evidence a session leaves (section 7; `internal/evidence`,
+M5.3), the engine of the two sessions (M5.4), the rehearsal (section 5;
+M5.5), the preflight (M5.6) and the resume (M5.7). On 2026-12-12: the
+verification (section 7, "Verify"; M5.8), and in the Ceremony workspace
+the plans: the wizard of a new plan, an open plan with its findings
+(M6.1). The screens of the rehearsal and of the sessions are not built
+yet (PLAN.md, M6). Part of [DESIGN.md](DESIGN.md), which has the
+architecture this document builds on.
 
 ## 1. What a ceremony is here
 
@@ -321,10 +324,14 @@ Read from `internal/ceremony` on 2026-12-10 (`template.go`, `draft.go`):
   machine and run on another. What is written is what was checked: a
   draft whose files or folder were changed after the check is refused.
 
-Not built on 2026-12-10: the wizard itself (PLAN.md, M6.1). A template is
-tested with a plan that passes the lint, whose certificates are made in
-memory by the preview of the profiles ([DESIGN.md](DESIGN.md), section
-7.2), and, since M5.5, that is rehearsed.
+The wizard is in the Ceremony workspace since 2026-12-12 (PLAN.md, M6.1):
+a page of the form for the plan, the subject, where the keys are, each CA
+and a CA from outside the plan; the draft is shown with every file and its
+check, and written when the operator says so. An answer loses what cannot
+be drawn as it is typed, as in every form. A template is tested with a
+plan that passes the lint, whose certificates are made in memory by the
+preview of the profiles ([DESIGN.md](DESIGN.md), section 7.2), and, since
+M5.5, that is rehearsed.
 
 ### Plan lint
 

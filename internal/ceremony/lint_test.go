@@ -1414,6 +1414,14 @@ bundles:
 	report := f.lint()
 	assert.Empty(t, report.Findings, text(report.Findings))
 	assert.NotEmpty(t, report.Digest)
+
+	// what the request of each entry is for, as a screen checks its CSR
+	// profile: l2_ca signs nothing in the plan, and its profile makes a CA
+	assert.Equal(t, pkiconf.UseRoot, report.RequestUse("root"))
+	assert.Equal(t, pkiconf.UseCA, report.RequestUse("l1_ca"))
+	assert.Equal(t, pkiconf.UseCA, report.RequestUse("l2_ca"))
+	assert.Equal(t, pkiconf.UseUnknown, report.RequestUse("cabundle"))
+	assert.Equal(t, pkiconf.UseUnknown, (*Report)(nil).RequestUse("root"))
 }
 
 func TestKeySupport(t *testing.T) {

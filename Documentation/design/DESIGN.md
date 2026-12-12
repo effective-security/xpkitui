@@ -555,7 +555,7 @@ nothing else.
 
 ```text
  xpkitui v0.1.42    SoftHSM/xpki_ceremony (pkcs11, local)         INFO  12:04Z
-  1 Home    2 Providers   [3 Keys]   4 Inspect    5 CSR Profiles    6 Sign     >
+< 2 Ceremony    3 Providers   [4 Keys]   5 Inspect    6 CSR Profiles           >
 +------------------------------------------------------------------------------+
 | Token: xpki_ceremony (serial 5d2c…)   Filter: type=RSA,ECDSA,ML-DSA  state=… |
 |                                                                              |
@@ -578,8 +578,8 @@ nothing else.
   opens it (section 5.3) and the open one in brackets. A bar that is wider
   than the screen shows a part of itself: the open workspace, then the next
   and the previous ones in turns for as long as they fit, with `<` or `>`
-  at an end that has more. The eight workspaces that exist do not fit 80
-  columns, and the nine of section 5.2 take 110 cells with their digits.
+  at an end that has more. The nine workspaces of section 5.2 take 110
+  cells with their digits and do not fit 80 columns.
   A digit opens its workspace also when the bar does not show it.
 - **Body**, and a **footer** with the keys of the focused element and a
   one-line status.
@@ -593,7 +593,7 @@ nothing else.
 | Workspace    | Content                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Home         | First screen: the selections in use (crypto configuration, CA configuration, ceremony plan) with open and change, recent files and folders, and the common entries: start a ceremony, open a configuration, look at a folder                                                                                                                                                                                                                                                                                                                           |
-| Ceremony     | Plans (new from a template, open), rehearsal, execution, sessions (resume, verify). [ceremony.md](ceremony.md)                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Ceremony     | Plans (new from a template, open), rehearsal, execution, sessions (resume, verify). [ceremony.md](ceremony.md). Built (PLAN.md, M6.1): the plan in use; a new plan from a template, by a wizard whose answers make a draft that shows every file it writes and their check before anything is written; a plan opened in the browser, with its entries and the findings of its lint. `enter` on an entry or a finding hands its CSR profile or the CA configuration to CSR Profiles, which opens it with what the certificate is for and the line of the finding |
 | Providers    | Loaded providers and their tokens; open a configuration; the configuration wizard; validate; disconnect                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Keys         | Section 5.1                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Inspect      | The folder browser of section 5.5 with the kind and a summary of every file, and the preview of the file under the cursor on a screen of 100 columns or more. A view for a certificate or a chain, a CSR, a CRL and an OCSP response: the text `x/print` gives, with a search; a chain tree over the certificates of a file, a filter and every extension (`f`, `x`); the issuer of an OCSP response (`i`). Validate (`v`), Fetch CRL (`c`), Ask OCSP (`o`), each with a result page; save (`s`). PEM is pasted with `p`, or while the folder is shown |
@@ -668,7 +668,8 @@ validation and how options depend on other fields.
   (and whether they are there) and the files to be written (and whether
   they exist). Nothing that changes a provider or a file runs before it,
   and it cannot be confirmed while a file is missing or the request is not
-  valid.
+  valid. A review page that is longer than the screen scrolls, and what
+  `enter` does stays on it.
 
 ### 5.5 Files, folders and remembered selections
 

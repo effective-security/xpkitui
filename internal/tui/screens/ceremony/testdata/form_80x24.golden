@@ -1,0 +1,25 @@
+
+ New plan: Root and two issuing levels
+
+ Root and two issuing levels: the plan (page 1 of 6)
+ │ Folder
+ │ The plan gets a new folder in it, with the name of the plan.
+ │ > <dir>
+
+   Name
+   A part of the names of the folders of its sessions: letters, digits, _ and -
+   .
+   >
+
+   Description
+   One line about the ceremony. Empty: what the template makes, of the
+   organization.
+   >
+
+   Prefix of the files
+   Starts the names of the files a session writes. Empty: the name and _.
+   >
+
+
+
+

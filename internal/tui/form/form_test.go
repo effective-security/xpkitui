@@ -1,6 +1,7 @@
 package form
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -485,6 +486,69 @@ func TestLongList(t *testing.T) {
 	for line := range strings.SplitSeq(text(m), "\n") {
 		assert.LessOrEqual(t, len([]rune(line)), bodyWidth, line)
 	}
+}
+
+// A review page that is longer than the body scrolls its values, and the
+// lines that say what enter does stay on the screen.
+func TestLongReview(t *testing.T) {
+	t.Parallel()
+	var fields []Field
+	for i := range 30 {
+		fields = append(fields, Field{Key: fmt.Sprintf("f%d", i), Title: fmt.Sprintf("Field %d", i), Value: fmt.Sprintf("value %d", i)})
+	}
+	spec := Spec{
+		ID:     "long",
+		Title:  "Long",
+		Action: "go on",
+		Pages:  []Page{{Title: "Many", Fields: fields}},
+	}
+	m := start(t, spec)
+	assert.NotContains(t, helps(m), "scroll", "a page of huh scrolls by itself")
+	for range 29 {
+		m = press(t, m, "tab")
+	}
+	m = press(t, m, "enter")
+	require.Contains(t, text(m), "Long: review")
+	view := text(m)
+	lines := strings.Split(strings.TrimSuffix(view, "\n"), "\n")
+	assert.Len(t, lines, bodyHeight, "the page fills the body and no more")
+	assert.Contains(t, view, "Field 0 ")
+	assert.NotContains(t, view, "Field 29")
+	assert.Contains(t, view, "up and down scroll")
+	assert.Contains(t, view, "Press enter to go on")
+	assert.Equal(t, "enter go on, esc back to the form, up/down scroll", helps(m))
+
+	// the values scroll, and stop at both ends
+	m = press(t, m, "down")
+	assert.NotContains(t, text(m), "Field 0 ")
+	assert.Contains(t, text(m), "Field 1 ")
+	m = press(t, m, "pgdown", "pgdown", "pgdown", "pgdown")
+	view = text(m)
+	assert.Contains(t, view, "Field 29")
+	assert.Contains(t, view, "of 30: up and down scroll")
+	assert.Contains(t, view, "Press enter to go on")
+	bottom := form(m).review.scroll
+	m = press(t, m, "down")
+	assert.Equal(t, bottom, form(m).review.scroll)
+	m = press(t, m, "pgup", "pgup", "pgup", "pgup", "up")
+	assert.Zero(t, form(m).review.scroll)
+	assert.Contains(t, text(m), "Field 0 ")
+
+	// enter still confirms
+	m = press(t, m, "enter")
+	require.Len(t, m.(host).sent, 1)
+
+	// a page that fits does not scroll
+	m = tuitest.Drive(t, start(t, spec), tea.WindowSizeMsg{Width: bodyWidth, Height: 60})
+	for range 29 {
+		m = press(t, m, "tab")
+	}
+	m = press(t, m, "enter")
+	require.Contains(t, text(m), "Long: review")
+	assert.NotContains(t, text(m), "up and down scroll")
+	assert.NotContains(t, helps(m), "scroll")
+	m = press(t, m, "down")
+	assert.Zero(t, form(m).review.scroll)
 }
 
 func TestASCII(t *testing.T) {

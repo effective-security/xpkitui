@@ -107,3 +107,22 @@ func SetWorkDir(dir string, seq int) tea.Cmd {
 // workspace that shows what a provider has reads it then, and not before
 // the operator looks at it.
 type ShownMsg struct{}
+
+// ShowMsg asks the root model to open the workspace whose title is Title
+// and to give it Msg, after kit.ShownMsg. It is how a workspace hands a
+// file over to the one that works on it: the Ceremony workspace opens a
+// CSR profile of a plan in CSR Profiles. Msg is a message of the workspace
+// that gets it, made by a function of its package; no other workspace is
+// given it. A title that no workspace has opens nothing.
+type ShowMsg struct {
+	// Title is the title of the workspace.
+	Title string
+	// Msg is given to it.
+	Msg tea.Msg
+}
+
+// Show returns the command that opens the workspace with the title and
+// gives it msg.
+func Show(title string, msg tea.Msg) tea.Cmd {
+	return func() tea.Msg { return ShowMsg{Title: title, Msg: msg} }
+}

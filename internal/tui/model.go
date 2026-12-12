@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -196,6 +197,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case operationMsg:
 		return m.finish(msg)
 
+	case kit.ShowMsg:
+		return m.show(msg)
+
 	case tea.KeyPressMsg:
 		if key.Matches(msg, m.keys.Quit) {
 			if m.op.seq == 0 {
@@ -250,6 +254,30 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.toOpen(msg)
 	}
 	return m.broadcast(msg)
+}
+
+// show opens the workspace a kit.ShowMsg names and gives it the message
+// of the request, and no other workspace gets it. The workspace gets
+// kit.ShownMsg first when it was not the open one, as it does when a key
+// opens it.
+func (m Model) show(msg kit.ShowMsg) (tea.Model, tea.Cmd) {
+	i := slices.IndexFunc(m.workspaces, func(w kit.Workspace) bool { return w.Title() == msg.Title })
+	if i < 0 {
+		return m, nil
+	}
+	m.help = false
+	m.workspaces = append([]kit.Workspace(nil), m.workspaces...)
+	var shown tea.Cmd
+	if i != m.active {
+		m.active = i
+		m.workspaces[i], shown = m.workspaces[i].Update(kit.ShownMsg{})
+	}
+	if msg.Msg == nil {
+		return m, shown
+	}
+	var cmd tea.Cmd
+	m.workspaces[i], cmd = m.workspaces[i].Update(msg.Msg)
+	return m, tea.Batch(shown, cmd)
 }
 
 // toOpen gives a message to the open workspace only.

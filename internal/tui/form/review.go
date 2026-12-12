@@ -1,6 +1,7 @@
 package form
 
 import (
+	"fmt"
 	"os"
 	"strings"
 
@@ -27,6 +28,9 @@ type review struct {
 	labels map[string]string
 	// done is set when the form reported its values.
 	done bool
+	// scroll is the first line of the values that is shown, when they do
+	// not fit the body.
+	scroll int
 }
 
 // reviewMsg is the result of looking at the files of a form.
@@ -101,54 +105,131 @@ func (m Model) ready() bool {
 }
 
 // reviewView draws the review page: every value, what is read and what is
-// written. A secret is not drawn.
+// written. A secret is not drawn. When the page is longer than the body,
+// the values scroll between the title and the lines that say what enter
+// does, which stay.
 func (m Model) reviewView() string {
-	values := m.store.snapshot()
-	width := max(m.width-reviewLabel-len(reviewIndent)-1, 1)
-
+	head, body, tail := m.reviewParts()
+	room := m.reviewRoom(len(head), len(tail))
+	if len(body) > room {
+		top := m.reviewTop(len(body), room)
+		shown := append([]string(nil), body[top:top+room-1]...)
+		shown = append(shown, " "+m.theme.Muted.Render(fmt.Sprintf("lines %d-%d of %d: up and down scroll", top+1, top+room-1, len(body))))
+		body = shown
+	}
 	var b strings.Builder
-	b.WriteString("\n " + m.theme.Title.Render(m.spec.Title+": review") + "\n\n")
-	for _, page := range m.spec.Pages {
-		for _, field := range page.Fields {
-			b.WriteString(m.reviewRow(field.Title, m.reviewValue(field, values[field.Key], width)))
-		}
-	}
-	if len(m.review.writes) > 0 {
-		b.WriteString("\n " + m.theme.Title.Render("Files that are written") + "\n\n")
-		for _, path := range m.review.writes {
-			state := m.theme.OK.Render(fileNew)
-			if m.review.exists[path] {
-				state = m.theme.Warn.Render(fileExists)
-			}
-			b.WriteString(reviewIndent + kit.FitPath(path, max(m.width-len(reviewIndent)-len(fileExists)-3, 1)) + "  " + state + "\n")
-		}
-	}
-
-	b.WriteString("\n")
-	switch {
-	case m.review.done:
-		b.WriteString(" " + m.theme.Muted.Render("Confirmed.") + "\n")
-	case m.review.problem != "":
-		b.WriteString(" " + m.theme.Error.Render(m.review.problem) + "\n")
-		b.WriteString(" Press esc to go back to the form.\n")
-	case !m.review.checked:
-		b.WriteString(" " + m.theme.Muted.Render("Looking at the files...") + "\n")
-	case len(m.review.missing) > 0:
-		b.WriteString(" " + m.theme.Error.Render("A file or folder is missing.") + " Press esc to go back to the form.\n")
-	default:
-		b.WriteString(" Nothing was done yet.\n")
-		hint := "Press enter to " + m.action() + ", or esc to go back to the form."
-		for line := range strings.SplitSeq(ansi.Wrap(hint, max(m.width-2, 1), ""), "\n") {
-			b.WriteString(" " + line + "\n")
+	for _, part := range [][]string{head, body, tail} {
+		for _, line := range part {
+			b.WriteString(line + "\n")
 		}
 	}
 	return b.String()
 }
 
+// reviewRoom is the number of lines the values get on the review page:
+// what the body leaves between its head and its tail, at least two.
+func (m Model) reviewRoom(head, tail int) int {
+	return max(m.height-head-tail, 2)
+}
+
+// reviewTop is the first line of the values that is shown, for values of
+// n lines in a room of the given lines: the scroll, kept so that the last
+// window is full. One line of the room says that the values scroll.
+func (m Model) reviewTop(n, room int) int {
+	return max(min(m.review.scroll, n-(room-1)), 0)
+}
+
+// reviewParts returns the lines of the review page: the title, the values
+// with the files that are written, and what enter and esc do.
+func (m Model) reviewParts() (head, body, tail []string) {
+	values := m.store.snapshot()
+	width := max(m.width-m.labelWidth()-len(reviewIndent)-1, 1)
+
+	head = []string{"", " " + m.theme.Title.Render(m.spec.Title+": review"), ""}
+	for _, page := range m.spec.Pages {
+		for _, field := range page.Fields {
+			body = append(body, m.reviewRow(field.Title, m.reviewValue(field, values[field.Key], width)))
+		}
+	}
+	if len(m.review.writes) > 0 {
+		body = append(body, "", " "+m.theme.Title.Render("Files that are written"), "")
+		for _, path := range m.review.writes {
+			state := m.theme.OK.Render(fileNew)
+			if m.review.exists[path] {
+				state = m.theme.Warn.Render(fileExists)
+			}
+			body = append(body, reviewIndent+kit.FitPath(path, max(m.width-len(reviewIndent)-len(fileExists)-3, 1))+"  "+state)
+		}
+	}
+
+	tail = []string{""}
+	switch {
+	case m.review.done:
+		tail = append(tail, " "+m.theme.Muted.Render("Confirmed."))
+	case m.review.problem != "":
+		tail = append(tail, " "+m.theme.Error.Render(m.review.problem), " Press esc to go back to the form.")
+	case !m.review.checked:
+		tail = append(tail, " "+m.theme.Muted.Render("Looking at the files..."))
+	case len(m.review.missing) > 0:
+		tail = append(tail, " "+m.theme.Error.Render("A file or folder is missing.")+" Press esc to go back to the form.")
+	default:
+		tail = append(tail, " Nothing was done yet.")
+		hint := "Press enter to " + m.action() + ", or esc to go back to the form."
+		for line := range strings.SplitSeq(ansi.Wrap(hint, max(m.width-2, 1), ""), "\n") {
+			tail = append(tail, " "+line)
+		}
+	}
+	return head, body, tail
+}
+
+// scrolls reports whether the values of the review page do not fit the
+// body.
+func (m Model) scrolls() bool {
+	head, body, tail := m.reviewParts()
+	return len(body) > m.reviewRoom(len(head), len(tail))
+}
+
+// scrollReview moves the values of the review page for a key: up, down,
+// pgup, pgdown.
+func (m Model) scrollReview(press tea.KeyPressMsg) Model {
+	head, body, tail := m.reviewParts()
+	room := m.reviewRoom(len(head), len(tail))
+	if len(body) <= room {
+		return m
+	}
+	top := m.reviewTop(len(body), room)
+	page := max(room-2, 1)
+	switch press.String() {
+	case "up":
+		top--
+	case "down":
+		top++
+	case "pgup":
+		top -= page
+	case "pgdown":
+		top += page
+	}
+	m.review.scroll = max(min(top, len(body)-(room-1)), 0)
+	return m
+}
+
 const reviewIndent = "   "
 
+// labelWidth is the width of the names of the values of the review page:
+// reviewLabel, or the longest title and a space, up to half the body, so
+// that the values start in one column.
+func (m Model) labelWidth() int {
+	width := reviewLabel
+	for _, page := range m.spec.Pages {
+		for _, field := range page.Fields {
+			width = max(width, len(field.Title)+1)
+		}
+	}
+	return min(width, max(m.width/2, reviewLabel))
+}
+
 func (m Model) reviewRow(name, value string) string {
-	return reviewIndent + m.theme.Label.Render(name) + strings.Repeat(" ", max(reviewLabel-len(name), 1)) + value + "\n"
+	return reviewIndent + m.theme.Label.Render(name) + strings.Repeat(" ", max(m.labelWidth()-len(name), 1)) + value
 }
 
 // reviewValue is the value of a field as the review page shows it.
