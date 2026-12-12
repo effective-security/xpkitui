@@ -226,8 +226,8 @@ func TestRunAndQuit(t *testing.T) {
 	assert.Contains(t, screen, "xpkitui "+version.Current().Build)
 	// eight workspaces do not fit 80 columns: the bar shows the ones
 	// around the open one, and a mark where it has more
-	assert.Contains(t, screen, " [1 Home]   2 Providers    3 Keys    4 Certificates    5 Inspect>", "the bar has the workspaces and their digits")
-	assert.NotContains(t, screen, "6 Profiles")
+	assert.Contains(t, screen, " [1 Home]   2 Providers    3 Keys    4 Inspect    5 CSR Profiles    6 Sign>", "the bar has the workspaces and their digits")
+	assert.NotContains(t, screen, "7 Logs")
 	assert.Contains(t, screen, "/etc/pki/crypto-of-the-test.yaml", "the state of the last run is shown")
 	assert.Contains(t, screen, "┌")
 
@@ -297,18 +297,18 @@ func TestOpenState(t *testing.T) {
 	assert.Empty(t, store.Path())
 }
 
-// TestRunProfiles opens the Profiles workspace of the program: it lists
-// the folder the program was started with.
+// TestRunProfiles opens the CSR Profiles workspace of the program: it
+// lists the folder the program was started with.
 func TestRunProfiles(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "server.yaml"), []byte("common_name: server.test\n"), 0o600))
 	statePath := filepath.Join(t.TempDir(), state.FileName)
 	res := startWith(t, func() error { return nil }, statePath, []step{
-		{until: drawn, keys: "6"},
+		{until: drawn, keys: "5"},
 		{until: shows("CN=server.test"), keys: "\x03"},
 	}, dir)
 	require.Equal(t, exitOK, res.code, res.errOut)
 	screen := tuitest.Plain(res.screen)
-	assert.Contains(t, screen, "[6 Profiles]")
+	assert.Contains(t, screen, "[5 CSR Profiles]")
 	assert.Contains(t, screen, "Open a CSR profile or a CA configuration")
 }

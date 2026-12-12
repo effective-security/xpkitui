@@ -1,4 +1,4 @@
-// Package profiles is the Profiles workspace: CSR profiles and CA
+// Package profiles is the CSR Profiles workspace: CSR profiles and CA
 // configurations are opened, checked, changed, previewed and saved
 // (DESIGN.md, section 7).
 //

@@ -57,14 +57,22 @@ lint: check-imports
 # The script, scripts/fixture-lib.sh and docker-compose.yml are taken from
 # xpki at commit b4ab8ad8e41b (v2.1.337); the target of xpki also runs
 # hsm-tool on the new token, which this module does not build. The locations
-# are those of xpki, so one SoftHSM token and one set of local-kms containers
-# serve the tests of both repositories: SOFTHSM_CONFIG is the path of
-# testenv.SoftHSMConfig, and SOFTHSM_DIR/softhsm2.conf that of
+# are apart from those of xpki (~/.xpki, the token xpki_unittest, the
+# project xpki-kms on the ports 14555 and 14556), so the tests of the two
+# repositories do not share a token or an emulator: SOFTHSM_CONFIG is the
+# path of testenv.SoftHSMConfig, and SOFTHSM_DIR/softhsm2.conf that of
 # testenv.SoftHSMConf. They are per user and not in the shared /tmp: the
 # fixture holds a PIN and a PKCS#11 module that gets loaded.
-XPKI_USER_DIR := ${HOME}/.xpki
-SOFTHSM_DIR := ${XPKI_USER_DIR}/softhsm2pqc
-SOFTHSM_CONFIG := ${XPKI_USER_DIR}/softhsm_unittest.json
+#
+# The token configuration is also copied to DEV_TOKEN_CONFIGS, the
+# examples of etc/dev that name the token (etc/dev/README.md). The copies
+# are ignored by git: they have the paths of this machine.
+XPKITUI_USER_DIR := ${HOME}/.xpkitui
+SOFTHSM_DIR := ${XPKITUI_USER_DIR}/softhsm2pqc
+SOFTHSM_CONFIG := ${XPKITUI_USER_DIR}/softhsm_unittest.json
+SOFTHSM_TOKEN := xpkitui_unittest
+DEV_TOKEN_CONFIGS := etc/dev/crypto/softhsm.json etc/dev/ceremony/softhsm.json
+KMS_PROJECT := xpkitui-kms
 # A softhsm2pqc release tarball to install SoftHSM from, for a machine without
 # Docker; empty for the image of the softhsm service in docker-compose.yml.
 SOFTHSM_TARBALL ?=
@@ -75,18 +83,23 @@ SOFTHSM_TARBALL ?=
 # and glibc 2.38 or newer, and no installed SoftHSM.
 hsmconfig:
 	echo "*** Running hsmconfig"
-	mkdir -p "${XPKI_USER_DIR}"
-	chmod 700 "${XPKI_USER_DIR}"
+	mkdir -p "${XPKITUI_USER_DIR}"
+	chmod 700 "${XPKITUI_USER_DIR}"
 	./scripts/config-softhsm.sh \
 		--dir "${SOFTHSM_DIR}" \
-		--slot xpki_unittest \
+		--slot ${SOFTHSM_TOKEN} \
 		--out-cfg "${SOFTHSM_CONFIG}" \
 		$(if ${SOFTHSM_TARBALL},--tarball "${SOFTHSM_TARBALL}")
+	for cfg in ${DEV_TOKEN_CONFIGS}; do install -m 600 "${SOFTHSM_CONFIG}" "$$cfg"; done
 	echo ""
 
 start-local-kms:
 	echo "*** starting local-kms"
-	docker compose -f docker-compose.yml -p xpki-kms up -d --force-recreate --remove-orphans
+	docker compose -f docker-compose.yml -p ${KMS_PROJECT} up -d --force-recreate --remove-orphans
+
+stop-local-kms:
+	echo "*** stopping local-kms"
+	docker compose -f docker-compose.yml -p ${KMS_PROJECT} down
 
 # Reduced builds. A build tag of xpki leaves one provider out of the
 # binary, and a build without cgo leaves out the PKCS#11 provider; About

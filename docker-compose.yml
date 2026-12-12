@@ -2,32 +2,37 @@
 # the tests that need AWS KMS, `make start-local-kms`, and SoftHSM for the
 # tests that need a PKCS#11 token, `make hsmconfig`.
 #
-# The services, the image tags and the ports are those of the
-# docker-compose.yml of xpki at commit b4ab8ad8e41b (v2.1.337), and
-# `make start-local-kms` uses the project name of xpki: one set of containers
-# and one SoftHSM token serve the tests of both repositories. Update a tag
-# here when xpki updates it. The emulator keeps its keys in memory, so
-# recreating the containers starts from an empty key store.
+# The services and the image tags are those of the docker-compose.yml of
+# xpki at commit b4ab8ad8e41b (v2.1.337); update a tag here when xpki updates
+# it. The fixtures are apart from those of xpki, so the tests of the two
+# repositories can run on one machine at once without seeing the keys of
+# the other or recreating its containers: `make start-local-kms` runs these
+# containers as the project xpkitui-kms on the ports 14565 and 14566 (xpki
+# has xpki-kms on 14555 and 14556), and `make hsmconfig` makes the token
+# xpkitui_unittest under ~/.xpkitui (xpki has xpki_unittest under ~/.xpki).
+# The provider configurations of etc/dev/crypto name these ports. The
+# emulator keeps its keys in memory, so recreating the containers starts
+# from an empty key store.
 services:
   kms1:
     image: nsmithuk/local-kms:4.0.0-rc.2
     ports:
-      - "14555:14555" # KMS
+      - "14565:14565" # KMS
     environment:
-      - PORT=14555
+      - PORT=14565
 
   kms2:
     image: nsmithuk/local-kms:4.0.0-rc.2
     ports:
-      - "14556:14556" # KMS
+      - "14566:14566" # KMS
     environment:
-      - PORT=14556
+      - PORT=14566
 
   # SoftHSM v2 with the post-quantum algorithms ML-DSA, ML-KEM and SLH-DSA
   # (https://github.com/effective-security/softhsm2pqc). A PKCS#11 module is
   # loaded into the process that uses it, so this is not a service to connect
   # to and it is never started: scripts/config-softhsm.sh runs it once to copy
-  # the module and softhsm2-util out of the image into ~/.xpki/softhsm2pqc and
+  # the module and softhsm2-util out of the image into ~/.xpkitui/softhsm2pqc and
   # creates the token there. The profile keeps `docker compose up` from
   # starting it.
   softhsm:

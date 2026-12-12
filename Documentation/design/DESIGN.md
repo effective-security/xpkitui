@@ -460,9 +460,9 @@ render it with `x/print`, so the text is the same as the CLI's.
 | `hsm key info`            | `KeyInfo`                            | Keys: detail pane                                                       | `KeyManager.KeyInfo`                                                                   |
 | `hsm key generate`        | `GenerateKey`                        | Keys: Generate                                                          | `csr.KeyRequest.Generate`, `IdentifyKey`, `ExportKey`                                  |
 | `hsm key remove`          | `DestroyKey`                         | Keys: Destroy                                                           | `KeyManager.DestroyKey`                                                                |
-| `csr create`              | `CreateCSR`                          | Certificates: New request                                               | `csr.KeyRequest.Generate`, `csr.Provider.SignRequest`                                  |
-| `csr gen-cert`            | `CreateCSR`, `SignCSR`, `CreateRoot` | Certificates: Issue, which runs New request and Sign a request in a row | The calls of both; `authority.NewRoot` for a self-signed one                           |
-| `csr sign`                | `SignCSR`                            | Certificates: Sign a request                                            | `authority.CreateIssuer`, `Issuer.Sign`                                                |
+| `csr create`              | `CreateCSR`                          | Sign: New request                                                       | `csr.KeyRequest.Generate`, `csr.Provider.SignRequest`                                  |
+| `csr gen-cert`            | `CreateCSR`, `SignCSR`, `CreateRoot` | Sign: Issue, which runs New request and Sign a request in a row         | The calls of both; `authority.NewRoot` for a self-signed one                           |
+| `csr sign`                | `SignCSR`                            | Sign: Sign a request                                                    | `authority.CreateIssuer`, `Issuer.Sign`                                                |
 | `xpki-tool csr-info`      | `CSRInfo`                            | Inspect                                                                 | `x509.ParseCertificateRequest`, `print.CertificateRequest`                             |
 | `xpki-tool cert info`     | `CertInfo`, `Save`                   | Inspect                                                                 | `certutil.ParseChainFromPEM`, `print.Certificates`                                     |
 | `xpki-tool cert validate` | `ValidateCert`, `Save`               | Inspect: Validate                                                       | `certutil.NewBundler`, `Bundler.BundleContext`, `BuildBundle`, `CheckOCSP`, `CheckCRL` |
@@ -555,7 +555,7 @@ nothing else.
 
 ```text
  xpkitui v0.1.42    SoftHSM/xpki_ceremony (pkcs11, local)         INFO  12:04Z
-  1 Home    2 Providers   [3 Keys]   4 Certificates    5 Inspect    6 Logs     >
+  1 Home    2 Providers   [3 Keys]   4 Inspect    5 CSR Profiles    6 Sign     >
 +------------------------------------------------------------------------------+
 | Token: xpki_ceremony (serial 5d2c…)   Filter: type=RSA,ECDSA,ML-DSA  state=… |
 |                                                                              |
@@ -578,8 +578,8 @@ nothing else.
   opens it (section 5.3) and the open one in brackets. A bar that is wider
   than the screen shows a part of itself: the open workspace, then the next
   and the previous ones in turns for as long as they fit, with `<` or `>`
-  at an end that has more. The seven workspaces that exist do not fit 80
-  columns, and the nine of section 5.2 take 114 cells with their digits.
+  at an end that has more. The eight workspaces that exist do not fit 80
+  columns, and the nine of section 5.2 take 110 cells with their digits.
   A digit opens its workspace also when the bar does not show it.
 - **Body**, and a **footer** with the keys of the focused element and a
   one-line status.
@@ -596,9 +596,9 @@ nothing else.
 | Ceremony     | Plans (new from a template, open), rehearsal, execution, sessions (resume, verify). [ceremony.md](ceremony.md)                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Providers    | Loaded providers and their tokens; open a configuration; the configuration wizard; validate; disconnect                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Keys         | Section 5.1                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Certificates | New request, Sign a request, and Issue, which runs both in a row or creates a root. Each is a form, a review page with the approval of section 5.6, and a result page                                                                                                                                                                                                                                                                                                                                                                                  |
 | Inspect      | The folder browser of section 5.5 with the kind and a summary of every file, and the preview of the file under the cursor on a screen of 100 columns or more. A view for a certificate or a chain, a CSR, a CRL and an OCSP response: the text `x/print` gives, with a search; a chain tree over the certificates of a file, a filter and every extension (`f`, `x`); the issuer of an OCSP response (`i`). Validate (`v`), Fetch CRL (`c`), Ask OCSP (`o`), each with a result page; save (`s`). PEM is pasted with `p`, or while the folder is shown |
-| Profiles     | CSR profiles and CA configurations (section 7): the folder browser; a file with the findings of its lint over its text; the form of its fields, its text in a text area or in `$EDITOR`; the preview of its certificate; the difference before a save                                                                                                                                                                                                                                                                                                  |
+| CSR Profiles | CSR profiles and CA configurations (section 7), until certificate profiles have a workspace of their own: the folder browser; a file with the findings of its lint over its text; the form of its fields, its text in a text area or in `$EDITOR`; the preview of its certificate; the difference before a save                                                                                                                                                                                                                                                                                                  |
+| Sign         | New request, Sign a request, and Issue, which runs both in a row or creates a root. Each is a form, a review page with the approval of section 5.6, and a result page. It is after the workspaces of the files it takes. Without an open provider, as in Keys, it says so and opens no action: a key in a file in plain needs the provider in memory, opened in Providers (`m`)                                                                                                                                                                                                                                                                                                                                                                                  |
 | Logs         | The `xpki` log of this run: level filter, follow, the whole record of a line; search                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | About        | Version, build information, compiled providers, settings (log level, ASCII borders from the next start; the timeout and the proxy of the requests of Inspect), Forget (delete the remembered state); in release 2 the update check                                                                                                                                                                                                                                                                                                                     |
 
@@ -1111,7 +1111,8 @@ What the implementation adds (`pkiconf.EditFile`):
   content, or gone, nothing is written. The new file has the mode of the
   one it replaces; a new file has mode 0600.
 
-What the Profiles workspace adds:
+What the CSR Profiles workspace adds (it edits the CA configurations too,
+until certificate profiles have a workspace of their own):
 
 - **One screen for a file:** the findings of the lint, each with its line,
   over the text of the file with line numbers; the line of the finding

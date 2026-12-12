@@ -231,11 +231,30 @@ func TestBrowserFolders(t *testing.T) {
 	h := open(t, BrowserOptions{Title: "Pick the output folder", Dir: dir, Folders: true, Describe: describeByName})
 	assert.Equal(t, []string{"s", "g", "enter", "esc", "left", "/", ".", "up/down"}, helps(h.b.Keys()))
 
-	// a file is not picked, even one that is marked
-	h = drive(t, h, keys("end", "up", "up", "enter")...)
-	assert.Equal(t, "crypto.yaml", h.b.selectedName())
+	// only the folders are listed: no file can be picked
+	assert.Equal(t, []string{"certs", "Plans", "zeta"}, names(h))
+	assert.Contains(t, view(h, dir)+"\n", "3 entries\n")
+	h = drive(t, h, keys("enter")...)
+	assert.Equal(t, filepath.Join(dir, "certs"), h.b.Dir())
+	assert.Empty(t, names(h), "a folder with files only")
 	assert.Empty(t, h.sent)
-	assert.Contains(t, view(h, dir), "A folder is asked for: open it and press s.")
+
+	// a location typed or completed is a folder too: the file is not
+	// listed with the folder it is in
+	h = drive(t, h, keys("left", "end")...)
+	require.Equal(t, dir, h.b.Dir())
+	// the location starts with the folder the browser is in
+	h = drive(t, h, append(keys("g"), tuitest.Text("certs/root.pem")...)...)
+	h = drive(t, h, keys("enter")...)
+	assert.False(t, h.b.Typing())
+	assert.Equal(t, filepath.Join(dir, "certs"), h.b.Dir())
+	assert.Empty(t, names(h), "root.pem is not listed with its folder")
+	h = drive(t, h, keys("left")...)
+	assert.Equal(t, dir, h.b.Dir())
+	assert.Equal(t, []string{"certs", "Plans", "zeta"}, names(h))
+	assert.Equal(t, dir+string(filepath.Separator)+"certs"+string(filepath.Separator), completePath(dir, dir+string(filepath.Separator)+"c", true))
+	assert.Equal(t, "certs"+string(filepath.Separator), completePath(dir, "c", true), "crypto.yaml is not a folder")
+	assert.Equal(t, "c", completePath(dir, "c", false), "certs and crypto.yaml")
 
 	// enter opens a folder, s picks the one the browser is in
 	h = drive(t, h, keys("home", "enter")...)
@@ -317,7 +336,7 @@ func TestBrowserTypeAhead(t *testing.T) {
 	h = drive(t, h, tuitest.Run(listing)...)
 	assert.Empty(t, h.sent, "the folder that was left is not picked")
 	assert.Equal(t, filepath.Join(dir, "certs"), h.b.Dir())
-	assert.Equal(t, "chain.pem", h.b.selectedName())
+	assert.Empty(t, h.b.selectedName(), "a folder of files, and the browser picks a folder")
 
 	// esc closes at any time
 	h = drive(t, h, keys("left", "esc")...)
@@ -614,7 +633,7 @@ func TestResolvePath(t *testing.T) {
 
 	// completion in the home folder
 	require.NoError(t, os.Mkdir(filepath.Join(home, "ceremony"), 0o700))
-	assert.Equal(t, "~"+sep+"ceremony"+sep, completePath(sep+"work", "~"+sep+"cer"))
+	assert.Equal(t, "~"+sep+"ceremony"+sep, completePath(sep+"work", "~"+sep+"cer", false))
 }
 
 // TestBrowserSelected checks what a browser tells about the entry under
@@ -667,4 +686,42 @@ func TestBrowserFixed(t *testing.T) {
 	assert.Contains(t, helps(h.b.Keys()), "esc")
 	h = drive(t, h, keys("esc")...)
 	assert.Equal(t, []tea.Msg{BrowserClosedMsg{ID: "test"}}, h.sent)
+}
+
+// TestBrowserFoldersLimit checks the limit of a listing of folders: the
+// files are not counted, and the folders after the limit are.
+func TestBrowserFoldersLimit(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	const extra = 2
+	for i := range maxBrowserEntries + extra {
+		require.NoError(t, os.Mkdir(filepath.Join(dir, fmt.Sprintf("d%05d", i)), 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%05d.pem", i)), nil, 0o600))
+	}
+	msg := listFolder("test", 1, dir, "", nil, true)
+	require.NoError(t, msg.err)
+	assert.Len(t, msg.entries, maxBrowserEntries)
+	assert.Equal(t, extra, msg.more)
+	for _, e := range msg.entries {
+		assert.True(t, e.dir, e.name)
+	}
+	// with files, the entries after the limit are not looked at
+	msg = listFolder("test", 1, dir, "", nil, false)
+	assert.Len(t, msg.entries, maxBrowserEntries)
+	assert.Equal(t, maxBrowserEntries+2*extra, msg.more)
+}
+
+// TestCompleteFolderLink checks that a link is completed as a folder when
+// its target is one, and not when it is a file.
+func TestCompleteFolderLink(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "target"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "file.pem"), nil, 0o600))
+	require.NoError(t, os.Symlink(filepath.Join(dir, "target"), filepath.Join(dir, "linkdir")))
+	require.NoError(t, os.Symlink(filepath.Join(dir, "file.pem"), filepath.Join(dir, "linkfile")))
+	sep := string(filepath.Separator)
+	assert.Equal(t, "linkdir"+sep, completePath(dir, "link", true))
+	assert.Equal(t, "link", completePath(dir, "link", false), "both links")
+	assert.Equal(t, "fi", completePath(dir, "fi", true), "a file is not a folder")
 }

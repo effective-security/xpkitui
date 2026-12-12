@@ -1,0 +1,9 @@
+# A client, with the profile client or peer.
+common_name: "xpkitui dev client"
+names:
+  - c: US
+    l: WA
+    o: xpkitui dev
+key:
+  algo: ECDSA
+  size: 256

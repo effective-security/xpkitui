@@ -1,0 +1,9 @@
+# The first issuing CA, below the root, with the profile L1_CA.
+common_name: "XPKI TUI Dev Level 1 CA"
+names:
+  - c: US
+    l: WA
+    o: xpkitui dev
+key:
+  algo: ML-DSA
+  size: 44

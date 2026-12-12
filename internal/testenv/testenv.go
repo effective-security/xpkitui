@@ -25,16 +25,27 @@ const (
 
 	dialTimeout = time.Second
 
-	userDirName       = ".xpki"
+	userDirName       = ".xpkitui"
 	softHSMConfigName = "softhsm_unittest.json"
 	softHSMDirName    = "softhsm2pqc"
 	softHSMConfName   = "softhsm2.conf"
 	softHSMFixture    = "SoftHSM config"
+	softHSMLockName   = "softhsm.lock"
+
+	// LocalKMS is the address of the first local-kms emulator of
+	// docker-compose.yml (make start-local-kms), and LocalKMS2 that of the
+	// second. They are not the ports of the emulators of xpki.
+	LocalKMS  = "localhost:14565"
+	LocalKMS2 = "localhost:14566"
+	// LocalKMSName names the emulator in the message of a test that
+	// RequireTCP skips or fails.
+	LocalKMSName = "local-kms"
 )
 
 // SoftHSMConfig returns the path of the SoftHSM token configuration that `make
 // hsmconfig` writes. It is under the home directory and not the shared /tmp,
-// because it names the PKCS#11 module the tests load (XPKI-128).
+// because it names the PKCS#11 module the tests load (XPKI-128), and in a
+// folder of this module (~/.xpkitui), apart from the token of xpki.
 func SoftHSMConfig() string {
 	// With no home directory the path is relative, and RequireFile reports it.
 	home, _ := os.UserHomeDir()
@@ -88,10 +99,28 @@ func UseSoftHSMConf() error {
 // returns SoftHSMConfig, the path of its token configuration. It skips or
 // fails t as RequireFile does when that file is missing, and then calls
 // UseSoftHSMConf, so the module the caller loads finds the token.
+//
+// t has the token to itself until it ends: RequireSoftHSM waits for the
+// lock of the fixture (softhsm.lock next to its configuration), which every
+// test that calls it takes, in this process and in the other test
+// processes of `go test ./...`. A listing of the token fails when another
+// test destroys a key during it (CKR_OBJECT_HANDLE_INVALID). Call it once
+// in a test: a second call waits for the first.
 func RequireSoftHSM(t testing.TB) string {
 	t.Helper()
 	path := SoftHSMConfig()
 	RequireFile(t, softHSMFixture, path)
+	if _, err := os.Stat(path); err != nil {
+		// a TB whose Skip and Fatal do not stop it, as the one of a test
+		// of this package
+		return path
+	}
+	unlock, err := lockFile(filepath.Join(filepath.Dir(path), softHSMLockName))
+	if err != nil {
+		t.Fatalf("%s: %v", softHSMFixture, err)
+		return path
+	}
+	t.Cleanup(unlock)
 	if err := UseSoftHSMConf(); err != nil {
 		t.Fatalf("%s: %v", softHSMFixture, err)
 	}

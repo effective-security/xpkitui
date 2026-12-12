@@ -235,7 +235,7 @@ func bar(f Frame) string {
 }
 
 // TestFrameTabsWindow checks the bar that is wider than the screen: the
-// nine workspaces of the design take 114 cells, and the screen has 80. The
+// nine workspaces of the design take 110 cells, and the screen has 80. The
 // bar shows the open workspace and its neighbors, each name whole, and
 // marks an end that has more.
 func TestFrameTabsWindow(t *testing.T) {
@@ -244,7 +244,7 @@ func TestFrameTabsWindow(t *testing.T) {
 		Theme:  NewTheme(true),
 		Width:  80,
 		Height: 24,
-		Tabs:   []string{"Home", "Ceremony", "Providers", "Keys", "Certificates", "Inspect", "Profiles", "Logs", "About"},
+		Tabs:   []string{"Home", "Ceremony", "Providers", "Keys", "Inspect", "CSR Profiles", "Sign", "Logs", "About"},
 	}
 	var bars []string
 	for i := range f.Tabs {
@@ -273,12 +273,12 @@ func TestFrameTabsWindow(t *testing.T) {
 	tuitest.Golden(t, "tabs_80", strings.Join(bars, "\n"))
 
 	// on a screen that has room the whole bar is shown, without a mark
-	f.Width, f.Active = 120, 4
-	assert.Equal(t, "  1 Home    2 Ceremony    3 Providers    4 Keys   [5 Certificates]   6 Inspect    7 Profiles    8 Logs    9 About", bar(f))
-	// the bar of the program: seven workspaces
-	f.Width, f.Active = 80, 6
-	f.Tabs = []string{"Home", "Providers", "Keys", "Certificates", "Inspect", "Logs", "About"}
-	assert.Equal(t, "< 2 Providers    3 Keys    4 Certificates    5 Inspect    6 Logs   [7 About]", bar(f))
+	f.Width, f.Active = 120, 6
+	assert.Equal(t, "  1 Home    2 Ceremony    3 Providers    4 Keys    5 Inspect    6 CSR Profiles   [7 Sign]   8 Logs    9 About", bar(f))
+	// the bar of the program: eight workspaces
+	f.Width, f.Active = 80, 7
+	f.Tabs = []string{"Home", "Providers", "Keys", "Inspect", "CSR Profiles", "Sign", "Logs", "About"}
+	assert.Equal(t, "< 3 Keys    4 Inspect    5 CSR Profiles    6 Sign    7 Logs   [8 About]", bar(f))
 
 	// a name that is wider than the screen is cut, and the frame keeps
 	// its size; an open workspace that is not on the bar changes nothing

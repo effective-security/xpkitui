@@ -17,8 +17,8 @@
 
    Key store
    A key in a file is not protected by a token.
-   > in a file, in plain
-
+   > in inmem
+     in a file, in plain
 
 
 

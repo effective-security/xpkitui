@@ -482,6 +482,17 @@ func TestMenu(t *testing.T) {
 	assert.False(t, w.(kit.Typist).Typing())
 	assert.False(t, w.(kit.Modal).Modal())
 	assert.Equal(t, []string{"enter open", "up/down move"}, helps(w.Keys()))
+
+	// without a provider no action is opened, as in Keys
+	tuitest.Golden(t, "menu_none", tuitest.Plain(w.View(tuitest.Small.Width, tuitest.Small.Height)))
+	w, out := f.press(w, "enter")
+	notices, failed := screentest.Notices(out)
+	assert.Equal(t, []string{noProviderText}, notices)
+	assert.False(t, failed)
+	assert.Equal(t, stageMenu, stageOf(w))
+
+	f.memory()
+	w, _ = screentest.Drive(t, w, kit.ProviderMsg{})
 	tuitest.Golden(t, "menu", tuitest.Plain(w.View(tuitest.Small.Width, tuitest.Small.Height)))
 
 	// the cursor stays on the list
@@ -495,7 +506,6 @@ func TestMenu(t *testing.T) {
 	w, _ = f.press(w, "end")
 	assert.Equal(t, len(menu)-1, w.(Model).cursor)
 
-	f.memory()
 	f.token()
 	w, _ = screentest.Drive(t, w, kit.ProviderMsg{})
 	w, _ = f.press(w, "home", "down")
@@ -574,14 +584,15 @@ func TestNewRequest(t *testing.T) {
 func TestRootInPlain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
+	f.memory()
 	w := f.workspace()
 
 	w, _ = f.press(w, "end", "enter")
 	tuitest.Golden(t, "issue_form", f.view(w))
 	w, _ = f.press(w, "esc")
 
-	// without a provider the only store is a file
-	w = f.issue(w, true, rootProfile, "root", 0, profileRoot, "root")
+	// a file, the store after the provider
+	w = f.issue(w, true, rootProfile, "root", 1, profileRoot, "root")
 	tuitest.Golden(t, "root_form_review", f.view(w))
 	w, out := f.submit(w)
 	quiet(t, out)
@@ -870,8 +881,9 @@ func TestIssueChecksTheCAFirst(t *testing.T) {
 func TestIssueKeepsTheCA(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
+	f.memory()
 	w := f.workspace()
-	// without a provider the key of the root is its file
+	// in the provider in memory the key of the root is its file
 	w = f.issue(w, true, rootProfile, "root", 0, profileRoot, "root")
 	w, _ = f.submit(w)
 	w, _ = f.approve(w)
@@ -1438,6 +1450,7 @@ func TestHostileValues(t *testing.T) {
 func TestSmallScreen(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
+	f.memory()
 	w := f.workspace()
 	w = f.issue(w, true, rootProfile, "root", 0, profileRoot, "root")
 	w, _ = f.submit(w)
@@ -1487,6 +1500,7 @@ func TestSmallScreen(t *testing.T) {
 func TestBusy(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
+	f.memory()
 	w := f.workspace()
 	w = f.issue(w, true, rootProfile, "root", 0, profileRoot, "root")
 
@@ -1641,8 +1655,11 @@ func TestProvidersChange(t *testing.T) {
 	assert.Empty(t, f.files())
 
 	// a form that is open stays as it is
+	f.memory()
+	w, _ = screentest.Drive(t, w, kit.ProviderMsg{})
 	w, _ = f.press(w, "enter")
 	require.Equal(t, stageForm, stageOf(w))
+	require.NoError(t, f.manager.Close())
 	w, _ = screentest.Drive(t, w, kit.ProviderMsg{}, kit.WorkDirMsg{Dir: f.dir}, tea.WindowSizeMsg{Width: viewWidth, Height: viewHeight})
 	require.Equal(t, stageForm, stageOf(w))
 	w, _ = f.press(w, "esc")
@@ -1687,6 +1704,7 @@ func TestStateIsNotSaved(t *testing.T) {
 	f.store.Select(state.KindOutput, f.dir)
 	require.NoError(t, os.WriteFile(f.path("missing"), nil, fileMode))
 
+	f.memory()
 	w := f.workspace()
 	w = f.issue(w, true, rootProfile, "root", 0, profileRoot, "root")
 	w, out := f.submit(w)

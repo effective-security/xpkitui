@@ -1,0 +1,12 @@
+# A server, with the profile server or peer.
+common_name: "localhost"
+names:
+  - c: US
+    l: WA
+    o: xpkitui dev
+san:
+  - localhost
+  - 127.0.0.1
+key:
+  algo: ECDSA
+  size: 256

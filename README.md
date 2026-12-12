@@ -13,7 +13,7 @@ does not run `hsm-tool` or `xpki-tool`.
 The design is accepted and the implementation has started. What works now:
 
 - The program starts on the controlling terminal, draws its frame and
-  eight workspaces (Home, Providers, Keys, Certificates, Inspect, Profiles,
+  eight workspaces (Home, Providers, Keys, Inspect, CSR Profiles, Sign,
   Logs and About), and quits with `ctrl+c`. `tab` and `shift+tab` go from one
   workspace to the next, and the digit a workspace has on the bar opens
   it. On a screen that is too narrow for the bar, the bar shows the open
@@ -42,8 +42,9 @@ The design is accepted and the implementation has started. What works now:
 - Keys does what `hsm-tool hsm key` does: it lists the keys of a token page
   by page with a filter, describes a key, generates one (RSA, ECDSA,
   ML-DSA) and destroys one after its label was typed.
-- Certificates does what `hsm-tool csr` does: New request creates a key
-  and the certificate request the key signs, Sign a request signs it with
+- Sign does what `hsm-tool csr` does, with the keys of an open provider:
+  New request creates a key and the certificate request the key signs,
+  Sign a request signs it with
   the key of a CA, and Issue does both in a row or creates a root that
   signs itself. The files are picked in the browser. Before a key signs,
   the program shows what is signed and by which key, and the operator
@@ -68,7 +69,7 @@ The design is accepted and the implementation has started. What works now:
   issuer. The program makes no request the operator did not start, and
   follows a redirect only on the host that was asked. What was shown can
   be saved to a folder.
-- Profiles opens a CSR profile or a CA configuration and checks it as the
+- CSR Profiles opens a CSR profile or a CA configuration and checks it as the
   library reads it: a key the library does not know is shown at its line
   (a key in capitals, such as `O:`, is one), with the rules of a CA, of a
   root and of an ML-DSA key. The file is changed in a form of its usual
@@ -113,15 +114,21 @@ make test-tags        # the builds that leave a provider out, and no cgo
 ```
 
 Some tests need a fixture and are skipped without it: a SoftHSM token and
-two local-kms containers, the fixtures of `xpki`. Both need Docker.
+two local-kms containers. Both need Docker. They are apart from the
+fixtures of `xpki`: their own folder, token, project and ports, so the
+tests of both can run on one machine.
 
 ```sh
-make hsmconfig        # SoftHSM with a new token under ~/.xpki
-make start-local-kms  # the local-kms containers
+make hsmconfig        # SoftHSM with a new token under ~/.xpkitui
+make start-local-kms  # the local-kms containers, on the ports 14565 and 14566
+make stop-local-kms   # removes them
 ```
 
 `make hsmconfig` erases the token that was there. With
 `XPKI_INTEGRATION=required`, as in CI, a test fails without its fixture.
+[`etc/dev`](etc/dev/README.md) has the provider configurations of these
+fixtures, profiles of a development PKI and an example of a ceremony plan,
+and says how to try them in the program.
 
 A build can leave a provider out with a tag of `xpki`
 (`make build BUILD_FLAGS="-tags xpki_without_gcp"`; also

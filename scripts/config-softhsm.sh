@@ -16,9 +16,9 @@ umask 077
 # SoftHSM the distribution installed. It holds a PIN and a module that gets
 # loaded, so it lives under HOME by default, not the shared /tmp.
 
-FIXTURE_DIR_DEFAULT=.xpki/softhsm2pqc
+FIXTURE_DIR_DEFAULT=.xpkitui/softhsm2pqc
 CONFIG_NAME_DEFAULT=token.json
-TOKEN_LABEL_DEFAULT=xpki_unittest
+TOKEN_LABEL_DEFAULT=xpkitui_unittest
 # PKCS#11 pads a token label to 32 characters.
 TOKEN_LABEL_MAX=32
 COMPOSE_SERVICE=softhsm
@@ -32,8 +32,8 @@ MARKER=.xpki-softhsm
 usage() {
     cat <<'USAGE'
 Usage: config-softhsm.sh [options]
-  -d, --dir DIR        Fixture directory (default: ~/.xpki/softhsm2pqc)
-  -s, --slot LABEL     Token label (default: xpki_unittest)
+  -d, --dir DIR        Fixture directory (default: ~/.xpkitui/softhsm2pqc)
+  -s, --slot LABEL     Token label (default: xpkitui_unittest)
   -o, --out-cfg FILE   Token JSON configuration (default: DIR/token.json)
   -t, --tarball FILE   Install SoftHSM from a softhsm2pqc release tarball
                        (otherwise from the image of the softhsm service in

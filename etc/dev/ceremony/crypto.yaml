@@ -1,0 +1,8 @@
+# The providers of the plan: the SoftHSM token of make hsmconfig is the
+# default provider, and the first local-kms emulator is the other. A
+# session copies the folder of the plan, so every file it names is in it:
+# make hsmconfig copies the configuration of the token here as
+# softhsm.json, which is not in the repository.
+default: softhsm.json
+providers:
+  - aws-kms1.yaml

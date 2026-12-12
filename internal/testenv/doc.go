@@ -7,7 +7,7 @@
 // broken fixture fails. Unit tests must not call it.
 //
 //	func TestKMS(t *testing.T) {
-//		testenv.RequireTCP(t, "local-kms", "localhost:14556")
+//		testenv.RequireTCP(t, testenv.LocalKMSName, testenv.LocalKMS)
 //		// ...
 //	}
 //

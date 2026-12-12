@@ -34,7 +34,11 @@ const (
 )
 
 // title is the name of the workspace.
-const title = "Certificates"
+const title = "Sign"
+
+// noProviderText is said when an action is asked for and no provider is
+// open: each action makes or uses a key of a provider.
+const noProviderText = "No provider is open. Open one in Providers."
 
 // The texts of the workspace.
 const (
@@ -207,7 +211,7 @@ type savedMsg struct {
 	err error
 }
 
-// Model is the Certificates workspace.
+// Model is the Sign workspace.
 type Model struct {
 	theme   kit.Theme
 	store   *state.Store
@@ -264,7 +268,7 @@ type Model struct {
 	warned bool
 }
 
-// New returns the Certificates workspace.
+// New returns the Sign workspace.
 func New(theme kit.Theme, opts Options) Model {
 	return Model{
 		theme:   theme,
@@ -799,6 +803,9 @@ func (m Model) pressed(press tea.KeyPressMsg) (kit.Workspace, tea.Cmd) {
 
 	switch {
 	case key.Matches(press, openKey):
+		if len(m.infos) == 0 {
+			return m, kit.Notify(noProviderText)
+		}
 		return m.open(menu[m.cursor].action, false)
 	case key.Matches(press, upKey):
 		m.cursor--
