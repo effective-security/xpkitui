@@ -668,7 +668,8 @@ What the implementation adds to the preflight:
   `FetchCRL`, `FetchOCSP`, and `ValidateCert` with AIA or revocation are
   refused (`ops.ErrOffline`). A KMS is still reached for its keys. The
   runner of the other workspaces is turned off as well
-  (`ops.NetworkSwitch`) from the open of such a session to its seal: a
+  (`ops.NetworkSwitch`) from the open of such a session, before its
+  preflight is shown, to its seal: a
   fetch or a Validate with AIA or revocation in Inspect is refused with
   the same error meanwhile. A session that stays open, unsealed, keeps it
   off until the program ends, and so does one whose end was recorded and
@@ -734,10 +735,12 @@ Built in M6.3 (`internal/tui/screens/ceremony`, `session.go`,
   the label of the key a destroy asks for: what the operator typed is
   never recorded, so that a PIN typed in the wrong field does not reach
   the evidence. The confirmation of a result is the first act of the
-  review it starts: a review whose record failed does not start, and the
-  next one records it again. A decision that starts nothing is recorded
-  in a command, and an error of it is shown. A session whose end is
-  recorded records no decision.
+  review it starts, and the page of the close shows when it is recorded:
+  a review or a close whose record failed does not start, and the next
+  one records it again. Every other decision is recorded in an operation
+  too, which takes no key until it is written, so that no record of the
+  session comes before it; an error of it is shown. A session whose end
+  is recorded records no decision.
 
   | Prompt             | Answer                                     | When                                                          |
   |--------------------|--------------------------------------------|---------------------------------------------------------------|

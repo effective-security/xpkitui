@@ -1,6 +1,8 @@
 package ceremony
 
 import (
+	"context"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/cockroachdb/errors"
 
@@ -30,11 +32,17 @@ const (
 	answerNotNow    = "not now"
 )
 
-// decidedMsg says that a decision that starts nothing was not recorded.
-// It carries no sequence number: it is shown whenever it arrives, and
-// changes nothing in the model.
+// recordingText is the line of the footer while a decision is recorded.
+const recordingText = "Recording the decision in the transcript."
+
+// decidedMsg is the record of a decision, or why it was not recorded.
 type decidedMsg struct {
+	seq int
 	err error
+	// shown says that the footer has the error already.
+	shown bool
+	// close says that the page of the close follows the record.
+	close bool
 }
 
 // recorder returns the function that records a decision of the operator
@@ -49,28 +57,53 @@ func (m Model) recorder(step, prompt, answer string) func() error {
 	}
 }
 
-// decide returns the command that records a decision that starts nothing:
-// a question left, a text refused. Nil without a session.
-func (m Model) decide(step, prompt, answer string) tea.Cmd {
-	return recordCmd(m.recorder(step, prompt, answer))
+// decide records a decision of the operator that starts nothing: a
+// question left, a text refused. Nothing is done until it is recorded,
+// so that no record of the session comes before it.
+func (m Model) decide(step, prompt, answer string) (Model, tea.Cmd) {
+	return m.record(m.recorder(step, prompt, answer), false)
 }
 
-// recordCmd runs a record in a command; an error is a decidedMsg.
-func recordCmd(record func() error) tea.Cmd {
+// record runs a record of a decision in an operation; close shows the
+// page of the close once it is recorded. Nil without a record.
+func (m Model) record(record func() error, close bool) (Model, tea.Cmd) {
 	if record == nil {
-		return nil
+		return m, nil
 	}
-	return func() tea.Msg {
-		if err := record(); err != nil {
-			return decidedMsg{err: err}
-		}
-		return nil
-	}
+	m.seq++
+	m.busy = recordingText
+	seq := m.seq
+	return m, kit.StartOperation(kit.Operation{
+		Title: "Record a decision",
+		Run: func(context.Context) tea.Msg {
+			return decidedMsg{seq: seq, err: record(), close: close}
+		},
+		Failed: func(err error) tea.Msg {
+			return decidedMsg{seq: seq, err: err, shown: true, close: close}
+		},
+	})
 }
 
-// decided shows a decision that was not recorded.
+// decided takes the record of a decision: the page of the close follows a
+// confirmation, and one that was not recorded is recorded again by the
+// next review or close.
 func (m Model) decided(msg decidedMsg) (Model, tea.Cmd) {
-	return m, kit.NotifyError(errors.WithMessage(msg.err, "the decision was not recorded"))
+	if msg.seq != m.seq {
+		return m, nil
+	}
+	m.busy = ""
+	if msg.err != nil {
+		if msg.close {
+			m.start.steps.confirmed = false
+		}
+		return m, notifyUnlessShown(errors.WithMessage(msg.err, "the decision was not recorded"), msg.shown)
+	}
+	if msg.close {
+		m.start.back = m.stage
+		m.start.scroll = 0
+		m.stage = stageClose
+	}
+	return m, nil
 }
 
 // confirmResult marks the result of the step that ran last as confirmed

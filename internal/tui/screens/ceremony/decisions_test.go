@@ -145,6 +145,12 @@ func TestDecisions(t *testing.T) {
 	}
 	// a decision is recorded before what it starts
 	list := transcriptRecords(t, dir)
+	refused := indexOf(list, evidence.TypeDecision, "root", promptApproval)
+	require.NotEqual(t, -1, refused)
+	assert.Less(t, refused, indexOf(list, evidence.TypeApproval, "root", ""))
+	notNow := indexOf(list, evidence.TypeDecision, "", promptClose)
+	require.NotEqual(t, -1, notNow)
+	assert.Less(t, notNow, indexOf(list, evidence.TypeClose, "", ""))
 	confirmed := indexOf(list, evidence.TypeDecision, "root", promptResult)
 	require.NotEqual(t, -1, confirmed)
 	assert.Less(t, confirmed, indexOf(list, evidence.TypeApproval, "l1_ca", ""))
@@ -181,7 +187,8 @@ func TestDecisionBundle(t *testing.T) {
 }
 
 // TestDecisionNotRecorded: a confirmation whose record failed stops the
-// review, and the next review records it again.
+// review or the page of the close, and the next one records it again; a
+// late record changes nothing.
 func TestDecisionNotRecorded(t *testing.T) {
 	t.Parallel()
 	m := Model{seq: 3}
@@ -190,6 +197,20 @@ func TestDecisionNotRecorded(t *testing.T) {
 	assert.False(t, m.start.steps.confirmed)
 	assert.Nil(t, m.start.steps.review)
 	require.NotNil(t, cmd)
+
+	m.start.steps.confirmed = true
+	m.stage = stageResult
+	m, cmd = m.decided(decidedMsg{seq: 3, err: errors.New("disk full"), close: true})
+	assert.False(t, m.start.steps.confirmed)
+	assert.Equal(t, stageResult, m.stage)
+	require.NotNil(t, cmd)
+	m, _ = m.decided(decidedMsg{seq: 3, close: true})
+	assert.Equal(t, stageClose, m.stage)
+	m.stage = stageResult
+	m, cmd = m.decided(decidedMsg{seq: 2, close: true})
+	assert.Equal(t, stageResult, m.stage, "a late record")
+	assert.Nil(t, cmd)
+
 	assert.Equal(t, answerConfirmed, resultAnswer(evidence.StepDone))
 	assert.Equal(t, answerAgain, resultAnswer(evidence.StepFailed))
 	assert.Equal(t, answerNotRun, resultAnswer(evidence.StepNotStarted))

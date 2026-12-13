@@ -669,6 +669,12 @@ func (j openJob) run(ctx context.Context, seq int) tea.Msg {
 		msg.err = err
 		return msg
 	}
+	if !report.Plan.Options.Network {
+		// no workspace fetches while the session is open, from now to its
+		// seal. The open is never dropped as late: busy keeps the sequence
+		// number until it arrives
+		j.network.SetOff(true)
+	}
 	if j.log != nil {
 		// the pane of a step shows the lines from here on
 		if lines := j.log.Since(0); len(lines) > 0 {
@@ -692,19 +698,16 @@ func (j openJob) run(ctx context.Context, seq int) tea.Msg {
 		// what follows is not in its evidence
 		detach()
 		if _, abortErr := s.Abort("the preflight could not be shown: " + err.Error()); abortErr != nil {
+			// the session is not sealed: the network stays off
 			err = errors.Join(err, abortErr)
+		} else {
+			j.network.SetOff(false)
 		}
 		msg.err = err
 		return msg
 	}
 	msg.session, msg.survey = s, survey
 	msg.list, msg.detach, msg.leftOver = s.Steps(), detach, s.LeftOver()
-	if !report.Plan.Options.Network {
-		// no workspace fetches while the session is open. The open is
-		// never dropped as late: busy keeps the sequence number until it
-		// arrives, so the seal of the session turns the network on again
-		j.network.SetOff(true)
-	}
 	return msg
 }
 

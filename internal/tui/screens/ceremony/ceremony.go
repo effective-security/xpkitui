@@ -436,12 +436,12 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 
 	case kit.PromptCancelledMsg:
 		if m.asking(msg.ID) {
-			decision := m.decide("", promptAbort, answerCancelled)
+			prompt := promptAbort
 			if m.stage == stageDestroy {
-				decision = m.decide("", promptDestroy+" "+m.start.target.Label, answerCancelled)
+				prompt = promptDestroy + " " + m.start.target.Label
 			}
 			m.stage = m.start.back
-			return m, decision
+			return m.decide("", prompt, answerCancelled)
 		}
 		if !m.waiting(msg.ID) {
 			return m, nil
@@ -450,7 +450,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		m.start.steps.review = nil
 		m.start.scroll = 0
 		m.stage = stageChecks
-		return m, m.decide(id, promptApproval, answerDeclined)
+		return m.decide(id, promptApproval, answerDeclined)
 
 	case draftMsg:
 		return m.drafted(msg)

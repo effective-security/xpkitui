@@ -96,10 +96,14 @@ func (m Model) askClose() (Model, tea.Cmd) {
 		return m, nil
 	}
 	m, record := m.confirmResult()
+	if record != nil {
+		// the page of the close follows the record of the result
+		return m.record(record, true)
+	}
 	m.start.back = m.stage
 	m.start.scroll = 0
 	m.stage = stageClose
-	return m, recordCmd(record)
+	return m, nil
 }
 
 // closeKeyPressed handles a key of the page of the close.
@@ -111,7 +115,7 @@ func (m Model) closeKeyPressed(press tea.KeyPressMsg) (Model, tea.Cmd) {
 	case key.Matches(press, toStepsKey):
 		m.start.scroll = 0
 		m.stage = m.start.back
-		return m, m.decide("", promptClose, answerNotNow)
+		return m.decide("", promptClose, answerNotNow)
 	case press.String() == "up":
 		m.start.scroll = max(m.start.scroll-1, 0)
 	case press.String() == "down":

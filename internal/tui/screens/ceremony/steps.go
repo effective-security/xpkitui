@@ -251,7 +251,7 @@ func (m Model) approveStep(word string) (Model, tea.Cmd) {
 	a, err := ops.Approve(m.start.steps.review.Request(), word)
 	if err != nil {
 		m.start.steps.prompt = m.start.steps.prompt.Refuse(refusedText)
-		return m, m.decide(m.start.steps.review.Step.ID, promptApproval, answerNotWord)
+		return m.decide(m.start.steps.review.Step.ID, promptApproval, answerNotWord)
 	}
 	return m.runStep(a)
 }
@@ -389,7 +389,7 @@ func (m Model) stepKeyPressed(press tea.KeyPressMsg) (Model, tea.Cmd) {
 			m.start.steps.review = nil
 			m.start.scroll = 0
 			m.stage = stageChecks
-			return m, m.decide(id, promptBundle, answerDeclined)
+			return m.decide(id, promptBundle, answerDeclined)
 		}
 		return m, nil
 	}
