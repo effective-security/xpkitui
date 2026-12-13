@@ -67,11 +67,13 @@ reference is the Linux console, the row above.
 What the rewrite does not do:
 
 - A read leaves room for what the rewrites add, so it may stop before
-  all that is waiting. When it stops in a sequence, the start of the
-  sequence is held for the next read, which has the rest
-  (`TestRewriteKeysSplit`, at every place a sequence can be cut). A read
-  that got all that was waiting holds nothing: an escape typed alone is
-  not held. A sequence the terminal itself writes in two parts, with time
+  all that is waiting. When it stops in a sequence and the terminal says
+  that more bytes wait (`FIONREAD`, which does not wait), the start of the
+  sequence is held for the next read, which has the rest at once
+  (`TestRewriteKeysSplit`, at every place a sequence can be cut;
+  `TestKeyFileWaiting`). When nothing waits, nothing is held: an escape
+  typed alone is not held, wherever it ends a read. A system that cannot
+  say what waits holds nothing. A sequence the terminal itself writes in two parts, with time
   between them, is not rewritten; a terminal writes the sequence of a key
   at once, and the console of Linux does.
 - It rewrites a pasted text too: a backspace in it is a delete, and an

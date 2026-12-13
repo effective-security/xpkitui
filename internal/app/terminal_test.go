@@ -84,6 +84,47 @@ func TestRewriteKeys(t *testing.T) {
 	assert.Equal(t, "\x1b[[A", string(p[:n]))
 }
 
+// TestKeyFileWaiting: the terminal says what is waiting without a wait.
+// On a pipe, as on a terminal, a full read that cuts a sequence holds its
+// start while the rest waits, and an escape that ends a full read goes at
+// once when nothing does.
+func TestKeyFileWaiting(t *testing.T) {
+	t.Parallel()
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	defer r.Close()
+	defer w.Close()
+	f := &keyFile{ttyFile: r}
+	p := make([]byte, 99)
+
+	_, err = w.Write([]byte("abc"))
+	require.NoError(t, err)
+	n, known := waiting(r.Fd())
+	if !known {
+		t.Skip("this system does not say what a file has waiting")
+	}
+	assert.Equal(t, 3, n)
+	n, err = f.Read(p)
+	require.NoError(t, err)
+	assert.Equal(t, "abc", string(p[:n]))
+
+	text := strings.Repeat("x", 65)
+	_, err = w.Write([]byte(text + linuxF1))
+	require.NoError(t, err)
+	n, err = f.Read(p)
+	require.NoError(t, err)
+	assert.Equal(t, text, string(p[:n]), "the escape is held: the rest waits")
+	n, err = f.Read(p)
+	require.NoError(t, err)
+	assert.Equal(t, "\x1bOP", string(p[:n]))
+
+	_, err = w.Write([]byte(text + "\x1b"))
+	require.NoError(t, err)
+	n, err = f.Read(p)
+	require.NoError(t, err)
+	assert.Equal(t, text+"\x1b", string(p[:n]), "nothing waits: the escape goes")
+}
+
 // readAll reads r with reads of p bytes until its end.
 func readAll(t *testing.T, r io.Reader, size int) string {
 	t.Helper()
@@ -123,6 +164,21 @@ func TestRewriteKeysSplit(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "ab\x1b", string(p[:n]))
 	assert.Empty(t, k.keys.held)
+
+	// nor at the end of a full read when nothing is waiting: the
+	// terminal has nothing more, and the escape goes now
+	text := strings.Repeat("x", room-1) + "\x1b"
+	k = &keyReader{Reader: strings.NewReader(text)}
+	n, err = k.Read(p)
+	require.NoError(t, err)
+	assert.Equal(t, text, string(p[:n]))
+	assert.Empty(t, k.keys.held)
+
+	// a reader that cannot tell what is waiting holds nothing
+	k = &keyReader{Reader: io.MultiReader(strings.NewReader(strings.Repeat("x", room-1) + "\x1b"))}
+	n, err = k.Read(p)
+	require.NoError(t, err)
+	assert.Equal(t, room, n)
 
 	// what ends a full read and starts no sequence is not held
 	assert.Equal(t, 66, cutSequence([]byte(strings.Repeat("x", 66))))

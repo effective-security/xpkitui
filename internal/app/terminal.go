@@ -97,7 +97,7 @@ type keyFile struct {
 
 // Read reads what the terminal sent and rewrites its keys.
 func (f *keyFile) Read(p []byte) (int, error) {
-	return f.keys.read(f.ttyFile, p)
+	return f.keys.read(f.ttyFile, p, func() (int, bool) { return waiting(f.Fd()) })
 }
 
 // keyReader is a reader that is not a terminal, with the keys of
@@ -107,9 +107,15 @@ type keyReader struct {
 	keys keyRewriter
 }
 
-// Read reads and rewrites the keys.
+// Read reads and rewrites the keys. A reader that says how much it has
+// left, as a strings.Reader, says what is waiting.
 func (r *keyReader) Read(p []byte) (int, error) {
-	return r.keys.read(r.Reader, p)
+	return r.keys.read(r.Reader, p, func() (int, bool) {
+		if l, ok := r.Reader.(interface{ Len() int }); ok {
+			return l.Len(), true
+		}
+		return 0, false
+	})
 }
 
 // keyGrowth is how much longer a rewrite makes what it replaces at most,
@@ -134,11 +140,13 @@ type keyRewriter struct {
 
 // read reads from r into p and rewrites the keys. It reads what leaves room
 // in p for the rewrites. A read that fills that room may cut a sequence the
-// terminal wrote at once: the start of it is held for the next read, which
-// has the rest without waiting. A read that does not fill it had all that
-// was there, and holds nothing back: an escape typed alone is not held. A
-// p too short for the longest sequence is read as it is.
-func (k *keyRewriter) read(r io.Reader, p []byte) (int, error) {
+// terminal wrote at once: when more bytes are waiting (waiting, which does
+// not wait), the start of it is held for the next read, which has them at
+// once. A read that does not fill its room, or after which nothing is
+// waiting, holds nothing back: an escape typed alone is not held. When the
+// reader cannot tell what is waiting, nothing is held. A p too short for
+// the longest sequence is read as it is.
+func (k *keyRewriter) read(r io.Reader, p []byte, waiting func() (int, bool)) (int, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	size := len(p) * keyGrowthDen / keyGrowthNum
@@ -151,9 +159,11 @@ func (k *keyRewriter) read(r io.Reader, p []byte) (int, error) {
 	n, err := r.Read(buf[held:])
 	data := buf[:held+n]
 	if n == size-held && err == nil {
-		cut := cutSequence(data)
-		k.held = slices.Clone(data[cut:])
-		data = data[:cut]
+		if more, known := waiting(); known && more > 0 {
+			cut := cutSequence(data)
+			k.held = slices.Clone(data[cut:])
+			data = data[:cut]
+		}
 	}
 	return copy(p, rewriteKeys(data)), err
 }
