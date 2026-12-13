@@ -198,6 +198,12 @@ func (m Model) sealSession(end ending) (Model, tea.Cmd) {
 	}
 	seq := m.seq
 	detach, attach, network := m.start.detach, m.attach, m.network
+	// what the witnesses keep is kept by the operation, before its result
+	// is shown: a quit right after the sealed page loses none of it
+	keep, typ, name, outcome := m.keep, m.start.typ, m.start.name, end.outcome
+	if m.start.ending != nil {
+		outcome = m.start.ending.outcome
+	}
 	// the job detaches: the model does not call it again
 	m.start.detach = nil
 	// undo is the detach of a log the job attached again after a panic:
@@ -233,6 +239,9 @@ func (m Model) sealSession(end ending) (Model, tea.Cmd) {
 		if out.err == nil {
 			// the session is sealed: the workspaces fetch again
 			network.SetOff(false)
+			if keep != nil {
+				keep(keptLines(typ, name, outcome, out.dir, out.seal))
+			}
 			return out
 		}
 		if e, ok := s.(ender); ok && e.Ended() != "" {
@@ -308,19 +317,17 @@ func (m Model) sealedSession(msg sealedMsg) (Model, tea.Cmd) {
 	m.stage = stageSealed
 	m, mark := m.marked()
 	return m, tea.Batch(mark,
-		kit.Notify(fmt.Sprintf("The session was %s and sealed: %s", end.outcome, msg.dir)),
-		kit.Keep(m.keptLines()...))
+		kit.Notify(fmt.Sprintf("The session was %s and sealed: %s", end.outcome, msg.dir)))
 }
 
 // keptLines are what the program prints of a session it sealed after the
 // screen ends: the values the witnesses keep, as ceremony verify prints
 // them.
-func (m Model) keptLines() []string {
-	s := m.start.sealed
+func keptLines(typ evidence.SessionType, name string, outcome evidence.Outcome, dir string, seal evidence.Seal) []string {
 	return []string{
-		fmt.Sprintf("The %s session of %s was %s and sealed: %s", m.start.typ, m.start.name, s.outcome, s.dir),
-		"  Transcript head: " + s.seal.TranscriptHead,
-		"  Manifest digest: " + s.seal.ManifestDigest,
+		fmt.Sprintf("The %s session of %s was %s and sealed: %s", typ, name, outcome, dir),
+		"  Transcript head: " + seal.TranscriptHead,
+		"  Manifest digest: " + seal.ManifestDigest,
 	}
 }
 

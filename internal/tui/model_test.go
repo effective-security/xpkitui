@@ -448,26 +448,6 @@ func TestSessionMsg(t *testing.T) {
 	assert.Contains(t, header(m), "xpkitui v0.1.2   inmem (inmem, local)")
 }
 
-// TestKeepMsg checks that the root model keeps the lines a workspace asks
-// to print after the screen, in their order, and gives them to no
-// workspace.
-func TestKeepMsg(t *testing.T) {
-	t.Parallel()
-	var kept [][]string
-	root := newModel("one", "two").(Model)
-	root.keep = func(lines []string) { kept = append(kept, lines) }
-	m := tuitest.Drive(t, root, tuitest.Small)
-	before := len(got(m, 0))
-	assert.Empty(t, m.(Model).AfterExit())
-	m = tuitest.Drive(t, m, tuitest.Run(kit.Keep("first", "second"))...)
-	older := m.(Model)
-	m = tuitest.Drive(t, m, tuitest.Run(kit.Keep("third"))...)
-	assert.Equal(t, []string{"first", "second", "third"}, m.(Model).AfterExit())
-	assert.Equal(t, []string{"first", "second"}, older.AfterExit(), "an older model is not changed")
-	assert.Len(t, got(m, 0), before, "no workspace is given them")
-	assert.Equal(t, [][]string{{"first", "second"}, {"third"}}, kept, "Options.Keep has them as they come")
-}
-
 // TestWorkDirMsg checks that every workspace is told the folder the run
 // works in, and that the folder of an older change, whose command returns
 // late, does not replace the one of a newer change.

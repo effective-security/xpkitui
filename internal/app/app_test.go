@@ -2,11 +2,14 @@ package app
 
 import (
 	"bytes"
+	"cmp"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -61,10 +64,18 @@ type step struct {
 // operator is the input of a terminal: it types the keys of each step when
 // the condition of the step holds, as a person who reads the screen does.
 type operator struct {
-	screen *screenBuffer
+	screen fmt.Stringer
 	steps  []step
-	// late is set when a condition did not come true in time.
-	late bool
+	// late is set when a condition did not come true in time, or the
+	// program ended before it did; typed counts the steps whose keys were
+	// typed. The test reads them while the reader may still run.
+	late  atomic.Bool
+	typed atomic.Int32
+	// done is closed when the program has ended: a step stops waiting.
+	done chan struct{}
+	// patience is how long a step waits for its condition: ten seconds
+	// when it is zero.
+	patience time.Duration
 }
 
 func (o *operator) Read(p []byte) (int, error) {
@@ -73,16 +84,30 @@ func (o *operator) Read(p []byte) (int, error) {
 	}
 	next := o.steps[0]
 	o.steps = o.steps[1:]
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(cmp.Or(o.patience, 10*time.Second))
 	for next.until != nil && !next.until(o.screen.String()) {
-		if time.Now().After(deadline) {
-			// quit, so that the test fails and does not hang
-			o.late, o.steps = true, nil
-			return copy(p, "\x03"), nil
+		if time.Now().After(deadline) || o.ended() {
+			// quit, so that the test fails and does not hang: the second
+			// ctrl+c cancels an operation that runs, which the first asks
+			// about
+			o.late.Store(true)
+			o.steps = nil
+			return copy(p, keyCtrlC+keyCtrlC), nil
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
+	o.typed.Add(1)
 	return copy(p, next.keys), nil
+}
+
+// ended tells that the program has ended.
+func (o *operator) ended() bool {
+	select {
+	case <-o.done:
+		return true
+	default:
+		return false
+	}
 }
 
 // drawn tells that the program has drawn its first frame, the bar of the
@@ -105,7 +130,7 @@ func startWith(t *testing.T, harden func() error, statePath string, steps []step
 	var screen screenBuffer
 	input := &operator{screen: &screen, steps: steps}
 	defer func() {
-		require.False(t, input.late, "a step waited for the screen in vain:\n%s", tuitest.Plain(screen.String()))
+		require.False(t, input.late.Load(), "a step waited for the screen in vain:\n%s", tuitest.Plain(screen.String()))
 	}()
 	res.code = run(config{
 		args:   append([]string{"xpkitui"}, args...),
@@ -179,7 +204,7 @@ func TestPathArgument(t *testing.T) {
 	listed := func(screen string) bool { return strings.Contains(screen, "softhsm.yaml") }
 
 	// a folder
-	res := startWith(t, func() error { return nil }, statePath, []step{{until: listed, keys: "\x03"}}, dir)
+	res := startWith(t, func() error { return nil }, statePath, []step{{until: listed, keys: keyCtrlC}}, dir)
 	assert.Equal(t, exitOK, res.code, res.errOut)
 	screen := tuitest.Plain(res.screen)
 	assert.Contains(t, screen, "Look at a folder")
@@ -194,7 +219,7 @@ func TestPathArgument(t *testing.T) {
 	}
 	res = startWith(t, func() error { return nil }, statePath, []step{
 		{until: listed, keys: "\r"},
-		{until: saved, keys: "\x03"},
+		{until: saved, keys: keyCtrlC},
 	}, token)
 	assert.Equal(t, exitOK, res.code, res.errOut)
 	assert.Contains(t, tuitest.Plain(res.screen), "Files in use")
@@ -215,7 +240,7 @@ func TestRunAndQuit(t *testing.T) {
 	require.NoError(t, store.Save())
 
 	// ctrl+c
-	res := start(t, path, "\x03")
+	res := start(t, path, keyCtrlC)
 	assert.Equal(t, exitOK, res.code, res.errOut)
 	assert.Empty(t, res.out, "the screen is not drawn on the standard output")
 	assert.Empty(t, res.errOut)
@@ -232,7 +257,7 @@ func TestRunAndQuit(t *testing.T) {
 	assert.Contains(t, screen, "┌")
 
 	// --ascii
-	res = start(t, path, "\x03", "--ascii")
+	res = start(t, path, keyCtrlC, "--ascii")
 	assert.Equal(t, exitOK, res.code, res.errOut)
 	screen = tuitest.Plain(res.screen)
 	assert.Contains(t, screen, "+-----")
@@ -244,12 +269,12 @@ func TestStateProblems(t *testing.T) {
 	path := filepath.Join(t.TempDir(), state.FileName)
 	require.NoError(t, os.WriteFile(path, []byte("version: 99\n"), 0o600))
 
-	res := start(t, path, "\x03")
+	res := start(t, path, keyCtrlC)
 	assert.Equal(t, exitOK, res.code, "the program runs without its state")
 	assert.Contains(t, tuitest.Plain(res.screen), "The remembered state was not loaded")
 
 	// both problems of a start are on the screen
-	res = startWith(t, func() error { return errors.New("not permitted") }, path, []step{{until: drawn, keys: "\x03"}})
+	res = startWith(t, func() error { return errors.New("not permitted") }, path, []step{{until: drawn, keys: keyCtrlC}})
 	assert.Equal(t, exitOK, res.code)
 	screen := tuitest.Plain(res.screen)
 	assert.Contains(t, screen, "Core files are not disabled: not permitted; The remembered state")
@@ -305,7 +330,7 @@ func TestRunProfiles(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), state.FileName)
 	res := startWith(t, func() error { return nil }, statePath, []step{
 		{until: drawn, keys: "6"},
-		{until: shows("CN=server.test"), keys: "\x03"},
+		{until: shows("CN=server.test"), keys: keyCtrlC},
 	}, dir)
 	require.Equal(t, exitOK, res.code, res.errOut)
 	screen := tuitest.Plain(res.screen)

@@ -73,6 +73,9 @@ type fixture struct {
 
 	mu       sync.Mutex
 	redacted []string
+	// keptLines are the lines the workspace gave to keep after the
+	// screen (Options.Keep), since kept was called last.
+	keptLines []string
 	// early are the PINs a token got before the redactor had them.
 	early []string
 }
@@ -144,6 +147,11 @@ func (f *fixture) options() Options {
 		Manager: f.manager,
 		Machine: func() (evidence.Tool, evidence.Host, error) {
 			return testTool, evidence.Host{Hostname: "test", OS: "test/test"}, nil
+		},
+		Keep: func(lines []string) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.keptLines = append(f.keptLines, lines...)
 		},
 	}
 	if f.tweak != nil {

@@ -99,6 +99,9 @@ type config struct {
 	editor string
 	// options are more options of the program, for tests.
 	options []tea.ProgramOption
+	// observe wraps the root model, for tests: a test reads the frames
+	// the program draws, which the terminal gets as differences only.
+	observe func(tea.Model) tea.Model
 	// ask opens the terminal for the questions of a command without a
 	// screen: the confirmation of a module and a PIN.
 	ask func() (asker, error)
@@ -243,9 +246,6 @@ func run(cfg config) int {
 		Context:  ctx,
 		LogLevel: log.level,
 		Clock:    time.Now,
-		// what is printed after the screen, kept outside the model: a
-		// panic of the screen loses the model, not the values
-		Keep: afterExit.add,
 		Workspaces: []kit.Workspace{
 			homeScreen,
 			// the plans and the sessions of a ceremony, next to Home
@@ -267,6 +267,10 @@ func run(cfg config) int {
 				Log:     log.capture,
 				Context: ctx,
 				Network: network,
+				// what is printed after the screen, kept outside the
+				// model and before the sealed page is drawn: a quit at
+				// once, or a panic of the screen, loses none of it
+				Keep: afterExit.add,
 			}),
 			providers.New(theme, providers.Options{
 				Store:    store,
@@ -332,7 +336,11 @@ func run(cfg config) int {
 		return exitError
 	}
 	options := append([]tea.ProgramOption{tea.WithInput(term.in), tea.WithOutput(term.out)}, cfg.options...)
-	_, err = tea.NewProgram(model, options...).Run()
+	var root tea.Model = model
+	if cfg.observe != nil {
+		root = cfg.observe(root)
+	}
+	_, err = tea.NewProgram(root, options...).Run()
 	term.release()
 	if err != nil {
 		logger.KV(xlog.ERROR, "reason", "screen", "err", err.Error())
@@ -374,7 +382,7 @@ func (k *kept) lines() []string {
 }
 
 // printKept prints the lines a workspace kept for after the screen
-// (kit.KeepMsg), each sanitized.
+// (ceremony.Options.Keep), each sanitized.
 func printKept(w io.Writer, lines []string) {
 	if len(lines) == 0 {
 		return

@@ -56,7 +56,7 @@ func TestRunLog(t *testing.T) {
 	res := startWith(t, func() error { return nil }, statePath, []step{
 		{until: drawn, keys: keyLogs},
 		{until: shows("status=started"), keys: keyNext},
-		{until: shows("Remembered state"), keys: "\x03"},
+		{until: shows("Remembered state"), keys: keyCtrlC},
 	})
 	require.Equal(t, exitOK, res.code, res.errOut)
 	screen := tuitest.Plain(res.screen)
@@ -102,7 +102,7 @@ func TestRunLog(t *testing.T) {
 	require.NoError(t, os.WriteFile(statePath, []byte("version: 99\n"), 0o600))
 	res = startWith(t, func() error { return nil }, statePath, []step{
 		{until: drawn, keys: keyLogsFunction},
-		{until: shows("The remembered state was not loaded"), keys: "\x03"},
+		{until: shows("The remembered state was not loaded"), keys: keyCtrlC},
 	})
 	require.Equal(t, exitOK, res.code, res.errOut)
 	content, err = os.ReadFile(filepath.Join(runDir(t, res.logs), logcapture.LogFile))
@@ -121,7 +121,7 @@ func TestLogInMemory(t *testing.T) {
 	var screen screenBuffer
 	input := &operator{screen: &screen, steps: []step{
 		{until: shows("The log is kept in memory only"), keys: keyLogsAlt},
-		{until: shows("status=started"), keys: "\x03"},
+		{until: shows("status=started"), keys: keyCtrlC},
 	}}
 	code := run(config{
 		args:      []string{"xpkitui"},
@@ -133,7 +133,7 @@ func TestLogInMemory(t *testing.T) {
 		logBase:   filepath.Join(blocker, "logs"),
 		options:   []tea.ProgramOption{tea.WithWindowSize(80, 24), tea.WithoutSignalHandler()},
 	})
-	require.False(t, input.late, tuitest.Plain(screen.String()))
+	require.False(t, input.late.Load(), tuitest.Plain(screen.String()))
 	assert.Equal(t, exitOK, code, errOut.String())
 	assert.Contains(t, tuitest.Plain(screen.String()), "The log of this run is kept in memory only.")
 }
@@ -182,7 +182,7 @@ func TestLogLevelSetting(t *testing.T) {
 	res := startWith(t, func() error { return nil }, statePath, []step{
 		{until: shows("INFO"), keys: keyBefore},
 		{until: shows("Log level   INFO"), keys: "l"},
-		{until: shows("The level of the log is DEBUG."), keys: "\x03"},
+		{until: shows("The level of the log is DEBUG."), keys: keyCtrlC},
 	})
 	require.Equal(t, exitOK, res.code, res.errOut)
 	screen := tuitest.Plain(res.screen)
@@ -199,7 +199,7 @@ func TestLogLevelSetting(t *testing.T) {
 	res = startWith(t, func() error { return nil }, statePath, []step{
 		{until: shows("DEBUG"), keys: keyAbout},
 		{until: shows("Log level   DEBUG"), keys: "l"},
-		{until: shows("The level of the log is ERROR."), keys: "\x03"},
+		{until: shows("The level of the log is ERROR."), keys: keyCtrlC},
 	})
 	require.Equal(t, exitOK, res.code, res.errOut)
 	assert.NotContains(t, tuitest.Plain(res.screen), "INFO")

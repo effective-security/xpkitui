@@ -57,9 +57,13 @@ Use **Bubble Tea v2** (`charm.land/bubbletea/v2`) with **Bubbles v2** and
 (`internal/tui/form`), so that only one package depends on it.
 
 Tests call `Update` and `View` directly and compare `View` output with golden
-files. `teatest` (`github.com/charmbracelet/x/exp/teatest/v2`, experimental,
-test-only) is used for a small number of whole-program smoke tests, behind
-`internal/tuitest`.
+files. A few whole-program tests run the program itself (`run` of
+`internal/app`) on a terminal that is a buffer, and read the frames the
+root model draws. `teatest` (`github.com/charmbracelet/x/exp/teatest/v2`,
+experimental) was the plan for them and is not used (M6.8): it drives a
+model, not the program with its terminal, state file, logs and the lines
+it prints after the screen; and the bytes it reads are the differences
+between two frames, in which a text of the screen is not whole.
 
 Start on v2, not v1: v2 has been stable since v2.0.0 (2026-02-24), v1 only
 receives fixes, and v1 to v2 is a breaking migration (new import path, `View`
@@ -114,7 +118,6 @@ messages.
   cell selection or horizontal scrolling.
 - The v2 line is young. huh v2 (v2.0.3, 2026-03-10) is released less often
   than the rest of the stack.
-- `teatest` has no tagged release and no compatibility promise.
 - Bubbles text inputs bind `ctrl+v` to `atotto/clipboard`, which runs
   `xclip`, `xsel` or `wl-paste`. Secret fields must unbind it.
 - The modules are served from the vanity domain `charm.land`.
@@ -292,7 +295,6 @@ Risks and how they are contained:
 | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | Breaking changes in the Charm stack         | Versions pinned in `go.mod`; a `charm` group in `.github/dependabot.yml`; golden tests show rendering changes in a bump                |
 | huh falls behind Bubble Tea                 | Only `internal/tui/form` imports it. The package can be reimplemented on Bubbles text inputs and a select list                         |
-| `teatest` changes or is abandoned           | Test-only, behind `internal/tuitest`; the bulk of the tests does not use it                                                            |
 | Clipboard helper processes from text inputs | The paste binding is disabled in every field of this application; terminal paste (bracketed paste) keeps working and starts no process |
 | Vanity import domain                        | `go.sum` pins content; builds use the module proxy; release builds may vendor                                                          |
 | A terminal of a ceremony room renders badly | A compatibility pass in the plan (Linux console, serial `vt220`, `tmux`, `screen`); `--ascii` borders and `NO_COLOR`                   |

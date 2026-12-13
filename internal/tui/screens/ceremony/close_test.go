@@ -41,15 +41,13 @@ func (f *fixture) allSteps(w kit.Workspace) kit.Workspace {
 	return w
 }
 
-// kept returns the lines the messages asked the root model to print after
-// the screen ends.
-func kept(msgs []tea.Msg) []string {
-	var out []string
-	for _, msg := range msgs {
-		if k, ok := msg.(kit.KeepMsg); ok {
-			out = append(out, k.Lines...)
-		}
-	}
+// kept returns the lines the workspace gave to keep after the screen
+// since it was called last.
+func (f *fixture) kept() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := f.keptLines
+	f.keptLines = nil
 	return out
 }
 
@@ -131,7 +129,7 @@ func TestClose(t *testing.T) {
 		"The request session of " + planName + " was closed and sealed: " + dir,
 		"  Transcript head: " + want.TranscriptHead,
 		"  Manifest digest: " + want.ManifestDigest,
-	}, kept(msgs))
+	}, f.kept())
 
 	// v verifies it on the screen
 	w, msgs = f.pressed(w, "v")
@@ -158,7 +156,7 @@ func TestCloseSigning(t *testing.T) {
 	w, msgs := f.closed(true)
 	m := w.(Model)
 	require.Len(t, m.start.inputs, 1)
-	lines := kept(msgs)
+	lines := f.kept()
 	require.Len(t, lines, 3)
 	assert.Contains(t, lines[0], "The signing session of "+planName+" was closed and sealed")
 
@@ -205,7 +203,7 @@ func TestCloseSealFails(t *testing.T) {
 	notices, failed := screentest.Notices(msgs)
 	require.True(t, failed)
 	assert.Contains(t, notices[0], "The session is closed, and its seal failed")
-	assert.Empty(t, kept(msgs))
+	assert.Empty(t, f.kept())
 	m := w.(Model)
 	require.Equal(t, stageChecks, m.stage)
 	require.NotNil(t, m.start.ending)
@@ -222,7 +220,7 @@ func TestCloseSealFails(t *testing.T) {
 	m = w.(Model)
 	require.Equal(t, stageSealed, m.stage)
 	assert.Equal(t, evidence.OutcomeClosed, m.start.sealed.outcome)
-	assert.Len(t, kept(msgs), 3)
+	assert.Len(t, f.kept(), 3)
 	g, err := evidence.Look(dir)
 	require.NoError(t, err)
 	assert.True(t, g.Sealed)
@@ -285,7 +283,7 @@ func TestCloseCheckFails(t *testing.T) {
 	notices, failed := screentest.Notices(msgs)
 	require.True(t, failed)
 	assert.Contains(t, notices[0], "the session was not closed")
-	assert.Empty(t, kept(msgs))
+	assert.Empty(t, f.kept())
 	m := w.(Model)
 	assert.Equal(t, stageChecks, m.stage)
 	assert.NotNil(t, m.start.session)

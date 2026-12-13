@@ -23,9 +23,9 @@ const maxSteps = 2000
 // It returns the workspace and the messages that are for the root model:
 // a notice, the level of the log, the provider in use, the working folder,
 // a request to cancel, a request to show another workspace (kit.ShowMsg),
-// the marker of the header (kit.SessionMsg) and lines to print after the
-// screen ends (kit.KeepMsg). The two the root model gives to every workspace,
-// kit.ProviderMsg and kit.WorkDirMsg, are given to the workspace as well.
+// and the marker of the header (kit.SessionMsg). The two the root model
+// gives to every workspace, kit.ProviderMsg and kit.WorkDirMsg, are given
+// to the workspace as well.
 func Drive(t testing.TB, w kit.Workspace, msgs ...tea.Msg) (kit.Workspace, []tea.Msg) {
 	t.Helper()
 	var out []tea.Msg
@@ -37,7 +37,7 @@ func Drive(t testing.TB, w kit.Workspace, msgs ...tea.Msg) (kit.Workspace, []tea
 			msg := queue[0]
 			queue = queue[1:]
 			switch msg := msg.(type) {
-			case kit.NoticeMsg, kit.LogLevelMsg, kit.CancelOperationMsg, kit.ShowMsg, kit.SessionMsg, kit.KeepMsg:
+			case kit.NoticeMsg, kit.LogLevelMsg, kit.CancelOperationMsg, kit.ShowMsg, kit.SessionMsg:
 				out = append(out, msg)
 				continue
 			case kit.ProviderMsg, kit.WorkDirMsg:

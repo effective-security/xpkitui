@@ -1247,7 +1247,7 @@ one line.
 | `state`                      | Round trip; a missing file; a directory that cannot be written; no secret field is stored                                                                                      |
 | `evidence`                   | Round trip and tamper tests: a changed byte in any file, a removed or reordered transcript record                                                                              |
 | Screens                      | `Update` driven by messages; `View` against golden files at 80 by 24 and 120 by 40 with the color profile fixed; helpers in `internal/tuitest`                                 |
-| Whole program                | A few `teatest` runs: start, open the in-memory provider, generate a key, quit; a full rehearsal                                                                               |
+| Whole program                | The program itself (`run`) on a terminal that is a buffer, its frames read through the root model: start and quit; a rehearsal, a request session and a signing session of a plan on `inmem`, each closed and verified (M6.8) |
 | Parity                       | The `kong` model test of section 4.1                                                                                                                                           |
 | PKCS#11                      | The softhsm2pqc fixture of `xpki` (`make hsmconfig`), gated by `internal/testenv`: provider session, key operations, a complete ceremony of the `trustyca` hierarchy           |
 | AWS KMS                      | local-kms containers as in `xpki` (`make start-local-kms`), gated the same way: a ceremony with the root on the token and the issuing CAs in KMS                               |

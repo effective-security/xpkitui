@@ -39,10 +39,6 @@ type Options struct {
 	// Clock gives the time for the header. Without it the header has no
 	// time.
 	Clock func() time.Time
-	// Keep, when it is set, gets the lines of a kit.KeepMsg as they come,
-	// for the program to print after the screen ends, also when the screen
-	// ends with a panic and its last model is lost.
-	Keep func(lines []string)
 }
 
 // Model is the root model of the program.
@@ -70,10 +66,6 @@ type Model struct {
 	providerSeq int
 	// session is what the header says about a ceremony.
 	session kit.SessionMsg
-	// afterExit is what the program prints after the screen ends
-	// (kit.KeepMsg), and keep gets it as it comes (Options.Keep).
-	afterExit []string
-	keep      func(lines []string)
 	// workDirSeq is the number of the working folder the workspaces
 	// were told last.
 	workDirSeq int
@@ -137,14 +129,7 @@ func New(opts Options) Model {
 		ctx:        cmp.Or(opts.Context, context.Background()),
 		level:      opts.LogLevel,
 		clock:      opts.Clock,
-		keep:       opts.Keep,
 	}
-}
-
-// AfterExit returns the lines the workspaces asked to print after the screen
-// ends (kit.KeepMsg), in the order they came, not sanitized.
-func (m Model) AfterExit() []string {
-	return slices.Clone(m.afterExit)
 }
 
 // Init starts every workspace, and the clock of the header.
@@ -191,13 +176,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case kit.SessionMsg:
 		if msg.Seq >= m.session.Seq {
 			m.session = msg
-		}
-		return m, nil
-
-	case kit.KeepMsg:
-		m.afterExit = append(slices.Clone(m.afterExit), msg.Lines...)
-		if m.keep != nil {
-			m.keep(slices.Clone(msg.Lines))
 		}
 		return m, nil
 
