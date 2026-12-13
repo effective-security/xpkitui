@@ -1,0 +1,24 @@
+
+ A ceremony plan, field by field
+
+ A plan is a folder: this file, ceremony.yaml, and every file it names, with
+ paths relative to this folder. A ceremony runs the plan in two sessions, on
+ two days or two machines if need be:
+ - the request session makes the root (its key and its self-signed certificate,
+   in one step) and the key and the request of each CA;
+ - the signing session signs each request with the key of its issuer and writes
+   the bundles. It creates no key.
+ Each session is a folder of evidence: what was approved, what was made, and a
+ log, sealed at its end. `xpkitui ceremony verify <folder>...` checks them
+ later.
+
+ version  1
+     The version of the schema of the plan: 1.
+ name  dev-ca
+     A part of the names of the folders of the sessions, and of the reports:
+     letters, digits, _ and -.
+ description  The root and the two issuing CAs of the development PKI
+     A line that says what the ceremony makes.
+ crypto  crypto.yaml
+     The providers of the keys: a crypto configuration (crypto.yaml names the
+     default provider and the others) or the configuration of one token.

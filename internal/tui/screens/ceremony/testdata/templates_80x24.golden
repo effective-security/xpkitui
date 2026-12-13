@@ -8,9 +8,11 @@
    Issuing CA under an existing root
    Root only
    Request for an external CA
+   The example, with a comment on each field
 
    A root, a Level 1 CA the root signs, and a Level 2 CA the Level 1 CA signs
 
  enter chooses. The wizard asks for the names, the keys and where they are,
  shows the files of the plan and their check, and writes nothing before you say
- so. It writes no configuration of a provider: that is made in Providers.
+ so. It writes no configuration of a provider: that is made in Providers. i
+ says what each field of a plan is.

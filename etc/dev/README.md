@@ -84,6 +84,13 @@ its names, its profiles and its providers. Every file it names is in the
 folder, the configuration of the token too, since a session copies the
 folder into its evidence.
 
+The program carries the plan, its CA configuration and its CSR profiles
+(`internal/ceremony/example`, which `TestExampleFiles` keeps the same as
+`ceremony/`: change both). They are the template "The example, with a
+comment on each field" of New plan, which writes them with a name, the
+description, where the keys are and the provider of each key; and `i` in
+the Ceremony workspace shows the comment of each field.
+
 The Ceremony workspace (`2`) checks, rehearses and runs a plan. A
 rehearsal is written next to the plan, and a session in the folder above
 it by default, so copy the plan out of the checkout first, with the

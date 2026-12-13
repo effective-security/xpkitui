@@ -167,6 +167,8 @@ func (m Model) View(width, height int) string {
 		lines, _ = kit.Scroll(m.closeLines(width), m.start.scroll, m.closeRoom(height))
 	case stageVerified:
 		lines, _ = kit.Scroll(m.verifiedLines(width), m.verification.scroll, height)
+	case stageHelp:
+		lines, _ = kit.Scroll(m.helpLines(width), m.planHelp.scroll, height)
 	case stageSessions:
 		all, at := m.sessionLines(width)
 		lines = window(all, at, height)
@@ -218,9 +220,10 @@ func (m Model) startLines(width int) []string {
 			"It is checked here before it is rehearsed in memory and run in a request session and a signing session.", width)...)
 	lines = append(lines, "")
 	if m.inUse == "" {
-		return append(lines, m.theme.HintLines("n makes a new plan from a template. o opens a plan.", width)...)
+		return append(lines, m.theme.HintLines("n makes a new plan from a template. o opens a plan. i says what each field of a plan is.", width)...)
 	}
-	return append(lines, m.theme.HintLines("enter opens the plan in use and checks it. o opens another plan. n makes a new plan from a template.", width)...)
+	return append(lines, m.theme.HintLines("enter opens the plan in use and checks it. o opens another plan. n makes a new plan from a template. "+
+		"i says what each field of a plan is.", width)...)
 }
 
 // providersText names the providers of a plan, as its crypto

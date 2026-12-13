@@ -1,0 +1,40 @@
+
+ A ceremony plan, field by field
+
+ A plan is a folder: this file, ceremony.yaml, and every file it names, with paths relative to this folder. A ceremony
+ runs the plan in two sessions, on two days or two machines if need be:
+ - the request session makes the root (its key and its self-signed certificate, in one step) and the key and the
+   request of each CA;
+ - the signing session signs each request with the key of its issuer and writes the bundles. It creates no key.
+ Each session is a folder of evidence: what was approved, what was made, and a log, sealed at its end. `xpkitui
+ ceremony verify <folder>...` checks them later.
+
+ version  1
+     The version of the schema of the plan: 1.
+ name  dev-ca
+     A part of the names of the folders of the sessions, and of the reports: letters, digits, _ and -.
+ description  The root and the two issuing CAs of the development PKI
+     A line that says what the ceremony makes.
+ crypto  crypto.yaml
+     The providers of the keys: a crypto configuration (crypto.yaml names the default provider and the others) or the
+     configuration of one token. "inmem" is the provider that keeps its keys in memory, for a test: each key is then
+     written in plain to its file.
+ ca_config  ca-config.yaml
+     The certificate profiles that the roots and the signings name. A plan with requests and no root or signing, for a
+     CA outside it to sign, has none.
+ output
+     How the files a session writes are named.
+ output.prefix  dev_
+     Starts the name of every file a session writes: with dev_, the root writes dev_root.pem (its certificate),
+     dev_root.csr and dev_root.key (the pkcs11: URI of its key, never the key).
+ options
+     What a session may do besides its steps.
+ options.network  false
+     true lets a session ask addresses on the network (a CRL, an OCSP response, the certificate of an issuer); false
+     asks none.
+ roots
+     Each root is one step of the request session, approved as one: its key is created and signs its own certificate.
+ roots[].id  root
+     The ID of the entry, which names its files and is the issuer of the signings it signs: letters, digits, _ and -.
+ roots[].provider  default
+     Where the key is created: "default", the manufacturer of a provider of the crypto configuration (AWSKMS), or the

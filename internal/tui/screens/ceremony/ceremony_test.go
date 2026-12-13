@@ -364,7 +364,7 @@ func TestStart(t *testing.T) {
 	w, _ = screentest.Drive(t, w, f.size, kit.ShownMsg{})
 
 	f.golden("start", w)
-	assert.Equal(t, []string{"n", "o"}, helps(w.Keys()))
+	assert.Equal(t, []string{"n", "o", "i"}, helps(w.Keys()))
 	assert.False(t, w.(Model).Modal())
 	assert.False(t, w.(Model).Typing())
 
@@ -390,7 +390,7 @@ func TestStart(t *testing.T) {
 	f.store.Select(state.KindPlan, path)
 	w, _ = screentest.Drive(t, w, kit.ShownMsg{})
 	assert.Contains(t, f.view(w), "<dir>/remembered/ceremony.yaml")
-	assert.Equal(t, []string{"enter", "o", "n"}, helps(w.Keys()))
+	assert.Equal(t, []string{"enter", "o", "n", "i"}, helps(w.Keys()))
 	w, msgs := f.pressed(w, "enter")
 	texts, failed := screentest.Notices(msgs)
 	assert.True(t, failed, "a plan that is not there cannot be read: %v", texts)
@@ -422,7 +422,7 @@ func TestWizard(t *testing.T) {
 	w = f.drafted(plan.TemplateHierarchy, f.answers(plan.TemplateHierarchy))
 	assert.NoDirExists(t, filepath.Join(f.dir, planName))
 	assert.False(t, w.(Model).Modal())
-	assert.Equal(t, []string{"enter", "esc", "up/down"}, helps(w.Keys()))
+	assert.Equal(t, []string{"enter", "esc", "up/down", "i"}, helps(w.Keys()))
 	f.golden("draft", w)
 	view := f.view(w)
 	assert.Contains(t, view, "<dir>/test-ca")
@@ -607,7 +607,7 @@ func TestPlan(t *testing.T) {
 	f := newFixture(t)
 	w := f.made()
 	m := w.(Model)
-	assert.Equal(t, []string{"enter", "h", "s", "l", "up/down", "c", "r", "esc"}, helps(m.Keys()))
+	assert.Equal(t, []string{"enter", "h", "s", "l", "up/down", "c", "r", "i", "esc"}, helps(m.Keys()))
 	assert.False(t, m.Modal())
 	f.golden("plan", w)
 
@@ -816,7 +816,7 @@ func TestNotWritten(t *testing.T) {
 		File:     m.wizard.draft.Path,
 		Message:  "made up for the test",
 	})
-	assert.Equal(t, []string{"esc", "up/down"}, helps(m.Keys()))
+	assert.Equal(t, []string{"esc", "up/down", "i"}, helps(m.Keys()))
 	assert.Contains(t, strings.Join(m.draftLines(f.size.Width), "\n"), "is not written")
 	w, _ = f.press(m, "enter")
 	assert.Equal(t, stageDraft, w.(Model).stage)

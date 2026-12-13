@@ -142,7 +142,12 @@ func NewDraft(req *NewPlanRequest, opts LintOptions) (*Draft, error) {
 	if err != nil {
 		return nil, err
 	}
-	generated, err := b.render(crypto, issuer)
+	var generated []DraftFile
+	if spec.example {
+		generated, err = b.example(crypto)
+	} else {
+		generated, err = b.render(crypto, issuer)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -647,7 +652,7 @@ func (b *builder) plan(crypto string, issuer *externalFiles, withProfiles bool) 
 	t.line("# The paths are relative to this file, and every file is in this folder.")
 	t.line("%s: %d", keyVersion, Version)
 	t.line("%s: %s", keyName, scalar(req.Name))
-	t.line("description: %s", scalar(req.Description))
+	t.line("%s: %s", keyDescription, scalar(req.Description))
 	t.line("")
 	t.line("# Where the keys are: a crypto configuration, a token configuration, or %s.", provider.InMemory)
 	t.line("%s: %s", keyCrypto, scalar(crypto))

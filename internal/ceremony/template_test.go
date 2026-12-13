@@ -159,7 +159,7 @@ func golden(t *testing.T, name string, content []byte) {
 func TestTemplates(t *testing.T) {
 	t.Parallel()
 	list := Templates()
-	require.Len(t, list, 4)
+	require.Len(t, list, 5)
 	var got []Template
 	for _, info := range list {
 		got = append(got, info.Template)
@@ -175,11 +175,12 @@ func TestTemplates(t *testing.T) {
 			assert.Equal(t, ProviderDefault, ca.Provider)
 			assert.NotEmpty(t, ca.KeyAlgo)
 			assert.Positive(t, ca.KeySize)
-			assert.Equal(t, info.CAs[i].Signed, ca.Expiry > 0, "%s", info.CAs[i].ID)
+			// the example has the validities of its CA configuration
+			assert.Equal(t, info.CAs[i].Signed && !info.Example, ca.Expiry > 0, "%s", info.CAs[i].ID)
 		}
 	}
 	// the order of ceremony.md, section 4
-	assert.Equal(t, []Template{TemplateHierarchy, TemplateIssuingCA, TemplateRoot, TemplateRequest}, got)
+	assert.Equal(t, []Template{TemplateHierarchy, TemplateIssuingCA, TemplateRoot, TemplateRequest, TemplateExample}, got)
 
 	hierarchy := list[0]
 	assert.Equal(t, []TemplateCA{
@@ -567,6 +568,11 @@ func TestTemplateValidity(t *testing.T) {
 	t.Parallel()
 	for i := range specs {
 		spec := &specs[i]
+		if spec.example {
+			// its validities and path lengths are those of the CA
+			// configuration of the example, which TestExampleTemplate checks
+			continue
+		}
 		byID := make(map[string]slot)
 		for _, sl := range spec.slots {
 			byID[sl.id] = sl
