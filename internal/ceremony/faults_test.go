@@ -600,3 +600,28 @@ func TestCloseSealedAgain(t *testing.T) {
 	_, err = s.Close(e.ctx)
 	require.ErrorIs(t, err, ErrEnded)
 }
+
+// TestDecide records decisions of the operator between the steps: the
+// session closes and verifies with them, and a session that ended records
+// none.
+func TestDecide(t *testing.T) {
+	t.Parallel()
+	e := newEngine(t, false)
+	s := e.request()
+	require.NoError(t, s.Decide("root", "approval", "declined"))
+	next(t, s)
+	require.NoError(t, s.Decide("root", "result", "confirmed"))
+	all(t, s)
+	require.NoError(t, s.Decide("", "close", "not now"))
+	_, err := s.Close(e.ctx)
+	require.NoError(t, err)
+	require.ErrorIs(t, s.Decide("", "close", "again"), ErrEnded)
+
+	data, err := os.ReadFile(filepath.Join(s.Dir(), evidence.TranscriptFile))
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `"type":"decision","step":"root","data":{"prompt":"approval","answer":"declined"}`)
+	assert.Contains(t, string(data), `"type":"decision","step":"root","data":{"prompt":"result","answer":"confirmed"}`)
+	results := evidence.Verify(e.ctx, evidence.VerifyOptions{Dirs: []string{s.Dir()}, ApprovalDigest: ApprovalDigest})
+	require.Len(t, results, 1)
+	assert.True(t, results[0].OK(), results[0].Findings)
+}

@@ -95,6 +95,11 @@ func (m Model) askClose() (Model, tea.Cmd) {
 	if !m.allDone() {
 		return m, nil
 	}
+	m, record := m.confirmResult()
+	if record != nil {
+		// the page of the close follows the record of the result
+		return m.record(record, true)
+	}
 	m.start.back = m.stage
 	m.start.scroll = 0
 	m.stage = stageClose
@@ -110,6 +115,7 @@ func (m Model) closeKeyPressed(press tea.KeyPressMsg) (Model, tea.Cmd) {
 	case key.Matches(press, toStepsKey):
 		m.start.scroll = 0
 		m.stage = m.start.back
+		return m.decide("", promptClose, answerNotNow)
 	case press.String() == "up":
 		m.start.scroll = max(m.start.scroll-1, 0)
 	case press.String() == "down":
@@ -191,7 +197,7 @@ func (m Model) sealSession(end ending) (Model, tea.Cmd) {
 		m.busy, title = abortingText, "Abort the session"
 	}
 	seq := m.seq
-	detach, attach := m.start.detach, m.attach
+	detach, attach, network := m.start.detach, m.attach, m.network
 	// the job detaches: the model does not call it again
 	m.start.detach = nil
 	// undo is the detach of a log the job attached again after a panic:
@@ -225,6 +231,8 @@ func (m Model) sealSession(end ending) (Model, tea.Cmd) {
 			out.seal, out.err = s.Abort(end.reason)
 		}
 		if out.err == nil {
+			// the session is sealed: the workspaces fetch again
+			network.SetOff(false)
 			return out
 		}
 		if e, ok := s.(ender); ok && e.Ended() != "" {

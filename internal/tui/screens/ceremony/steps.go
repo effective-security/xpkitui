@@ -82,6 +82,9 @@ type reviewedStepMsg struct {
 	err    error
 	// shown says that the footer has the error already.
 	shown bool
+	// unconfirmed says that the confirmation of the result before was not
+	// recorded: the next review records it again.
+	unconfirmed bool
 }
 
 // ranStepMsg is the result of a run of a step.
@@ -117,10 +120,13 @@ type steps struct {
 	// ran is the step of the last run; result is what it made, failure
 	// why it failed, and printed what Inspect prints of what it made.
 	// result is nil when nothing was recorded.
-	ran     plan.Step
-	result  *plan.Result
-	failure string
-	printed string
+	ran    plan.Step
+	result *plan.Result
+	// confirmed says that the result of ran was confirmed, and recorded
+	// as a decision (Model.confirmResult).
+	confirmed bool
+	failure   string
+	printed   string
 
 	// log is the log of the program since the session opened, logGen the
 	// number of the waiting for it, logAfter the number of its last line,
@@ -177,6 +183,7 @@ func (m Model) reviewStep() (Model, tea.Cmd) {
 	if _, ok := m.start.steps.next(); !ok {
 		return m.askClose()
 	}
+	m, record := m.confirmResult()
 	s := m.start.stepper
 	m.seq++
 	m.busy = reviewingText
@@ -184,6 +191,13 @@ func (m Model) reviewStep() (Model, tea.Cmd) {
 	return m, kit.StartOperation(kit.Operation{
 		Title: "Review the next step",
 		Run: func(ctx context.Context) tea.Msg {
+			// no review without the record of the result before it
+			if record != nil {
+				if err := record(); err != nil {
+					err = errors.WithMessage(err, "the confirmation of the result was not recorded")
+					return reviewedStepMsg{seq: seq, err: err, unconfirmed: true}
+				}
+			}
 			r, err := s.Review(ctx)
 			return reviewedStepMsg{seq: seq, review: r, err: err}
 		},
@@ -200,6 +214,9 @@ func (m Model) reviewedStep(msg reviewedStepMsg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	m.busy = ""
+	if msg.unconfirmed {
+		m.start.steps.confirmed = false
+	}
 	if msg.err == nil && msg.review == nil {
 		msg.err = errors.New("the session gave no review")
 	}
@@ -234,7 +251,7 @@ func (m Model) approveStep(word string) (Model, tea.Cmd) {
 	a, err := ops.Approve(m.start.steps.review.Request(), word)
 	if err != nil {
 		m.start.steps.prompt = m.start.steps.prompt.Refuse(refusedText)
-		return m, nil
+		return m.decide(m.start.steps.review.Step.ID, promptApproval, answerNotWord)
 	}
 	return m.runStep(a)
 }
@@ -333,6 +350,7 @@ func (m Model) ranStep(msg ranStepMsg) (Model, tea.Cmd) {
 	// an approval is for one run: the next run is reviewed again
 	s.review = nil
 	s.result, s.printed, s.failure = msg.result, msg.printed, ""
+	s.confirmed = false
 	if msg.steps != nil {
 		s.list = msg.steps
 		m.start.leftOver = msg.leftOver
@@ -367,9 +385,11 @@ func (m Model) stepKeyPressed(press tea.KeyPressMsg) (Model, tea.Cmd) {
 		case key.Matches(press, bundleKey):
 			return m.runStep(ops.Approval{})
 		case key.Matches(press, toStepsKey):
+			id := r.Step.ID
 			m.start.steps.review = nil
 			m.start.scroll = 0
 			m.stage = stageChecks
+			return m.decide(id, promptBundle, answerDeclined)
 		}
 		return m, nil
 	}

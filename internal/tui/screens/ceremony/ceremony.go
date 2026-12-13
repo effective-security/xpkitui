@@ -16,6 +16,7 @@ import (
 	"github.com/effective-security/xpkitui/internal/evidence"
 	"github.com/effective-security/xpkitui/internal/filekind"
 	"github.com/effective-security/xpkitui/internal/logcapture"
+	"github.com/effective-security/xpkitui/internal/ops"
 	"github.com/effective-security/xpkitui/internal/pkiconf"
 	"github.com/effective-security/xpkitui/internal/provider"
 	"github.com/effective-security/xpkitui/internal/state"
@@ -142,6 +143,10 @@ type Options struct {
 	// line then. Without both the pane has no line.
 	Log     LogSource
 	Context context.Context
+	// Network is the switch of the runner of the program: it is off while
+	// a session of a plan without network is open, so that no workspace
+	// fetches then (ceremony.md, "Network").
+	Network *ops.NetworkSwitch
 
 	// fault, when it is set, fails a step of a session at a point
 	// (plan.Options.Fault): a test of a failure.
@@ -175,6 +180,7 @@ type Model struct {
 	manager  *provider.Manager
 	machine  func() (evidence.Tool, evidence.Host, error)
 	attach   func(log io.Writer, stdout, stderr *os.File) (func(), error)
+	network  *ops.NetworkSwitch
 	// logSource has the lines of the log, and ctx ends with the program.
 	logSource LogSource
 	ctx       context.Context
@@ -261,6 +267,7 @@ func New(theme kit.Theme, opts Options) Model {
 		manager:   opts.Manager,
 		machine:   machine,
 		attach:    opts.Attach,
+		network:   opts.Network,
 		logSource: opts.Log,
 		ctx:       opts.Context,
 		base:      opts.Dir,
@@ -406,6 +413,8 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 
 	case sealedMsg:
 		return m.sealedSession(msg)
+	case decidedMsg:
+		return m.decided(msg)
 	case verifiedMsg:
 		return m.verified(msg)
 
@@ -427,16 +436,21 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 
 	case kit.PromptCancelledMsg:
 		if m.asking(msg.ID) {
+			prompt := promptAbort
+			if m.stage == stageDestroy {
+				prompt = promptDestroy + " " + m.start.target.Label
+			}
 			m.stage = m.start.back
-			return m, nil
+			return m.decide("", prompt, answerCancelled)
 		}
 		if !m.waiting(msg.ID) {
 			return m, nil
 		}
+		id := m.start.steps.review.Step.ID
 		m.start.steps.review = nil
 		m.start.scroll = 0
 		m.stage = stageChecks
-		return m, nil
+		return m.decide(id, promptApproval, answerDeclined)
 
 	case draftMsg:
 		return m.drafted(msg)

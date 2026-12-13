@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -33,6 +34,30 @@ type Options struct {
 	// FetchOCSP, and ValidateCert with WithAIA or Revocation are
 	// ErrOffline. A ceremony session of a plan without network has it.
 	Offline bool
+	// Network, when it is set, turns them off while it is off: the runner
+	// of the program has the one the Ceremony workspace turns off while a
+	// session of a plan without network is open.
+	Network *NetworkSwitch
+}
+
+// NetworkSwitch turns the operations that reach a network off and on for
+// the runners that have it (Options.Network). It is safe for concurrent
+// use; the zero value is on.
+type NetworkSwitch struct {
+	off atomic.Bool
+}
+
+// SetOff turns the operations that reach a network off, or on again. A
+// nil switch changes nothing.
+func (n *NetworkSwitch) SetOff(off bool) {
+	if n != nil {
+		n.off.Store(off)
+	}
+}
+
+// Off reports whether the operations that reach a network are off.
+func (n *NetworkSwitch) Off() bool {
+	return n != nil && n.off.Load()
 }
 
 // Runner runs the operations on the provider session of the program. It
@@ -41,6 +66,7 @@ type Runner struct {
 	providers Providers
 	now       func() time.Time
 	offline   bool
+	network   *NetworkSwitch
 }
 
 // New returns a Runner over the providers of the open session.
@@ -53,19 +79,20 @@ func New(providers Providers, opts Options) *Runner {
 		providers: providers,
 		now:       now,
 		offline:   opts.Offline,
+		network:   opts.Network,
 	}
 }
 
-// Offline reports a runner whose operations reach no network
-// (Options.Offline).
+// Offline reports a runner whose operations reach no network now
+// (Options.Offline, or Options.Network off).
 func (r *Runner) Offline() bool {
-	return r.offline
+	return r.offline || r.network.Off()
 }
 
 // online returns ErrOffline for an operation that reaches a network, when
 // the runner is offline.
 func (r *Runner) online(operation string) error {
-	if r.offline {
+	if r.Offline() {
 		return errors.Wrapf(ErrOffline, "%s", operation)
 	}
 	return nil
