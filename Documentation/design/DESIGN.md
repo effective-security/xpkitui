@@ -649,12 +649,18 @@ the screen is in: `tab next workspace`, or `alt+1-5 workspaces`. A list in
 which a letter is a command, the file browser included, does not keep the
 keys.
 
-The compatibility pass (PLAN, M7) checks the keys on the Linux console, a
-serial `vt220`, `tmux` and `screen`.
+The compatibility pass (PLAN, M7.1) checked the keys on `tmux`, `screen`,
+and the bytes of the Linux console, a serial `vt220` and `xterm-256color`
+([terminals.md](../terminals.md)). The program rewrites what a terminal
+sends that Bubble Tea does not read as the key before it reads it: F1 to
+F5 and `shift+tab` of the Linux console, and `ctrl+h`, which is
+backspace (no key of the program is `ctrl+h`).
 
 No action depends on the mouse or on color alone. With `NO_COLOR` or a
 terminal without colors, state is carried by text (`[FAILED]`, `[ok]`);
-`--ascii` replaces box drawing characters.
+`--ascii` replaces box drawing characters, and so does a locale that does
+not say UTF-8 (`LC_ALL`, `LC_CTYPE`, `LANG`, the first that is set, or
+none), as on a serial terminal.
 
 ### 5.4 Forms
 

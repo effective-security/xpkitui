@@ -1,0 +1,303 @@
+package app
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/effective-security/xpkitui/internal/state"
+	"github.com/effective-security/xpkitui/internal/tuitest"
+)
+
+func TestUTF8Locale(t *testing.T) {
+	t.Parallel()
+	for env, want := range map[string]bool{
+		"":                                 false,
+		"LANG=C":                           false,
+		"LANG=POSIX":                       false,
+		"LANG=en_US.UTF-8":                 true,
+		"LANG=C.utf8":                      true,
+		"LANG=de_DE.ISO-8859-1":            false,
+		"LC_CTYPE=en_US.UTF-8 LANG=C":      true,
+		"LC_ALL=C LC_CTYPE=en_US.UTF-8":    false,
+		"LC_ALL=en_US.UTF-8 LANG=C":        true,
+		"LC_CTYPE= LANG=fr_FR.UTF-8":       true,
+		"LC_ALL=C.UTF-8 LC_CTYPE=C LANG=C": true,
+	} {
+		vars := map[string]string{}
+		for kv := range strings.FieldsSeq(env) {
+			k, v, _ := strings.Cut(kv, "=")
+			vars[k] = v
+		}
+		assert.Equal(t, want, utf8Locale(func(k string) string { return vars[k] }), env)
+	}
+}
+
+func TestRewriteKeys(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"":                    "",
+		"plain text":          "plain text",
+		"\x1b[A\x1b[21~":      "\x1b[A\x1b[21~",
+		"\x1b[[A":             "\x1bOP",
+		"\x1b[[E":             "\x1b[15~",
+		"a\x1b[[Bb\x1b[[Dc":   "a\x1bOQb\x1bOSc",
+		"\x1b\t":              "\x1b[Z",
+		"\t":                  "\t",
+		"ab\b\b":              "ab\x7f\x7f",
+		"\x1b[[":              "\x1b[[",
+		"\x1b[[F":             "\x1b[[F",
+		"\x1b[200~x\x1b[201~": "\x1b[200~x\x1b[201~",
+	} {
+		assert.Equal(t, want, string(rewriteKeys([]byte(in))), "%q", in)
+	}
+
+	// a read leaves room for what the rewrites add
+	in := strings.Repeat("\x1b[[E", 100)
+	p := make([]byte, 100)
+	n, err := keyReader{Reader: strings.NewReader(in)}.Read(p)
+	require.NoError(t, err)
+	assert.Equal(t, strings.Repeat("\x1b[15~", 20), string(p[:n]))
+	// a short buffer is read as it is
+	n, err = keyReader{Reader: strings.NewReader("\x1b[[A")}.Read(p[:4])
+	require.NoError(t, err)
+	assert.Equal(t, "\x1b[[A", string(p[:n]))
+}
+
+// keyRecorder keeps the keys a program reads, and quits at q.
+type keyRecorder struct {
+	keys *[]string
+}
+
+func (r keyRecorder) Init() tea.Cmd { return nil }
+
+func (r keyRecorder) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if press, ok := msg.(tea.KeyPressMsg); ok {
+		if press.String() == "q" {
+			return r, tea.Quit
+		}
+		*r.keys = append(*r.keys, press.String())
+	}
+	return r, nil
+}
+
+func (r keyRecorder) View() tea.View { return tea.NewView("") }
+
+// terminalKey is a key and the bytes a terminal sends for it.
+type terminalKey struct {
+	key, bytes string
+}
+
+// The keys the program uses, as each terminal sends them: the k
+// capabilities of its terminfo entry (ncurses 6.6, infocmp -1 -x), and a
+// key without one as the terminal sends it.
+var (
+	commonKeys = []terminalKey{
+		{"tab", "\t"},
+		{"enter", "\r"},
+		{"alt+2", "\x1b2"},
+		{"delete", "\x1b[3~"},
+		{"pgup", "\x1b[5~"},
+		{"pgdown", "\x1b[6~"},
+		{"f6", "\x1b[17~"},
+		{"f7", "\x1b[18~"},
+		{"f8", "\x1b[19~"},
+		{"f9", "\x1b[20~"},
+		{"f10", "\x1b[21~"},
+		{"ctrl+c", "\x03"},
+	}
+	// xterm-256color, tmux-256color, screen: the keypad in application
+	// mode, as Bubble Tea sets it
+	xtermKeys = []terminalKey{
+		{"f1", "\x1bOP"},
+		{"f2", "\x1bOQ"},
+		{"f3", "\x1bOR"},
+		{"f4", "\x1bOS"},
+		{"f5", "\x1b[15~"},
+		{"shift+tab", "\x1b[Z"},
+		{"backspace", "\x7f"},
+		{"up", "\x1bOA"},
+		{"down", "\x1bOB"},
+		{"home", "\x1bOH"},
+		{"end", "\x1bOF"},
+	}
+	terminalKeys = map[string][]terminalKey{
+		"xterm-256color": xtermKeys,
+		"tmux-256color":  xtermKeys,
+		"screen": {
+			{"f1", "\x1bOP"},
+			{"f5", "\x1b[15~"},
+			{"shift+tab", "\x1b[Z"},
+			{"backspace", "\x7f"},
+			{"up", "\x1bOA"},
+			{"home", "\x1b[1~"},
+			{"end", "\x1b[4~"},
+		},
+		// the Linux console: f1 to f5 and shift+tab are rewritten
+		"linux": {
+			{"f1", "\x1b[[A"},
+			{"f2", "\x1b[[B"},
+			{"f3", "\x1b[[C"},
+			{"f4", "\x1b[[D"},
+			{"f5", "\x1b[[E"},
+			{"shift+tab", "\x1b\t"},
+			{"backspace", "\x7f"},
+			{"up", "\x1b[A"},
+			{"down", "\x1b[B"},
+			{"home", "\x1b[1~"},
+			{"end", "\x1b[4~"},
+		},
+		// a vt220 has no f5 (Break) and no shift+tab; its PF1 to PF4 are
+		// f1 to f4; backspace is ctrl+h in terminfo, and is rewritten
+		"vt220": {
+			{"f1", "\x1bOP"},
+			{"f4", "\x1bOS"},
+			{"backspace", "\b"},
+			{"up", "\x1b[A"},
+			{"down", "\x1b[B"},
+		},
+	}
+)
+
+// TestTerminalKeys: the keys of each terminal reach the program as the
+// keys, through the input of the program: a file that is read with the
+// reader Bubble Tea cancels, as the terminal is.
+func TestTerminalKeys(t *testing.T) {
+	t.Parallel()
+	for term, keys := range terminalKeys {
+		t.Run(term, func(t *testing.T) {
+			t.Parallel()
+			keys = append(append([]terminalKey{}, commonKeys...), keys...)
+			r, w, err := os.Pipe()
+			require.NoError(t, err)
+			defer r.Close()
+			in := keyInput(r)
+			require.IsType(t, keyFile{}, in, "a file stays a file")
+
+			var got []string
+			p := tea.NewProgram(keyRecorder{keys: &got},
+				tea.WithInput(in),
+				tea.WithOutput(io.Discard),
+				tea.WithEnvironment([]string{"TERM=" + term}),
+				tea.WithoutSignalHandler(),
+			)
+			done := make(chan error, 1)
+			go func() {
+				_, err := p.Run()
+				done <- err
+			}()
+			var want []string
+			for _, k := range keys {
+				want = append(want, k.key)
+				// one write a key, as a terminal writes it
+				_, err := w.Write([]byte(k.bytes))
+				require.NoError(t, err)
+				time.Sleep(5 * time.Millisecond)
+			}
+			_, err = w.Write([]byte("q"))
+			require.NoError(t, err)
+			select {
+			case err := <-done:
+				require.NoError(t, err)
+			case <-time.After(10 * time.Second):
+				p.Kill()
+				require.Fail(t, "the program did not end", "%q", got)
+			}
+			require.NoError(t, w.Close())
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
+// TestASCIILocale: without a UTF-8 locale the screen is drawn with ASCII,
+// as with --ascii.
+func TestASCIILocale(t *testing.T) {
+	t.Parallel()
+	var screen screenBuffer
+	input := &operator{screen: &screen, steps: []step{{until: drawn, keys: keyCtrlC}}}
+	code := run(config{
+		args:   []string{"xpkitui"},
+		out:    io.Discard,
+		errOut: io.Discard,
+		open: func() (terminal, error) {
+			return terminal{in: input, out: &screen, release: func() {}}, nil
+		},
+		harden:      func() error { return nil },
+		statePath:   filepath.Join(t.TempDir(), state.FileName),
+		logBase:     t.TempDir(),
+		asciiLocale: true,
+		options:     []tea.ProgramOption{tea.WithWindowSize(80, 24), tea.WithoutSignalHandler()},
+	})
+	assert.Equal(t, exitOK, code)
+	assert.False(t, input.late.Load())
+	assert.Contains(t, tuitest.Plain(screen.String()), "+-----")
+	assertASCII(t, screen.String())
+}
+
+// The keys of the Linux console that Bubble Tea does not read as they are.
+const (
+	linuxF1       = "\x1b[[A"
+	linuxF3       = "\x1b[[C"
+	linuxShiftTab = "\x1b\t"
+)
+
+// TestProgramASCII: with --ascii, the terminal gets no byte that is not
+// ASCII, in a plan, its rehearsal, a form, the help and every workspace;
+// the keys are typed as the Linux console sends them.
+func TestProgramASCII(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	plans := filepath.Join(base, "plans")
+	require.NoError(t, os.Mkdir(plans, 0o700))
+	statePath := filepath.Join(base, state.FileName)
+	store := state.New(statePath)
+	store.Select(state.KindPlan, writePlan(t, plans))
+	require.NoError(t, store.Save())
+
+	steps := []step{
+		// f3 opens the second workspace
+		{until: drawn, keys: linuxF3},
+		{until: shows("enter opens the plan in use and checks it"), keys: keyEnter},
+		{until: onPlan, keys: "h"},
+		{until: shows("h rehearses the plan again"), keys: keyEscape},
+		// a new plan is made from the start page
+		{until: onPlan, keys: keyEscape},
+		{until: shows("n makes a new plan from a template"), keys: "n"},
+		{until: shows("Which hierarchy is the plan for?"), keys: keyEnter},
+		{until: shows("the plan (page 1 of 6)"), keys: keyEscape},
+		{until: shows("Which hierarchy is the plan for?"), keys: keyEscape},
+		// shift+tab goes to the workspace before, f1 shows the keys
+		{until: shows("n makes a new plan from a template"), keys: linuxShiftTab},
+		{until: shows("[1 Home]"), keys: linuxF1},
+		{until: shows("Keys of Home"), keys: keyEscape},
+		{until: shows("Files in use"), keys: "2"},
+	}
+	for i := 3; i <= 9; i++ {
+		digit := strconv.Itoa(i)
+		steps = append(steps, step{until: shows("[" + strconv.Itoa(i-1) + " "), keys: digit})
+	}
+	steps = append(steps, step{until: shows("[9 About]"), keys: keyCtrlC})
+	res := runProgram(t, statePath, steps, "--ascii")
+	require.Equal(t, exitOK, res.code, res.errOut)
+	assertASCII(t, res.screen)
+}
+
+// assertASCII fails when the output of the program has a byte that is not
+// ASCII: a character a terminal without UTF-8 draws as others.
+func assertASCII(t *testing.T, out string) {
+	t.Helper()
+	for i := range len(out) {
+		if out[i] >= 0x80 {
+			start := max(i-40, 0)
+			require.Failf(t, "a byte that is not ASCII", "at %d: %q", i, out[start:min(i+10, len(out))])
+		}
+	}
+}

@@ -97,6 +97,9 @@ type config struct {
 	// editor is the command of the editor of the operator, for the text
 	// of a profile: empty when none is set.
 	editor string
+	// asciiLocale says that the locale is not UTF-8: the screen is drawn
+	// with ASCII, as with --ascii.
+	asciiLocale bool
 	// options are more options of the program, for tests.
 	options []tea.ProgramOption
 	// observe wraps the root model, for tests: a test reads the frames
@@ -131,6 +134,8 @@ func Main(args []string, out, errOut io.Writer) int {
 		redirect: true,
 		editor:   cmp.Or(os.Getenv(envVisual), os.Getenv(envEditor)),
 		ask:      openAsker,
+		// the locale of the terminal
+		asciiLocale: !utf8Locale(os.Getenv),
 	})
 }
 
@@ -212,7 +217,7 @@ func run(cfg config) int {
 		log.stop()
 	}
 
-	theme := kit.NewTheme(flags.ASCII || settings.ASCII)
+	theme := kit.NewTheme(flags.ASCII || settings.ASCII || cfg.asciiLocale)
 	current := version.Current()
 	logger.KV(xlog.NOTICE,
 		"status", "started",
@@ -335,7 +340,8 @@ func run(cfg config) int {
 		_, _ = fmt.Fprintln(cfg.errOut, err)
 		return exitError
 	}
-	options := append([]tea.ProgramOption{tea.WithInput(term.in), tea.WithOutput(term.out)}, cfg.options...)
+	// the keys some terminals send otherwise are rewritten
+	options := append([]tea.ProgramOption{tea.WithInput(keyInput(term.in)), tea.WithOutput(term.out)}, cfg.options...)
 	var root tea.Model = model
 	if cfg.observe != nil {
 		root = cfg.observe(root)
