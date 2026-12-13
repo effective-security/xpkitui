@@ -249,7 +249,7 @@ func TestAbort(t *testing.T) {
 	assert.Equal(t, stageSealed, m.stage)
 	assert.Nil(t, m.start.session)
 	assert.Equal(t, 1, detached)
-	assert.Equal(t, []string{"v", "esc"}, helps(w.Keys()))
+	assert.Equal(t, []string{"v", "esc", "up/down"}, helps(w.Keys()))
 	view := f.view(w)
 	assert.Contains(t, view, "The session is sealed: aborted")
 	assert.Contains(t, view, "the HSM does not answer")

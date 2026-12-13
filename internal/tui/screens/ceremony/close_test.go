@@ -112,13 +112,28 @@ func TestClose(t *testing.T) {
 	mark, ok := screentest.Session(msgs)
 	require.True(t, ok)
 	assert.Empty(t, mark.Marker, "the header has no marker")
-	assert.Equal(t, []string{"v", "esc"}, helps(w.Keys()))
+	assert.Equal(t, []string{"v", "esc", "up/down"}, helps(w.Keys()))
 	// the notice names the session, and the page has its whole folder
 	require.Len(t, texts, 1)
 	assert.Equal(t, "The session "+filepath.Base(m.start.sealed.dir)+" was closed and sealed.", texts[0])
 	wide := tuitest.Plain(w.View(400, large.Height))
 	assert.Contains(t, wide, "Folder       "+m.start.sealed.dir)
 	f.goldenSealed("sealed_closed", w)
+
+	// a long folder pushes the values the witnesses keep below the body:
+	// the page scrolls to them, and back
+	long := *m.start.sealed
+	long.dir = strings.Repeat("/a-long-folder-of-sessions", 40) + "/" + filepath.Base(long.dir)
+	m.start.sealed = &long
+	lw, _ := screentest.Drive(t, m, small)
+	assert.NotContains(t, f.viewAt(lw, small), "Manifest")
+	lw, _ = f.press(lw, "pgdown", "pgdown", "pgdown")
+	view = f.viewAt(lw, small)
+	assert.Contains(t, view, "Manifest")
+	assert.Contains(t, view, long.seal.ManifestDigest[:32])
+	assert.Contains(t, view, "back to the plan.", "the end of the page")
+	lw, _ = f.press(lw, "up", "pgup", "pgup", "pgup")
+	assert.Contains(t, f.viewAt(lw, small), "The session is sealed: closed")
 
 	// the values on the screen and printed after it are those of the
 	// manifest, as Verify reads them
