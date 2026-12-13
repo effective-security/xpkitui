@@ -785,13 +785,15 @@ func (m Model) openedSession(msg openedMsg) (Model, tea.Cmd) {
 	m.store.Select(state.KindSession, msg.session.Dir())
 	m, mark := m.marked()
 	m, cmd := m.preflightForm()
-	notice := kit.Notify("Opened the session " + msg.session.Dir() + ": its preflight is next.")
+	// the page shows the whole folder: the notice, one line, names it
+	name := filepath.Base(msg.session.Dir())
+	notice := kit.Notify("Opened the session " + name + ": its preflight is next.")
 	if msg.resumed != nil {
-		notice = kit.Notify("Resumed the session " + msg.session.Dir() + ": its preflight runs again.")
+		notice = kit.Notify("Resumed the session " + name + ": its preflight runs again.")
 	}
 	if msg.attachErr != nil {
 		// one notice: two of them would arrive in any order
-		notice = kit.NotifyError(errors.WithMessage(msg.attachErr, "opened the session "+msg.session.Dir()))
+		notice = kit.NotifyError(errors.WithMessage(msg.attachErr, "opened the session "+name))
 	}
 	return m, tea.Batch(append(cmds, mark, cmd, m.save, m.waitLog(), notice)...)
 }

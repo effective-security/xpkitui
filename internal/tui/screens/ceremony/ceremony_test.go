@@ -447,7 +447,7 @@ func TestWizard(t *testing.T) {
 	// enter writes the plan, which is opened and is the plan in use
 	w, texts := f.press(w, "enter")
 	require.Equal(t, stagePlan, w.(Model).stage, texts)
-	assert.Equal(t, []string{"Saved the plan in " + filepath.Join(f.dir, planName) + ". It is the plan in use."}, texts)
+	assert.Equal(t, []string{"Saved the plan " + planName + ": it is the plan in use."}, texts)
 	assert.FileExists(t, f.planPath())
 	assert.Equal(t, f.planPath(), f.store.Selected(state.KindPlan))
 	assert.Equal(t, f.dir, f.store.Folder(state.KindPlan))

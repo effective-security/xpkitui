@@ -15,6 +15,7 @@ import (
 	"github.com/effective-security/xpkitui/internal/ops"
 	"github.com/effective-security/xpkitui/internal/tui/kit"
 	"github.com/effective-security/xpkitui/internal/tui/screentest"
+	"github.com/effective-security/xpkitui/internal/tuitest"
 )
 
 // allSteps runs every step of the open session from the screen: a step a
@@ -112,7 +113,12 @@ func TestClose(t *testing.T) {
 	require.True(t, ok)
 	assert.Empty(t, mark.Marker, "the header has no marker")
 	assert.Equal(t, []string{"v", "esc"}, helps(w.Keys()))
-	f.goldenStable("sealed_closed", w)
+	// the notice names the session, and the page has its whole folder
+	require.Len(t, texts, 1)
+	assert.Equal(t, "The session "+filepath.Base(m.start.sealed.dir)+" was closed and sealed.", texts[0])
+	wide := tuitest.Plain(w.View(400, large.Height))
+	assert.Contains(t, wide, "Folder       "+m.start.sealed.dir)
+	f.goldenSealed("sealed_closed", w)
 
 	// the values on the screen and printed after it are those of the
 	// manifest, as Verify reads them

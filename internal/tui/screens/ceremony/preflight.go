@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
@@ -42,6 +43,12 @@ const (
 	// checkingText is the busy line of the preflight.
 	checkingText = "Running the checks of the preflight. esc cancels it."
 )
+
+// clockHint is under the time of the preflight. The time is the clock of
+// the machine when the preflight was prepared, which the operator compares
+// with a clock of the room: it does not run.
+var clockHint = fmt.Sprintf("That is when this question was prepared: compare it with a clock of the room, counting the time since. "+
+	"The certificates are dated by this clock, and the answer counts for %d minutes from that time.", int(plan.ClockSkew/time.Minute))
 
 var (
 	againKey   = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "answer again"))
@@ -110,8 +117,8 @@ func (m Model) preflightSpec() form.Spec {
 	}
 	questions := []form.Field{{
 		Key:     clockField,
-		Title:   "The clock of the session says " + survey.Clock.UTC().Format(clockLayout),
-		Hint:    "Compare it with a clock of the room: the certificates are dated by it. The answer counts for five minutes.",
+		Title:   "The clock of this machine said " + survey.Clock.UTC().Format(clockLayout),
+		Hint:    clockHint,
 		Kind:    form.Choice,
 		Options: yesNo("Yes, the time is right"),
 	}}

@@ -33,6 +33,10 @@ const (
 	runningText   = "The step runs. esc cancels it: the step is then recorded as failed."
 	refusedText   = "That is not the word: nothing ran. Type " + ops.ApprovalWord + ", or esc to go back to the session."
 	notPassedText = "The preflight has not passed: the session runs no step until it does."
+	// nextStepText and closeNextText end the notice of a step that is
+	// done: the footer has the notice and not the keys until the next key.
+	nextStepText  = "enter reviews the next step."
+	closeNextText = "enter closes the session."
 	// printTitle heads what Inspect prints of the file a step made.
 	printTitle = "As Inspect prints it"
 )
@@ -366,7 +370,13 @@ func (m Model) ranStep(msg ranStepMsg) (Model, tea.Cmd) {
 	m, mark := m.marked()
 	switch {
 	case msg.err == nil:
-		return m, tea.Batch(mark, kit.Notify("The step "+kit.SanitizeLine(s.ran.ID)+" is done: its checks passed."))
+		// the footer has the notice and not the keys until the next
+		// key: the notice says the one that goes on
+		next := nextStepText
+		if m.allDone() {
+			next = closeNextText
+		}
+		return m, tea.Batch(mark, kit.Notify("The step "+kit.SanitizeLine(s.ran.ID)+" is done: its checks passed. "+next))
 	case msg.result == nil:
 		return m, tea.Batch(mark, notifyUnlessShown(errors.WithMessage(msg.err, "the step did not run"), msg.shown))
 	}

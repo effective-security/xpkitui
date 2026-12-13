@@ -144,7 +144,7 @@ func TestSessionRequest(t *testing.T) {
 	require.NotNil(t, m.start.session, texts)
 	dir := m.start.session.Dir()
 	assert.Equal(t, sessions, filepath.Dir(dir))
-	assert.Equal(t, []string{"Opened the session " + dir + ": its preflight is next."}, texts)
+	assert.Equal(t, []string{"Opened the session " + filepath.Base(dir) + ": its preflight is next."}, texts)
 	assert.Equal(t, dir, f.store.Selected(state.KindSession))
 	assert.Equal(t, sessions, f.store.Folder(state.KindSession))
 	assert.Equal(t, stageForm, m.stage)

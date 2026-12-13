@@ -148,7 +148,7 @@ var onPlan = shows("s starts a request or a signing session")
 // The questions of the preflight of the plan of the tests, which has
 // warnings and is rehearsed.
 const (
-	clockQuestion    = "The clock of the session says"
+	clockQuestion    = "The clock of this machine said"
 	warningsQuestion = "The plan has 3 warnings"
 )
 

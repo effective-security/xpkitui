@@ -317,7 +317,7 @@ func (m Model) sealedSession(msg sealedMsg) (Model, tea.Cmd) {
 	m.stage = stageSealed
 	m, mark := m.marked()
 	return m, tea.Batch(mark,
-		kit.Notify(fmt.Sprintf("The session was %s and sealed: %s", end.outcome, msg.dir)))
+		kit.Notify(fmt.Sprintf("The session %s was %s and sealed.", filepath.Base(msg.dir), end.outcome)))
 }
 
 // keptLines are what the program prints of a session it sealed after the
@@ -340,6 +340,8 @@ func (m Model) sealedLines(width int) []string {
 	}
 	lines := []string{"", " " + m.theme.Title.Render("The session is sealed: "+string(s.outcome)), ""}
 	lines = append(lines, value("Session", filepath.Base(s.dir))...)
+	// the folder the witnesses copy and verify: the notice names it only
+	lines = append(lines, value("Folder", s.dir)...)
 	if s.reason != "" {
 		lines = append(lines, value("Reason", s.reason)...)
 	}

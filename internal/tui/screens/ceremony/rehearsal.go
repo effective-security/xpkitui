@@ -177,7 +177,7 @@ func (m Model) rehearsed(msg rehearsedMsg) (Model, tea.Cmd) {
 	if msg.err != nil {
 		return m, tea.Batch(mark, kit.NotifyError(errors.WithMessage(msg.err, "the rehearsal failed")))
 	}
-	return m, tea.Batch(mark, kit.Notify("Rehearsed the plan: its certificates are in "+filepath.Join(filepath.Dir(msg.path), plan.RehearsalFolder)+"."))
+	return m, tea.Batch(mark, kit.Notify("Rehearsed the plan: its certificates are in the folder "+plan.RehearsalFolder+" next to it."))
 }
 
 // showRehearsal shows the rehearsal next to the open plan, as it is.

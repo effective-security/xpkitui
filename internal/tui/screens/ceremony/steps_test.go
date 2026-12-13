@@ -60,6 +60,23 @@ func (f *fixture) goldenStable(name string, w kit.Workspace) {
 	}
 }
 
+// sealedDir is the folder of a sealed session in its golden files.
+const sealedDir = "/ceremony/sessions"
+
+// goldenSealed compares the page of a sealed session with a golden file
+// at both sizes. The page draws the whole folder of the session, on as many
+// lines as it needs: the folder of the test, whose length differs from
+// machine to machine, is put in its place before it is drawn.
+func (f *fixture) goldenSealed(name string, w kit.Workspace) {
+	f.t.Helper()
+	m := w.(Model)
+	require.NotNil(f.t, m.start.sealed)
+	sealed := *m.start.sealed
+	sealed.dir = sealedDir + "/" + filepath.Base(sealed.dir)
+	m.start.sealed = &sealed
+	f.goldenStable(name, m)
+}
+
 // passedSession opens a session on the plan of the fixture and passes its
 // preflight: a request session, or a signing session that takes a request
 // session of the plan, run to its seal before.
@@ -157,7 +174,7 @@ func TestStepsRequest(t *testing.T) {
 	w, msgs = f.typeWord(w, "Approve")
 	texts, failed = screentest.Notices(msgs)
 	require.False(t, failed, texts)
-	assert.Equal(t, []string{"The step root is done: its checks passed."}, texts)
+	assert.Equal(t, []string{"The step root is done: its checks passed. " + nextStepText}, texts)
 	mark, ok := screentest.Session(msgs)
 	require.True(t, ok)
 	assert.Equal(t, kit.MarkerRequest, mark.Marker)
@@ -197,9 +214,14 @@ func TestStepsRequest(t *testing.T) {
 		require.False(t, failed, texts)
 		require.Equal(t, stageResult, w.(Model).stage)
 		mark, _ = screentest.Session(msgs)
+		next := nextStepText
 		if i == len(ids)-2 {
 			assert.Equal(t, "every step done", mark.Step)
+			next = closeNextText
 		}
+		// the notice is in the place of the keys: it says the one that
+		// goes on
+		assert.Equal(t, []string{"The step " + id + " is done: its checks passed. " + next}, texts)
 	}
 	assert.Equal(t, 3, strings.Count(transcript(t, w), `"type":"approval"`))
 	assert.Equal(t, []string{"enter", "a", "esc", "ctrl+l", "up/down"}, helps(w.Keys()))

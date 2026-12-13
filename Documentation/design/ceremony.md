@@ -710,8 +710,12 @@ Built in M6.3 (`internal/tui/screens/ceremony`, `session.go`,
 - **The session opens** with that check of the plan and with its rehearsal
   when the rehearsal is of the plan as it is; the tool and the machine are
   read for its evidence. Then the form of the preflight asks for the
-  operator and the witnesses, the confirmation of the time shown in UTC,
-  the acknowledgments the session needs (warnings, no rehearsal, keys
+  operator and the witnesses, the confirmation of the time shown in UTC
+  (the clock of the machine when the question was prepared, at the open
+  and again for each new answer after a failed preflight, which the
+  operator compares with a clock of the room and the time since; M6.9
+  found that a time shown as "the clock says" was read as a clock that
+  runs), the acknowledgments the session needs (warnings, no rehearsal, keys
   with a planned label), and the digest of each request from outside the
   plan.
 - **The result** lists every check with pass or FAIL and what it found,

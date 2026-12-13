@@ -198,7 +198,7 @@ func TestFaultEveryPoint(t *testing.T) {
 			require.Equal(t, stageResult, m.stage)
 			assert.Contains(t, f.view(w), errFault.Error())
 			w, texts = f.approved(w)
-			assert.Equal(t, []string{"The step root is done: its checks passed."}, texts)
+			assert.Equal(t, []string{"The step root is done: its checks passed. " + nextStepText}, texts)
 			assert.Equal(t, evidence.StepDone, w.(Model).start.steps.list[0].State)
 		})
 	}
@@ -241,7 +241,7 @@ func TestAbort(t *testing.T) {
 	w, msgs := f.typeWord(w, "the HSM does not answer")
 	notices, failed := screentest.Notices(msgs)
 	require.False(t, failed, notices)
-	assert.Equal(t, []string{"The session was aborted and sealed: " + dir}, notices)
+	assert.Equal(t, []string{"The session " + filepath.Base(dir) + " was aborted and sealed."}, notices)
 	mark, ok := screentest.Session(msgs)
 	require.True(t, ok)
 	assert.Empty(t, mark.Marker, "the header has no session")
@@ -254,7 +254,7 @@ func TestAbort(t *testing.T) {
 	assert.Contains(t, view, "The session is sealed: aborted")
 	assert.Contains(t, view, "the HSM does not answer")
 	assert.Contains(t, view, m.start.sealed.seal.ManifestDigest)
-	f.goldenStable("sealed_aborted", w)
+	f.goldenSealed("sealed_aborted", w)
 
 	g, err := evidence.Look(dir)
 	require.NoError(t, err)
@@ -280,7 +280,7 @@ func TestResume(t *testing.T) {
 	armed := f.faulty()
 	w := f.passedSession(false)
 	w, texts := f.approved(w)
-	require.Equal(t, []string{"The step root is done: its checks passed."}, texts)
+	require.Equal(t, []string{"The step root is done: its checks passed. " + nextStepText}, texts)
 	s := w.(Model).start.session.(session)
 	dir := s.Dir()
 
@@ -320,7 +320,7 @@ func TestResume(t *testing.T) {
 	w, msgs := f.pressed(w, "enter")
 	notices, failed := screentest.Notices(msgs)
 	require.False(t, failed, notices)
-	assert.Equal(t, []string{"Resumed the session " + dir + ": its preflight runs again."}, notices)
+	assert.Equal(t, []string{"Resumed the session " + filepath.Base(dir) + ": its preflight runs again."}, notices)
 	m = w.(Model)
 	require.NotNil(t, m.start.resumed)
 	assert.Equal(t, "l1_ca", m.start.resumed.Interrupted)
@@ -335,7 +335,7 @@ func TestResume(t *testing.T) {
 	// the key the step made, so it makes another, and the first stays left
 	// over
 	w, texts = f.approved(w)
-	assert.Equal(t, []string{"The step l1_ca is done: its checks passed."}, texts)
+	assert.Equal(t, []string{"The step l1_ca is done: its checks passed. " + nextStepText}, texts)
 	assert.Contains(t, records(t, dir), string(evidence.TypeResume))
 	assert.Len(t, w.(Model).start.leftOver, 1)
 
