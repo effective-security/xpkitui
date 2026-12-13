@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,10 @@ import (
 const wizardTitle = "New plan"
 
 // The keys of the values of the form of the wizard.
+// descriptionText starts the hint of the description, before what an empty
+// one is.
+const descriptionText = "One line about the ceremony. Empty: "
+
 const (
 	fieldFolder       = "folder"
 	fieldName         = "name"
@@ -245,6 +250,10 @@ func (m Model) wizardForm(answers form.Values) form.Model {
 	if m.store.Selected(state.KindCrypto) == "" {
 		whereDefault = whereMemory
 	}
+	descriptionHint := descriptionText + "what the template makes, of the organization."
+	if info.Example {
+		descriptionHint = descriptionText + "the one of the example."
+	}
 
 	pages := []form.Page{
 		{
@@ -272,7 +281,7 @@ func (m Model) wizardForm(answers form.Values) form.Model {
 				{
 					Key:   fieldDescription,
 					Title: "Description",
-					Hint:  "One line about the ceremony. Empty: what the template makes, of the organization.",
+					Hint:  descriptionHint,
 					Value: value(fieldDescription, ""),
 				},
 				{
@@ -323,6 +332,19 @@ func (m Model) wizardForm(answers form.Values) form.Model {
 				},
 			},
 		},
+	}
+
+	if info.Example {
+		// the example has its own prefix, subjects and keys: the plan,
+		// where the keys are, and the provider of each key
+		for i := range pages {
+			pages[i].Fields = slices.DeleteFunc(pages[i].Fields, func(f form.Field) bool {
+				return f.Key == fieldPrefix || f.Key == fieldOrganization || f.Key == fieldCountry
+			})
+		}
+		pages = slices.DeleteFunc(pages, func(p form.Page) bool { return len(p.Fields) == 0 })
+		pages = append(pages, m.exampleProviders(info, defaults, value))
+		return m.wizardSpec(info, pages)
 	}
 
 	for i, ca := range info.CAs {
@@ -426,6 +448,37 @@ func (m Model) wizardForm(answers form.Values) form.Model {
 		})
 	}
 
+	return m.wizardSpec(info, pages)
+}
+
+// exampleProviders is the page of the form of the example: the provider
+// of the key of each CA. value returns the answer to start with.
+func (m Model) exampleProviders(info plan.TemplateInfo, defaults *plan.NewPlanRequest, value func(name, initial string) string) form.Page {
+	var fields []form.Field
+	for i, ca := range info.CAs {
+		start := plan.ProviderDefault
+		if defaults != nil && i < len(defaults.CAs) {
+			start = defaults.CAs[i].Provider
+		}
+		field := form.Field{
+			Key:   caField(i, partProvider),
+			Title: ca.Title + ": provider",
+			Value: value(caField(i, partProvider), start),
+		}
+		if i == 0 {
+			field.Hint = "default, or a provider of the configuration: its manufacturer, or manufacturer/model. " +
+				"Keys in memory have default only. On the fixtures of xpkitui the CAs below the root are in AWSKMS/kms1."
+		}
+		fields = append(fields, field)
+	}
+	return form.Page{
+		Title:  info.Title + ": the provider of each key",
+		Fields: fields,
+	}
+}
+
+// wizardSpec returns the form of the wizard with its pages.
+func (m Model) wizardSpec(info plan.TemplateInfo, pages []form.Page) form.Model {
 	return form.New(m.theme, form.Spec{
 		ID:    wizardID,
 		Title: wizardTitle + ": " + info.Title,
@@ -463,6 +516,14 @@ func planRequest(info plan.TemplateInfo, values form.Values) (*plan.NewPlanReque
 	req.Crypto = provider.InMemory
 	if values[fieldWhere] != whereMemory {
 		req.Crypto = values[fieldCrypto]
+	}
+	if info.Example {
+		// the example takes no prefix, subject or key: they are its own,
+		// and the request refuses them
+		for i := range req.CAs {
+			req.CAs[i].Provider = values[caField(i, partProvider)]
+		}
+		return req, nil
 	}
 	for i, ca := range info.CAs {
 		if i >= len(req.CAs) {
@@ -613,7 +674,8 @@ func (m Model) templateLines(width int) []string {
 	lines = append(lines, "")
 	return append(lines, m.theme.HintLines(
 		"enter chooses. The wizard asks for the names, the keys and where they are, shows the files of the plan and their check, "+
-			"and writes nothing before you say so. It writes no configuration of a provider: that is made in Providers.", width)...)
+			"and writes nothing before you say so. It writes no configuration of a provider: that is made in Providers. "+
+			"i says what each field of a plan is.", width)...)
 }
 
 // fileText draws the lines of a file of a draft. The text is of the

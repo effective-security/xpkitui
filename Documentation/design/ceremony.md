@@ -256,9 +256,10 @@ call too, so a key the provider could not identify is found by it.
 
 Templates built into the program fill a new plan: "root and two issuing
 levels" (the `trustyca` hierarchy), "issuing CA under an existing root",
-"root only", and "request for an external CA", which has requests and no
-signings. The wizard asks for the names and providers and writes the plan,
-the CSR profiles and the CA configuration.
+"root only", "request for an external CA", which has requests and no
+signings, and "the example, with a comment on each field", the plan of
+`etc/dev/ceremony` as it is. The wizard asks for the names and providers
+and writes the plan, the CSR profiles and the CA configuration.
 
 | Template     | Entries                                                                                                                                 | Certificate profiles     |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
@@ -266,6 +267,7 @@ the CSR profiles and the CA configuration.
 | `issuing-ca` | Request and signing `issuing_ca`, with `issuer: {cert, key}`; the bundle `cabundle`                                                     | `ISSUING_CA`             |
 | `root`       | Root `root`                                                                                                                             | `ROOT`                   |
 | `request`    | Request `ca`; no signing, no bundle and no `ca_config`                                                                                  | None                     |
+| `example`    | The plan of `etc/dev/ceremony`: root `root`; requests and signings `l1` and `l2`; the bundle `cabundle`                                 | `ROOT`, `L1_CA`, `L2_CA` |
 
 Read from `internal/ceremony` on 2026-12-10 (`template.go`, `draft.go`):
 
@@ -326,6 +328,22 @@ Read from `internal/ceremony` on 2026-12-10 (`template.go`, `draft.go`):
   machine and run on another. What is written is what was checked: a
   draft whose files or folder were changed after the check is refused.
 
+- **The example.** The template `example` writes the example of
+  `etc/dev/ceremony`, which the program carries (a copy in
+  `internal/ceremony/example` that a test keeps the same), with its
+  comments: one above every field, and one after an entry for a field the
+  example does not use, as `field: what it does`. Its first paragraph,
+  about the fixtures of the module, is replaced by one about the example.
+  The wizard asks for the folder, the name, the description, where the
+  keys are and the provider of each key, and sets them in the YAML
+  without losing a comment; the rest (the prefix `dev_`, the subjects,
+  the key labels, the keys and validities, the profiles) is the
+  example's, changed in its files once it is written. Any other answer
+  is refused.
+- **What each field is.** The same comments are the help of a plan on
+  the screen (`plan.Help`): the comment above a key says what it is, and
+  a test checks that every field of the schema of a plan has one.
+
 The wizard is in the Ceremony workspace since 2026-12-12 (PLAN.md, M6.1):
 a page of the form for the plan, the subject, where the keys are, each CA
 and a CA from outside the plan; the draft is shown with every file and its
@@ -333,7 +351,9 @@ check, and written when the operator says so. An answer loses what cannot
 be drawn as it is typed, as in every form. A template is tested with a
 plan that passes the lint, whose certificates are made in memory by the
 preview of the profiles ([DESIGN.md](DESIGN.md), section 7.2), and, since
-M5.5, that is rehearsed.
+M5.5, that is rehearsed. `i` on the start page, a plan, the list of
+templates and a draft shows what each field of a plan is, with its value
+in the example (M6.10); `esc` goes back to where it was shown from.
 
 ### Plan lint
 

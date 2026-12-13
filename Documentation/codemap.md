@@ -182,6 +182,7 @@ the parity test of `ops`, a `_test.go` file.
 | The keys a KMS makes, as far as it is known without asking it                                                                                               | `internal/ceremony/support.go`                                                                             | `keySupport`, `linter.supported`                                                                                                                                                                                                                 |
 | The files of a plan and the plan digest                                                                                                                     | `internal/evidence/listing.go`, `internal/ceremony/lint.go`                                                | `evidence.File`, `Listing`, `Digest`, `Report.Files`, `Report.Digest`, `linter.files`                                                                                                                                                            |
 | The templates of a new plan, and the answers a plan is made from                                                                                            | `internal/ceremony/template.go`                                                                            | `Template`, `Templates`, `TemplateInfo`, `NewPlan`, `NewPlanRequest`, `NewCA`, `NewPlanRequest.Validate`, `specs`, `slot`, `ErrNoTemplate`                                                                                                       |
+| The example plan in the program, what each field of a plan is, and the template of the example | `internal/ceremony/example.go`, `internal/ceremony/example/` | `Help`, `PlanHelp`, `PlanField`, `TemplateExample`, `exampleFiles`, `builder.example`, `replaceIntro`, `commentText`, `NewPlanRequest.validateExample` |
 | What the CSR profile of a root or a request is checked as, from its plan | `internal/ceremony/lint.go` | `Report.RequestUse` (`linter.uses`) |
 | A new plan before it is written: its files, the copies of the files it needs, its check, the save                                                           | `internal/ceremony/draft.go`, `lint.go`                                                                    | `NewDraft`, `Draft`, `DraftFile`, `Draft.Save`, `Draft.seal`, `openMade`, `writeInto`, `takeBack`, `ErrNotCopied`, `builder`, `scalar`, `lintFiles`                                                                                              |
 | The two types of a session: the steps of a plan in its order, review, run with the approval, checks, failure, retry, abort, close | `internal/ceremony/engine.go`, `request.go`, `signing.go` | `Options`, `Step`, `Review`, `Result`, `NewRequestSession`, `RequestSession`, `NewSigningSession`, `SigningSession`, `core`, `core.Ended`, `ErrNotSealed`, `Options.Fault`, `PointApproval`, `PointStart`, `PointRun`, `PointFiles`, `PointChecks`, `PointFinish`, `ErrStepOrder`, `ErrEnded`, `ErrCheck`, `ErrPlanBlocked` |
@@ -248,7 +249,8 @@ the parity test of `ops`, a `_test.go` file.
 | The forms of Inspect: filter, Validate, issuer, save                                                                                                        | `internal/tui/screens/inspect/forms.go`                                                                    | `Model.filterForm`, `validateForm`, `validateRequest`, `issuerForm`, `caForm`, `saveForm`, `saveRequest`                                                                                                                                         |
 | CSR Profiles workspace: the open file, its findings and its text, the kind and the use, read-only files                                                         | `internal/tui/screens/profiles/profiles.go`, `view.go`                                                     | `New`, `Options`, `Options.ReadOnly`, the stages, `describe`, `check`, `Model.open`, `Model.recheck`, `Model.refuse`, `Model.fileLines`, `Model.textLines`                                                                                       |
 | Ceremony workspace: the plan in use, open a plan, its entries and findings, the links into CSR Profiles | `internal/tui/screens/ceremony/ceremony.go`, `view.go` | `New`, `Options`, `Model.lint`, `Model.linted`, `Model.link`, `rowsOf`, `Model.planLines` |
-| The wizard of a new plan: the templates, the form, the request, the draft and its save | `internal/tui/screens/ceremony/wizard.go` | `Model.wizardForm`, `planRequest`, `parseValidity`, `Model.submitted`, `Model.draftLines`, `Model.written` |
+| The wizard of a new plan: the templates, the form, the request, the draft and its save | `internal/tui/screens/ceremony/wizard.go` | `Model.wizardForm`, `Model.exampleProviders`, `planRequest`, `parseValidity`, `Model.submitted`, `Model.draftLines`, `Model.written` |
+| The page of the fields of a plan in the Ceremony workspace | `internal/tui/screens/ceremony/help.go` | `fieldsKey`, `Model.showHelp`, `Model.helpLines`, `Model.helpOffered`, `wrapped` |
 | The rehearsal in the Ceremony workspace: the run, the preview of each step, the comparison with the rehearsal before | `internal/tui/screens/ceremony/rehearsal.go` | `Model.rehearse`, `rehearsalJob.run`, `Model.rehearsed`, `Model.steps`, `Model.rehearsalLines`, `previewWindow` |
 | The start of a session in the Ceremony workspace: its type, entries, inputs and folder, the modules and PINs of its providers, the load and the open | `internal/tui/screens/ceremony/session.go` | `Model.setup`, `Model.entries`, `Model.chosen`, `Model.setupKey`, `describeSession`, `Model.providerSpec`, `openJob.run`, `Model.openedSession`, `Model.setupLines` |
 | The preflight in the Ceremony workspace: the form, the answers, the checks and what fails | `internal/tui/screens/ceremony/preflight.go` | `Model.preflightSpec`, `participants`, `answersOf`, `Model.submittedPreflight`, `Model.checked`, `Model.checkLines` |
@@ -1080,7 +1082,9 @@ provider; a session loads the providers of its plan with
   `inmem`), one page for each CA (common name, key algorithm and size, with
   the sizes of `ops.KeySizes`, provider, key label, and the validity of a
   CA whose certificate the plan makes), and the files of a CA from outside
-  the plan for a template that has one. `Spec.Validate` is
+  the plan for a template that has one. The template of the example
+  (`TemplateInfo.Example`) has no prefix and no subject page, and one page
+  with the provider of each key (`Model.exampleProviders`). `Spec.Validate` is
   `planRequest(...).Validate()`, so the form and `plan.NewDraft` agree; a
   validity is years, days or a duration of Go (`parseValidity`). The
   defaults are the ones of `plan.NewPlan`.
@@ -1095,6 +1099,14 @@ provider; a session loads the providers of its plan with
   it. The plan that was written is opened and is the plan in use. `esc`,
   or an error of the draft or of the save, shows the form again with the
   answers.
+- **The fields of a plan** (`help.go`). `i` on the start page, an open
+  plan, the list of templates and a draft shows what each field of a plan
+  is (`Model.showHelp`, `stageHelp`): `plan.Help`, read once in `Update`
+  from the example in the program, drawn by `Model.helpLines` with the
+  value of each field in the example; it scrolls, and `esc` goes back to
+  where it was shown from. No file is read. A plan under the page is
+  checked again when the workspace is shown (`Model.checkedWhenShown`),
+  and the page stays.
 - The workspace is a `kit.Typist` in the form and in the location line of
   the browser, and a `kit.Modal` in the form only: the list of templates
   and the review of a draft leave `tab` and the digits to the bar, as the
@@ -1866,12 +1878,23 @@ Bubble Tea.
   digest. Because a PIN is taken out before, the digest says nothing about
   the PIN.
 - A new plan is made from a template (`template.go`). `specs` are the
-  four of ceremony.md, section 4, in the order they are offered in
+  five of ceremony.md, section 4, in the order they are offered in
   (`Templates`, `TemplateInfo`): `TemplateHierarchy` (`root`, `l1_ca`,
   `l2_ca` and the bundle `cabundle`), `TemplateIssuingCA` (`issuing_ca`,
-  signed by a CA that is not in the plan), `TemplateRoot` and
+  signed by a CA that is not in the plan), `TemplateRoot`,
   `TemplateRequest` (`ca`: a request and no signing, so no CA
-  configuration). A `slot` is a CA of a template: its ID, its profile
+  configuration) and `TemplateExample`, the example of etc/dev/ceremony as
+  it is (`exampleFiles`, embedded from `internal/ceremony/example`, which
+  `TestExampleFiles` keeps the same as etc/dev/ceremony): `builder.example`
+  puts its own first paragraph in the place of the one about etc/dev,
+  sets the name, the description, the crypto and the provider of each key
+  with `pkiconf.EditFile`, so that every comment stays, and copies its CA
+  configuration and CSR profiles; `NewPlanRequest.validateExample` refuses
+  any other answer. `Help` reads the comments of the example into a
+  `PlanHelp`: the comment above a key, or above the item of a list for its
+  first key, says what the field is, and a comment after an entry of the
+  form `field: what it does` says it of a field the example does not use;
+  `TestHelpCoversThePlan` compares the fields with the schema of `Plan`. A `slot` is a CA of a template: its ID, its profile
   (`ROOT`, `L1_CA`, `L2_CA`, `ISSUING_CA`) with its path length, its
   issuer, and the key and the validity it gets when nothing else is
   asked: ML-DSA 65 for a root and ML-DSA 44 below it, as `trustyca` has

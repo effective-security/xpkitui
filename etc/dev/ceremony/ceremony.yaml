@@ -1,7 +1,9 @@
 # An example of a ceremony plan: a root CA and two issuing CAs below it,
 # with the root on the SoftHSM token and the issuing CAs in AWS KMS (the
 # local-kms emulator). How to run it is in etc/dev/README.md; the rules of a
-# plan are in Documentation/design/ceremony.md, section 4.
+# plan are in Documentation/design/ceremony.md, section 4. Every field has a
+# comment above it. A field this plan does not use is in a comment after the
+# entry it belongs to, as "field: what it does".
 #
 # A plan is a folder: this file, ceremony.yaml, and every file it names,
 # with paths relative to this folder. A ceremony runs the plan in two
@@ -14,9 +16,10 @@
 # and a log, sealed at its end. `xpkitui ceremony verify <folder>...` checks
 # them later.
 
-# The version of the schema of the plan.
+# The version of the schema of the plan: 1.
 version: 1
-# A part of the names of the folders of the sessions, and of the reports.
+# A part of the names of the folders of the sessions, and of the reports:
+# letters, digits, _ and -.
 name: dev-ca
 # A line that says what the ceremony makes.
 description: The root and the two issuing CAs of the development PKI
@@ -26,23 +29,29 @@ description: The root and the two issuing CAs of the development PKI
 # "inmem" is the provider that keeps its keys in memory, for a test: each
 # key is then written in plain to its file.
 crypto: crypto.yaml
-# The certificate profiles that the roots and the signings name.
+# The certificate profiles that the roots and the signings name. A plan
+# with requests and no root or signing, for a CA outside it to sign, has
+# none.
 ca_config: ca-config.yaml
 
+# How the files a session writes are named.
 output:
-  # Starts the name of every file a session writes: the root writes
-  # dev_root.pem (its certificate), dev_root.csr and dev_root.key (the
-  # pkcs11: URI of its key, never the key).
+  # Starts the name of every file a session writes: with dev_, the root
+  # writes dev_root.pem (its certificate), dev_root.csr and dev_root.key
+  # (the pkcs11: URI of its key, never the key).
   prefix: dev_
 
+# What a session may do besides its steps.
 options:
-  # Without it a session asks no address on the network (no CRL, OCSP or
-  # certificate of an issuer).
+  # true lets a session ask addresses on the network (a CRL, an OCSP
+  # response, the certificate of an issuer); false asks none.
   network: false
 
 # Each root is one step of the request session, approved as one: its key is
 # created and signs its own certificate.
 roots:
+  # The ID of the entry, which names its files and is the issuer of the
+  # signings it signs: letters, digits, _ and -.
   - id: root
     # Where the key is created: "default", the manufacturer of a provider
     # of the crypto configuration (AWSKMS), or the manufacturer and the
@@ -56,13 +65,19 @@ roots:
     key_label: dev_root*
     # The certificate profile of the CA configuration.
     profile: ROOT
+    # san: replaces the subject alternative names of the CSR profile.
 
 # Each request is one step of the request session: a key and the
 # certificate request it signs. The signing with the same id signs it.
 requests:
+  # The ID of the entry, which names its files and the signing that signs
+  # its request.
   - id: l1
+    # Where the key is created, as for a root.
     provider: AWSKMS/kms1
+    # The subject and the key of the request.
     csr_profile: csr/l1_ca.yaml
+    # The label of the key in its provider, as for a root.
     key_label: dev_l1*
   - id: l2
     provider: AWSKMS/kms1
@@ -73,15 +88,21 @@ requests:
     # file; it is refused for the key of a CA.
 
 # Each signing is one step of the signing session, approved as one: the
-# request of the same id (or a request from outside the plan, csr: <file>)
-# signed by its issuer.
+# request of the same id, or a request from outside the plan, signed by its
+# issuer.
 signings:
+  # The ID of the entry, which names its certificate, and of the request of
+  # the plan it signs.
   - id: l1
     # A root or another signing of the plan, or a CA that is not in the
     # plan: issuer: {cert: <file of its certificate>, key: <file with the
     # pkcs11: URI of its key>}.
     issuer: root
+    # The certificate profile of the CA configuration.
     profile: L1_CA
+    # csr: the file of a request from outside the plan, whose key was made
+    # elsewhere, signed in the place of a request of the plan.
+    # san: replaces the subject alternative names of the request.
   - id: l2
     issuer: l1
     profile: L2_CA
@@ -92,5 +113,7 @@ signings:
 # A bundle is a file with the certificates of several signings, in this
 # order. It needs no key and no approval.
 bundles:
+  # The ID of the bundle, which names its file.
   - id: cabundle
+    # The IDs of the signings whose certificates it has, in their order.
     certs: [l2, l1]

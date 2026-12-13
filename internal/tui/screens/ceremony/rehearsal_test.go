@@ -38,7 +38,7 @@ func TestRehearsal(t *testing.T) {
 	f := newFixture(t)
 	w := f.made()
 	assert.Contains(t, f.view(w), "Rehearsal  none")
-	assert.Equal(t, []string{"enter", "h", "s", "l", "up/down", "c", "r", "esc"}, helps(w.Keys()))
+	assert.Equal(t, []string{"enter", "h", "s", "l", "up/down", "c", "r", "i", "esc"}, helps(w.Keys()))
 	_, texts := f.press(w, "v")
 	assert.Equal(t, []string{noRehearsal}, texts)
 
@@ -84,7 +84,7 @@ func TestRehearsal(t *testing.T) {
 	w, _ = f.press(w, "esc")
 	assert.Equal(t, stagePlan, w.(Model).stage)
 	assert.Contains(t, f.view(w), "Rehearsal  of this plan")
-	assert.Equal(t, []string{"enter", "h", "v", "s", "l", "up/down", "c", "r", "esc"}, helps(w.Keys()))
+	assert.Equal(t, []string{"enter", "h", "v", "s", "l", "up/down", "c", "r", "i", "esc"}, helps(w.Keys()))
 
 	// v shows the rehearsal that is there, without a comparison
 	w, _ = f.press(w, "v")

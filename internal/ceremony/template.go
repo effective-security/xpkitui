@@ -33,6 +33,10 @@ const (
 	// TemplateRequest is the key and the certificate request of a CA that
 	// somebody else signs: a plan with a request and no signing.
 	TemplateRequest Template = "request"
+	// TemplateExample is the example of etc/dev/ceremony as it is, with a
+	// comment on each field: a root and two issuing CAs. Only its names,
+	// where the keys are and the provider of each key are asked.
+	TemplateExample Template = "example"
 )
 
 // The key algorithms and the validities of the templates.
@@ -117,6 +121,10 @@ type templateSpec struct {
 	// bundle are the IDs of the certificates of the CA bundle, in its
 	// order; none for a plan without one.
 	bundle []string
+	// example says that the plan is the example (exampleFiles), and not
+	// written from the slots: a slot is an entry of the example, of which
+	// only the provider is asked.
+	example bool
 }
 
 // The certificate profiles of the templates.
@@ -219,6 +227,39 @@ var specs = []templateSpec{
 			},
 		},
 	},
+	{
+		name:        TemplateExample,
+		title:       "The example, with a comment on each field",
+		description: "The example plan of xpkitui as it is: a root and two issuing CAs, and a comment on each field that says what it is. Its subjects, keys and labels are those of the example: change them in its files once it is written",
+		example:     true,
+		// the entries of the example, with the keys of its CSR profiles
+		slots: []slot{
+			{
+				id:      "root",
+				title:   "Root CA",
+				root:    true,
+				profile: profileRoot,
+				algo:    algoMLDSA,
+				size:    sizeRootKey,
+			},
+			{
+				id:      "l1",
+				title:   "Level 1 CA",
+				profile: profileL1,
+				issuer:  "root",
+				algo:    algoMLDSA,
+				size:    sizeCAKey,
+			},
+			{
+				id:      "l2",
+				title:   "Level 2 CA",
+				profile: profileL2,
+				issuer:  "l1",
+				algo:    algoMLDSA,
+				size:    sizeCAKey,
+			},
+		},
+	},
 }
 
 // specOf returns a template by its name.
@@ -257,6 +298,10 @@ type TemplateInfo struct {
 	// reference of a CA that exists (NewPlanRequest.IssuerCert and
 	// IssuerKey).
 	ExistingIssuer bool
+	// Example says that the plan is the example as it is: a request
+	// takes its folder, name, description and providers, and the provider
+	// of each CA, and nothing else (TemplateExample).
+	Example bool
 }
 
 // info returns the description of a template.
@@ -265,6 +310,7 @@ func (s *templateSpec) info() TemplateInfo {
 		Template:    s.name,
 		Title:       s.title,
 		Description: s.description,
+		Example:     s.example,
 	}
 	for _, sl := range s.slots {
 		info.CAs = append(info.CAs, TemplateCA{
@@ -365,7 +411,7 @@ func NewPlan(name Template) (*NewPlanRequest, error) {
 			KeySize:  sl.size,
 			Provider: ProviderDefault,
 		}
-		if sl.signed() {
+		if sl.signed() && !spec.example {
 			ca.Expiry = sl.expiry
 		}
 		req.CAs = append(req.CAs, ca)
@@ -441,6 +487,9 @@ func (r *NewPlanRequest) Validate() error {
 	case r.Prefix != "" && (!prefixPattern.MatchString(r.Prefix) || len(r.Prefix) > maxName):
 		return errors.Errorf("the prefix starts the names of files: %s, at most %d", prefixForm, maxName)
 	}
+	if spec.example {
+		return r.validateExample(spec)
+	}
 	for _, text := range []struct {
 		what     string
 		value    string
@@ -458,14 +507,8 @@ func (r *NewPlanRequest) Validate() error {
 		return errors.New("the country is its two capital letters, as US, or empty")
 	}
 
-	if r.Crypto != provider.InMemory {
-		if r.Crypto == "" {
-			return errors.Errorf("where the keys are is required: the path of a crypto configuration or of a token configuration, or %s",
-				provider.InMemory)
-		}
-		if err := checkSource("the configuration of the providers", r.Crypto); err != nil {
-			return err
-		}
+	if err := r.checkCrypto(); err != nil {
+		return err
 	}
 
 	if len(r.CAs) != len(spec.slots) {
@@ -493,6 +536,57 @@ func (r *NewPlanRequest) Validate() error {
 	case r.IssuerCert != "" || r.IssuerKey != "":
 		return errors.Errorf("the template %q has no CA that is not in the plan: it takes no certificate and no key reference of one",
 			string(r.Template))
+	}
+	return nil
+}
+
+// checkCrypto reports where the keys are when it is no place a plan can
+// name: neither provider.InMemory nor the absolute path of a file.
+func (r *NewPlanRequest) checkCrypto() error {
+	if r.Crypto == provider.InMemory {
+		return nil
+	}
+	if r.Crypto == "" {
+		return errors.Errorf("where the keys are is required: the path of a crypto configuration or of a token configuration, or %s",
+			provider.InMemory)
+	}
+	return checkSource("the configuration of the providers", r.Crypto)
+}
+
+// exampleAnswerText is the error for an answer the template of the example
+// does not take.
+const exampleAnswerText = "the example has its own %s: they are changed in its files once it is written"
+
+// validateExample reports a request of the template of the example that
+// takes more than its names, where the keys are and the provider of each
+// CA.
+func (r *NewPlanRequest) validateExample(spec *templateSpec) error {
+	switch {
+	case r.Prefix != "":
+		return errors.Errorf(exampleAnswerText, "prefix")
+	case r.Organization != "" || r.Country != "":
+		return errors.Errorf(exampleAnswerText, "subjects")
+	case r.IssuerCert != "" || r.IssuerKey != "":
+		return errors.Errorf("the template %q has no CA that is not in the plan: it takes no certificate and no key reference of one",
+			string(r.Template))
+	}
+	if err := checkText("the description", r.Description, false); err != nil {
+		return err
+	}
+	if err := r.checkCrypto(); err != nil {
+		return err
+	}
+	if len(r.CAs) != len(spec.slots) {
+		return errors.Errorf("the template %q has %d CAs, and the request %d", string(r.Template), len(spec.slots), len(r.CAs))
+	}
+	for i, ca := range r.CAs {
+		sl := spec.slots[i]
+		if err := checkText("the provider of the "+sl.title, ca.Provider, true); err != nil {
+			return err
+		}
+		if ca.CommonName != "" || ca.KeyLabel != "" || ca.KeyAlgo != sl.algo || ca.KeySize != sl.size || ca.Expiry != 0 {
+			return errors.Errorf(exampleAnswerText, "subjects, keys, labels and validities")
+		}
 	}
 	return nil
 }
@@ -533,6 +627,10 @@ func (c NewCA) validate(sl slot) error {
 func (r *NewPlanRequest) complete(spec *templateSpec) *NewPlanRequest {
 	out := *r
 	out.CAs = slices.Clone(r.CAs)
+	if spec.example {
+		// the example has its own description, prefix, subjects and labels
+		return &out
+	}
 	if out.Description == "" {
 		out.Description = fmt.Sprintf("%s of %s", spec.made, out.Organization)
 	}

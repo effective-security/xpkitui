@@ -86,6 +86,8 @@ const (
 	// closed, and stageVerified what a verification found.
 	stageClose
 	stageVerified
+	// stageHelp says what each field of a plan is.
+	stageHelp
 )
 
 var (
@@ -238,6 +240,8 @@ type Model struct {
 
 	// wizard is the state of the new plan.
 	wizard wizard
+	// planHelp is the page of the fields of a plan.
+	planHelp planHelp
 	// form is the form that is shown: of the wizard, of the providers of
 	// a session, or of its preflight.
 	form form.Model
@@ -380,7 +384,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 
 	case kit.ShownMsg:
 		m.inUse = m.store.Selected(state.KindPlan)
-		if (m.stage == stagePlan || m.stage == stageRehearsal) && !m.reading && m.busy == "" && m.report != nil {
+		if m.checkedWhenShown() && !m.reading && m.busy == "" && m.report != nil {
 			// a file of the plan may have been changed in another
 			// workspace: the plan is checked again each time it is shown
 			return m.lint(m.report.Path)
@@ -547,6 +551,15 @@ func (m Model) linted(msg lintedMsg) (Model, tea.Cmd) {
 	if msg.seq != m.seq {
 		return m, nil
 	}
+	if m.stage == stageHelp {
+		// the plan under the page of the fields was checked again: the
+		// page stays, over the plan as it is now
+		m.stage = m.planHelp.back
+		var cmd tea.Cmd
+		m, cmd = m.linted(msg)
+		m.planHelp.back, m.stage = m.stage, stageHelp
+		return m, cmd
+	}
 	m.reading = false
 	if msg.err != nil {
 		if (m.stage == stagePlan || m.stage == stageRehearsal) && m.report != nil && m.report.Path == msg.path {
@@ -611,7 +624,12 @@ func (m Model) typed(msg tea.Msg) (Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if key.Matches(press, fieldsKey) && m.helpOffered() {
+		return m.showHelp()
+	}
 	switch m.stage {
+	case stageHelp:
+		return m.helpKeyPressed(press)
 	case stageStep:
 		return m.stepKeyPressed(press)
 	case stageResult:
@@ -806,12 +824,15 @@ func (m Model) Keys() []key.Binding {
 	case stageBrowse:
 		return m.browser.Keys()
 	case stageTemplate:
-		return []key.Binding{chooseKey, moveKey, backKey}
+		return []key.Binding{chooseKey, moveKey, fieldsKey, backKey}
 	case stageDraft:
-		if m.wizard.draft == nil || m.wizard.draft.Report.BlocksRehearsal() {
+		if m.wizard.draft == nil {
 			return []key.Binding{formBackKey, scrollKey}
 		}
-		return []key.Binding{writeKey, formBackKey, scrollKey}
+		if m.wizard.draft.Report.BlocksRehearsal() {
+			return []key.Binding{formBackKey, scrollKey, fieldsKey}
+		}
+		return []key.Binding{writeKey, formBackKey, scrollKey, fieldsKey}
 	case stagePlan:
 		keys := []key.Binding{linkKey}
 		if m.report.Plan != nil && !m.report.BlocksRehearsal() {
@@ -826,7 +847,7 @@ func (m Model) Keys() []key.Binding {
 		if m.report.Plan != nil {
 			keys = append(keys, listKey)
 		}
-		return append(keys, moveKey, caKey, reloadKey, backKey)
+		return append(keys, moveKey, caKey, reloadKey, fieldsKey, backKey)
 	case stageSetup:
 		return m.setupKeys()
 	case stageChecks:
@@ -843,6 +864,8 @@ func (m Model) Keys() []key.Binding {
 		return m.closeKeys()
 	case stageVerified:
 		return []key.Binding{backKeyEsc, scrollKey}
+	case stageHelp:
+		return []key.Binding{backKey, scrollKey}
 	case stageSessions:
 		return m.sessionsKeys()
 	case stageRehearsal:
@@ -859,7 +882,31 @@ func (m Model) Keys() []key.Binding {
 		return append(keys, planKey)
 	}
 	if m.inUse == "" {
-		return []key.Binding{newKey, browseKey}
+		return []key.Binding{newKey, browseKey, fieldsKey}
 	}
-	return []key.Binding{openKey, browseKey, newKey}
+	return []key.Binding{openKey, browseKey, newKey, fieldsKey}
+}
+
+// checkedWhenShown reports whether the stage shows a plan that is checked
+// again each time the workspace is shown: a plan, its rehearsal, and the
+// page of the fields shown from either.
+func (m Model) checkedWhenShown() bool {
+	at := m.stage
+	if at == stageHelp {
+		at = m.planHelp.back
+	}
+	return at == stagePlan || at == stageRehearsal
+}
+
+// helpOffered reports whether the page of the fields of a plan is offered
+// now: on the start page, an open plan, the list of templates and the
+// draft of a new plan, where a plan is read or made.
+func (m Model) helpOffered() bool {
+	switch m.stage {
+	case stageStart, stagePlan, stageTemplate:
+		return true
+	case stageDraft:
+		return m.wizard.draft != nil
+	}
+	return false
 }
