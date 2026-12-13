@@ -210,6 +210,12 @@ func (b Browser) Init() tea.Cmd {
 	return b.load(b.dir, b.opts.Focus)
 }
 
+// ID returns the ID of the browser: a workspace with more than one tells
+// by it which one a message is for.
+func (b Browser) ID() string {
+	return b.opts.ID
+}
+
 // Dir returns the folder the browser is in.
 func (b Browser) Dir() string {
 	return b.dir

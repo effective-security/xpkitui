@@ -1302,8 +1302,11 @@ signings:
 				assert.Len(t, report.Findings, 1, text(report.Findings))
 			}
 			for _, finding := range report.Findings {
-				assert.NotContains(t, finding.String(), "4711", "%s", finding)
-				assert.NotContains(t, finding.String(), "5d2c", "%s", finding)
+				// the folder of the test is random, and can have the
+				// digits of the PIN in its name
+				said := strings.ReplaceAll(finding.String(), f.dir, "<dir>")
+				assert.NotContains(t, said, "4711", "%s", finding)
+				assert.NotContains(t, said, "5d2c", "%s", finding)
 			}
 			assert.Equal(t, c.redacted, f.redacted, "the redactor has the PIN as it is written and as it reads")
 

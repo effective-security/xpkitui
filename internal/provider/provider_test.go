@@ -822,3 +822,41 @@ func TestNoRedactor(t *testing.T) {
 	assert.True(t, Ref{}.IsDefault())
 	assert.False(t, Ref{Manufacturer: softHSM}.IsDefault())
 }
+
+// TestGeneration counts the changes of the open session: each Open, and
+// each Close that closed one.
+func TestGeneration(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	session, gen := f.manager.Current()
+	assert.Nil(t, session)
+	assert.Zero(t, gen)
+	require.NoError(t, f.manager.Close())
+	_, gen = f.manager.Current()
+	assert.Zero(t, gen, "nothing was closed")
+
+	plan := f.inspect(Source{Config: InMemory})
+	opened, err := f.manager.Open(ctx, plan, plan.Confirm())
+	require.NoError(t, err)
+	session, gen = f.manager.Current()
+	assert.Same(t, opened, session)
+	assert.Equal(t, 1, gen)
+
+	// another Open closes the one before, and opens its own
+	_, err = f.manager.Open(ctx, plan, plan.Confirm())
+	require.NoError(t, err)
+	_, gen = f.manager.Current()
+	assert.Equal(t, 3, gen)
+
+	// an Open that fails closed the one before all the same
+	_, err = f.manager.Open(ctx, &Plan{}, Answers{})
+	require.Error(t, err)
+	_, gen = f.manager.Current()
+	assert.Equal(t, 3, gen, "an Open refused before it starts changes nothing")
+
+	require.NoError(t, f.manager.Close())
+	session, gen = f.manager.Current()
+	assert.Nil(t, session)
+	assert.Equal(t, 4, gen)
+}

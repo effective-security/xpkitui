@@ -60,9 +60,11 @@ type Manager struct {
 
 	// gate serializes Open and Close.
 	gate sync.Mutex
-	// mu guards session.
+	// mu guards session and generation.
 	mu      sync.Mutex
 	session *Session
+	// generation counts the changes of session.
+	generation int
 }
 
 // New returns a Manager with no session.
@@ -124,6 +126,16 @@ func (m *Manager) Session() *Session {
 	return m.session
 }
 
+// Current returns the open session, or nil, and its generation: the number
+// of the changes of the session so far, each Open and each Close that
+// closed one. Two workspaces that open and close the one session of the
+// program tell the newer change from an older one by it (kit.ProviderMsg).
+func (m *Manager) Current() (*Session, int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.session, m.generation
+}
+
 // Provider returns the provider ref names in the open session; the zero Ref
 // is the default one. Without a session the error is ErrNoSession.
 func (m *Manager) Provider(ref Ref) (cryptoprov.Provider, error) {
@@ -145,6 +157,9 @@ func (m *Manager) close() error {
 	m.mu.Lock()
 	session := m.session
 	m.session = nil
+	if session != nil {
+		m.generation++
+	}
 	m.mu.Unlock()
 
 	if session == nil {
@@ -228,6 +243,7 @@ func (m *Manager) Open(ctx context.Context, plan *Plan, answers Answers) (_ *Ses
 	}
 	m.mu.Lock()
 	m.session = session
+	m.generation++
 	m.mu.Unlock()
 
 	logger.KV(xlog.NOTICE,

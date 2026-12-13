@@ -245,6 +245,10 @@ func run(cfg config) int {
 				// a rehearsal keeps the secrets of the run out of the log
 				// of its sessions
 				Redactor: log.redactor,
+				// a session loads the providers of its plan in the place of
+				// the ones the Providers workspace opened
+				Manager: manager,
+				Machine: readMachine,
 			}),
 			providers.New(theme, providers.Options{
 				Store:    store,

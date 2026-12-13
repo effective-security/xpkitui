@@ -1,0 +1,17 @@
+
+ A session of test-ca
+
+   Session    request: makes the keys, their requests, and the roots
+   Folder     <dir>
+   Providers  inmem
+   Rehearsal  none
+
+ Entries
+   Run   Kind      ID          Where
+ > yes   root      root        default
+   yes   request   l1_ca       default
+   yes   request   l2_ca       default
+
+ space says whether an entry runs; a session offers only the entries of its type. t switches between a request session
+ and a signing session. f picks the folder the session is made in. enter loads the providers of the plan, in the place
+ of the ones the program has open, and opens the session: its preflight is next.

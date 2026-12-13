@@ -808,3 +808,51 @@ func TestPINIsNotKept(t *testing.T) {
 		assert.Zero(t, f.hsm.Logins())
 	})
 }
+
+// TestOpenedElsewhere: another workspace opens the providers of the program
+// (the Ceremony workspace, for a session). What is shown is read again
+// when this workspace is shown, and a message of an older change is not.
+func TestOpenedElsewhere(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	w := f.workspace()
+	w, out := f.press(w, "m")
+	_, ok := screentest.Provider(out)
+	require.True(t, ok)
+	_, before := f.manager.Current()
+	assert.Equal(t, before, w.(Model).session.generation)
+
+	// an old message changes nothing
+	w, _ = screentest.Drive(t, w, kit.ProviderMsg{Text: "old", Seq: before})
+	assert.False(t, w.(Model).stale)
+
+	// the providers are closed elsewhere
+	require.NoError(t, f.manager.Close())
+	_, after := f.manager.Current()
+	w, _ = screentest.Drive(t, w, kit.ProviderMsg{Seq: after})
+	assert.True(t, w.(Model).stale)
+	assert.True(t, w.(Model).session.open, "nothing is read before the workspace is shown")
+	w, msgs := screentest.Drive(t, w, kit.ShownMsg{})
+	assert.False(t, w.(Model).stale)
+	assert.False(t, w.(Model).session.open)
+	assert.Equal(t, after, w.(Model).session.generation)
+	text, ok := screentest.Provider(msgs)
+	require.True(t, ok)
+	assert.Empty(t, text)
+
+	// shown again, nothing is read
+	_, msgs = screentest.Drive(t, w, kit.ShownMsg{})
+	_, ok = screentest.Provider(msgs)
+	assert.False(t, ok)
+}
+
+func TestHeader(t *testing.T) {
+	t.Parallel()
+	assert.Empty(t, Header(nil))
+	assert.Equal(t, "inmem (inmem, local)", Header([]provider.Info{{
+		Ref:     provider.Ref{Manufacturer: "inmem"},
+		Type:    cryptoprov.ProviderTypeInMemory,
+		Region:  cryptoprov.RegionLocal,
+		Default: true,
+	}}))
+}

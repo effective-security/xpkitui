@@ -195,6 +195,30 @@ func (r *Report) BlocksRehearsal() bool {
 	})
 }
 
+// ErrPlanChanged is a plan whose files are not what they were when it was
+// checked: what was decided on the check holds only for those files.
+var ErrPlanChanged = errors.New("a file of the plan changed since it was checked")
+
+// Recheck checks the plan of r again, and returns the new report. It is
+// ErrPlanChanged, with the new report, when the plan digest is not the one
+// of r, or when either has none: then a file was not read, or changed
+// since r was made. What is read between r and a Recheck that passes was
+// read from the files of r, unless a file was changed and changed back in
+// that time.
+func Recheck(r *Report, opts LintOptions) (*Report, error) {
+	if r == nil {
+		return nil, errors.Wrap(ErrPlanBlocked, "the plan was not read")
+	}
+	again, err := Lint(r.Path, opts)
+	if err != nil {
+		return nil, err
+	}
+	if r.Digest == "" || again.Digest != r.Digest {
+		return again, errors.Wrapf(ErrPlanChanged, "%s", r.Path)
+	}
+	return again, nil
+}
+
 // Lint checks the plan at path, which is the file of a plan or its
 // folder: the keys, the rules of ceremony.md, section 4, and every file
 // the plan names with the rules of pkiconf, each alone and together with

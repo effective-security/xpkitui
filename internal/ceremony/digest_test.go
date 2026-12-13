@@ -189,3 +189,44 @@ func TestPINThatIsNotTakenOut(t *testing.T) {
 	assert.Contains(t, finding.Suggestion, "file:<path>")
 	assert.Contains(t, f.redacted, literalPIN)
 }
+
+// TestRecheck: a check again of a plan whose files are the same passes,
+// and one whose token configuration, crypto configuration or plan file
+// changed since is ErrPlanChanged, with the new report.
+func TestRecheck(t *testing.T) {
+	t.Parallel()
+	f := newPlan(t)
+	report := f.lint()
+	require.NotEmpty(t, report.Digest)
+	opts := LintOptions{Now: f.now}
+
+	again, err := Recheck(report, opts)
+	require.NoError(t, err)
+	assert.Equal(t, report.Digest, again.Digest)
+
+	for _, name := range []string{softHSMFile, cryptoFile, PlanFile} {
+		before := f.read(name)
+		f.write(name, before+"# changed\n")
+		changed, err := Recheck(report, opts)
+		require.ErrorIs(t, err, ErrPlanChanged, name)
+		require.NotNil(t, changed)
+		assert.NotEqual(t, report.Digest, changed.Digest, name)
+		f.write(name, before)
+	}
+
+	// a report without a digest holds for no files
+	blank := *report
+	blank.Digest = ""
+	_, err = Recheck(&blank, opts)
+	require.ErrorIs(t, err, ErrPlanChanged)
+
+	// no report is no plan
+	_, err = Recheck(nil, opts)
+	require.ErrorIs(t, err, ErrPlanBlocked)
+
+	// a plan file that is gone is the error of the check
+	require.NoError(t, os.Remove(f.path(PlanFile)))
+	_, err = Recheck(report, opts)
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, ErrPlanChanged)
+}

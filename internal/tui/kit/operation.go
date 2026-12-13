@@ -74,13 +74,16 @@ type ProviderMsg struct {
 	// Text names the default provider; empty when no provider is open. It
 	// is sanitized when it is drawn.
 	Text string
-	// Seq is the number of the change. Commands return in any order: the
-	// root model keeps the text with the highest number.
+	// Seq is the number of the change: the generation of the provider
+	// manager (provider.Manager.Current), which every workspace that opens
+	// or closes the providers of the program gives. Commands return in any
+	// order: the root model keeps the text with the highest number.
 	Seq int
 }
 
 // SetProvider returns the command that tells which provider is in use.
-// seq is the number of the change, which grows with every one.
+// seq is the number of the change, the generation of the provider manager,
+// which grows with every one.
 func SetProvider(text string, seq int) tea.Cmd {
 	return func() tea.Msg { return ProviderMsg{Text: text, Seq: seq} }
 }

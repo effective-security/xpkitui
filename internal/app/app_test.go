@@ -312,3 +312,15 @@ func TestRunProfiles(t *testing.T) {
 	assert.Contains(t, screen, "[6 CSR Profiles]")
 	assert.Contains(t, screen, "Open a CSR profile or a CA configuration")
 }
+
+// TestReadMachine checks that a session records what the program is, with
+// the providers of its build, and the machine.
+func TestReadMachine(t *testing.T) {
+	t.Parallel()
+	tool, host, err := readMachine()
+	require.NoError(t, err)
+	assert.NotEmpty(t, tool.SHA256)
+	assert.NotEmpty(t, tool.Go)
+	assert.Contains(t, tool.Providers, "inmem")
+	assert.NotEmpty(t, host.Hostname)
+}
