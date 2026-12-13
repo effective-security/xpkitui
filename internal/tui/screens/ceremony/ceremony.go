@@ -143,6 +143,11 @@ type Options struct {
 	// line then. Without both the pane has no line.
 	Log     LogSource
 	Context context.Context
+	// Keep gets the lines the program prints after the screen ends: the
+	// values the witnesses keep of a session that was sealed. The close
+	// gives them before its result is shown, so that a quit at once does
+	// not lose them. Without it they are only on the screen.
+	Keep func(lines []string)
 	// Network is the switch of the runner of the program: it is off while
 	// a session of a plan without network is open, so that no workspace
 	// fetches then (ceremony.md, "Network").
@@ -181,6 +186,7 @@ type Model struct {
 	machine  func() (evidence.Tool, evidence.Host, error)
 	attach   func(log io.Writer, stdout, stderr *os.File) (func(), error)
 	network  *ops.NetworkSwitch
+	keep     func(lines []string)
 	// logSource has the lines of the log, and ctx ends with the program.
 	logSource LogSource
 	ctx       context.Context
@@ -268,6 +274,7 @@ func New(theme kit.Theme, opts Options) Model {
 		machine:   machine,
 		attach:    opts.Attach,
 		network:   opts.Network,
+		keep:      opts.Keep,
 		logSource: opts.Log,
 		ctx:       opts.Context,
 		base:      opts.Dir,

@@ -984,7 +984,10 @@ Built in M6.6 (`internal/tui/screens/ceremony/close.go`):
   the terminal when it ends, after the screen, in the form of
   `ceremony verify`:
   `The request session of <plan> was closed and sealed: <folder>`,
-  `  Transcript head: <hex>`, `  Manifest digest: <hex>`.
+  `  Transcript head: <hex>`, `  Manifest digest: <hex>`. The seal keeps
+  these lines before its page is shown, so that a quit right after it
+  loses none of them (M6.8, which found that a message to the root model
+  could come after the quit).
 - `v` on that page, or on a sealed session of the list of the sessions,
   verifies it on the screen as `ceremony verify` does without `--crypto`,
   with the sessions a signing session took from that are next to it.
