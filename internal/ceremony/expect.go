@@ -191,6 +191,13 @@ func sanNames[IP, URI fmt.Stringer](dns []string, ips []IP, uris []URI, emails [
 // differences lists the fields of two shapes that differ, by their names
 // in ExpectFile: "subject: rehearsed `a`, made `b`".
 func differences(want, got any) []string {
+	return changes(want, got, "rehearsed", "made")
+}
+
+// changes lists the fields of two shapes that differ, by their names in
+// ExpectFile, with the words of the one before and of the one after:
+// "subject: was `a`, is `b`".
+func changes(want, got any, before, after string) []string {
 	fields := func(v any) map[string]json.RawMessage {
 		out := map[string]json.RawMessage{}
 		data, err := json.Marshal(v)
@@ -219,7 +226,7 @@ func differences(want, got any) []string {
 	}
 	for _, name := range names {
 		if !bytes.Equal(w[name], g[name]) {
-			out = append(out, fmt.Sprintf("%s: rehearsed %s, made %s", name, shown(w[name]), shown(g[name])))
+			out = append(out, fmt.Sprintf("%s: %s %s, %s %s", name, before, shown(w[name]), after, shown(g[name])))
 		}
 	}
 	return out
@@ -231,19 +238,11 @@ func parseExpect(data []byte, r *Report) (*Expect, error) {
 	if r == nil || r.Plan == nil || r.Digest == "" {
 		return nil, errors.Wrap(ErrPlanBlocked, "the plan was not read")
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	var e Expect
-	if err := dec.Decode(&e); err != nil {
-		return nil, errors.Wrapf(ErrNotRehearsed, "%s cannot be read: %s", ExpectFile, err.Error())
-	}
-	// one value, and nothing after it but white space
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, errors.Wrapf(ErrNotRehearsed, "%s has more than one value", ExpectFile)
+	e, err := decodeExpect(data)
+	if err != nil {
+		return nil, err
 	}
 	switch {
-	case e.Version != ExpectVersion:
-		return nil, errors.Wrapf(ErrNotRehearsed, "%s has the version %d, and %d is read", ExpectFile, e.Version, ExpectVersion)
 	case e.Plan != r.Plan.Name:
 		return nil, errors.Wrapf(ErrNotRehearsed, "the rehearsal is of the plan %q", e.Plan)
 	case e.PlanDigest != r.Digest:
@@ -254,7 +253,7 @@ func parseExpect(data []byte, r *Report) (*Expect, error) {
 		if en.kind == KindBundle {
 			continue
 		}
-		want := expected(&e, en.id, en.kind)
+		want := expected(e, en.id, en.kind)
 		switch {
 		case want == nil:
 			return nil, errors.Wrapf(ErrNotRehearsed, "the rehearsal has no %s %q", en.kind, en.id)
@@ -262,6 +261,25 @@ func parseExpect(data []byte, r *Report) (*Expect, error) {
 			en.kind != KindRequest && want.Certificate == nil:
 			return nil, errors.Wrapf(ErrNotRehearsed, "the rehearsal of %s %q is not whole", en.kind, en.id)
 		}
+	}
+	return e, nil
+}
+
+// decodeExpect reads ExpectFile of any plan: one value of the version
+// this program reads, with no field it does not know.
+func decodeExpect(data []byte) (*Expect, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var e Expect
+	if err := dec.Decode(&e); err != nil {
+		return nil, errors.Wrapf(ErrNotRehearsed, "%s cannot be read: %s", ExpectFile, err.Error())
+	}
+	// one value, and nothing after it but white space
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.Wrapf(ErrNotRehearsed, "%s has more than one value", ExpectFile)
+	}
+	if e.Version != ExpectVersion {
+		return nil, errors.Wrapf(ErrNotRehearsed, "%s has the version %d, and %d is read", ExpectFile, e.Version, ExpectVersion)
 	}
 	return &e, nil
 }

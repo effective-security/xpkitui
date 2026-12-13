@@ -52,6 +52,9 @@ const (
 	pasteTooLarge = "The pasted text is larger than 1 MiB. Save it to a file and open the file."
 	noCRLText     = "The certificate names no CRL distribution point."
 	noOCSPText    = "The certificate names no OCSP responder."
+	// busyText is said when another workspace hands over a file and the
+	// workspace does not take it
+	busyText = "Inspect is reading a file, running an operation or asking a question: finish it, then open the file again."
 )
 
 // stage is what the workspace shows.
@@ -112,6 +115,21 @@ type options struct {
 	extensions bool
 	// issuer is the file an OCSP response is verified with.
 	issuer string
+}
+
+// openMsg is a file another workspace hands over (Open).
+type openMsg struct {
+	path string
+}
+
+// Open returns the command that opens a file in the Inspect workspace, as
+// another workspace hands it over: the Ceremony workspace with a
+// certificate of a rehearsal. The file is read as a picked one, and the
+// view of the workspace takes its place. The workspace does not take it
+// while it reads a file, runs an operation, or shows a form or a question:
+// it says so.
+func Open(path string) tea.Cmd {
+	return kit.Show(title, openMsg{path: path})
 }
 
 // openedMsg is the view of an input that was read.
@@ -485,6 +503,12 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 
 	case openedMsg:
 		return m.opened(msg)
+
+	case openMsg:
+		if m.busy != "" || m.reading || m.stage == stageForm || m.stage == stageConfirm {
+			return m, kit.Notify(busyText)
+		}
+		return m.open(ops.Input{Path: msg.path}, options{})
 
 	case previewMsg:
 		if msg.seq == m.preview.seq && msg.path == m.preview.path {

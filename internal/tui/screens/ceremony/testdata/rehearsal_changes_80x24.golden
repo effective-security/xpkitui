@@ -1,0 +1,24 @@
+   Folder     <dir>/test-ca/rehearsal
+   State      of this plan
+   Earlier    3 entries differ
+
+ Steps
+   Kind      ID          Certificate                           Since the earlier
+   root      root        test-ca_root.pem
+ > request   l1_ca       request only                          changed
+   request   l2_ca       request only
+   signing   l1_ca       test-ca_l1_ca.pem                     changed
+   signing   l2_ca       test-ca_l2_ca.pem                     changed
+   bundle    cabundle    test-ca_cabundle.pem
+
+ request "l1_ca"
+   Subject    C=US, O=Example, CN=Example Level 1 CA, changed
+   Key        ML-DSA 44
+   Names      (none)
+   Extensions (none)
+ The request session makes the key and this request; the signing session signs
+ it.
+
+ Since the earlier rehearsal
+ request subject: was `"C=US, O=Example, CN=Example Level 1 CA"`, is `"C=US,
+ O=Example, CN=Example Level 1 CA, changed"`

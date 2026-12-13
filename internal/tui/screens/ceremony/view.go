@@ -142,11 +142,17 @@ func (m Model) View(width, height int) string {
 	case stagePlan:
 		all, at := m.planLines(width)
 		lines = window(all, at, height)
+	case stageRehearsal:
+		all, at, end := m.rehearsalLines(width)
+		lines = previewWindow(all, at, end, height)
 	default:
 		lines = m.startLines(width)
 	}
 	if m.reading && m.stage != stageBrowse {
 		lines = append(lines, "", " "+m.theme.Muted.Render("Reading..."))
+	}
+	if m.busy {
+		lines = append(lines, "", " "+m.theme.Warn.Render(rehearsingTxt))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -239,7 +245,11 @@ func (m Model) planHead(width int) []string {
 	default:
 		check += "  " + m.theme.OK.Render("ready to be rehearsed and run")
 	}
-	return append(lines, m.labeled("Check", check))
+	lines = append(lines, m.labeled("Check", check))
+	if report.Plan != nil {
+		lines = append(lines, m.labeled("Rehearsal", m.rehearsalState(m.found, m.findErr)))
+	}
+	return lines
 }
 
 // placeIn returns the place of a finding: its file relative to the

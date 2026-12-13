@@ -6,6 +6,7 @@
    CA config  ca-config.yaml
    Digest     a48350a9c77a21c285be4c076178179ee45fbc5db7b0a1f4653ba5c38855b7a4
    Check      3 warnings  ready to be rehearsed and run
+   Rehearsal  none
 
  Entries
    Kind      ID          Where                Profile     File
@@ -21,4 +22,3 @@
             memory of the program, so the key of this CA is written to a file
             in plain
             a provider with a token or a KMS for a ceremony that is not a test
-   warning  ceremony.yaml:33  request "l1_ca": provider inmem keeps its keys in

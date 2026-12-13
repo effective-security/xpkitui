@@ -242,6 +242,9 @@ func run(cfg config) int {
 				Store:  store,
 				Dir:    lookDir,
 				Redact: func(secret string) { log.redactor.Add(secret) },
+				// a rehearsal keeps the secrets of the run out of the log
+				// of its sessions
+				Redactor: log.redactor,
 			}),
 			providers.New(theme, providers.Options{
 				Store:    store,

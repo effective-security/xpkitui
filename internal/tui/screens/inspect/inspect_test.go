@@ -857,3 +857,47 @@ func hostile(t *testing.T, w *pkitest.World) []byte {
 	)
 	return pkitest.PEM(evil, w.CA)
 }
+
+// A file that another workspace hands over is opened as a picked one. What
+// the operator has open is not dropped for it.
+func TestOpen(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, wide)
+	msgs := tuitest.Run(Open(f.path(caFile)))
+	require.Len(t, msgs, 1)
+	show, ok := msgs[0].(kit.ShowMsg)
+	require.True(t, ok, "%T", msgs[0])
+	assert.Equal(t, title, show.Title)
+
+	// before the workspace was shown, as the root model gives it: shown,
+	// then the file
+	m := New(kit.NewTheme(false), Options{
+		Store:  f.store,
+		Runner: f.runner,
+		Dir:    f.dir,
+	})
+	w, msgs := screentest.Drive(t, m, f.size, kit.ShownMsg{}, show.Msg)
+	texts, failed := screentest.Notices(msgs)
+	require.False(t, failed, texts)
+	assert.Equal(t, stageView, w.(Model).stage)
+	assert.Equal(t, f.path(caFile), w.(Model).input.Path)
+
+	// a view is replaced by the file
+	w, _ = screentest.Drive(t, w, show.Msg)
+	assert.Equal(t, stageView, w.(Model).stage)
+
+	// not while a file is read, an operation runs or a form is open
+	for name, busy := range map[string]func(Model) Model{
+		"reading": func(m Model) Model { m.reading = true; return m },
+		"busy":    func(m Model) Model { m.busy = opValidate; return m },
+		"form":    func(m Model) Model { m.stage = stageForm; return m },
+		"confirm": func(m Model) Model { m.stage = stageConfirm; return m },
+	} {
+		before := busy(f.opened(chainFile).(Model))
+		after, cmd := before.Update(show.Msg)
+		msgs := tuitest.Run(cmd)
+		texts, _ := screentest.Notices(msgs)
+		assert.Equal(t, []string{busyText}, texts, name)
+		assert.Equal(t, f.path(chainFile), after.(Model).input.Path, name)
+	}
+}

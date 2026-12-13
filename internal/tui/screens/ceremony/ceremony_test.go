@@ -55,6 +55,8 @@ type fixture struct {
 	dir   string
 	store *state.Store
 	size  tea.WindowSizeMsg
+	// scratch is where the sessions of a rehearsal are made.
+	scratch string
 
 	mu       sync.Mutex
 	redacted []string
@@ -69,8 +71,12 @@ func newFixture(t *testing.T) *fixture {
 		dir:   filepath.Join(base, "plans"),
 		store: state.New(filepath.Join(base, state.FileName)),
 		size:  large,
+		// the sessions of a rehearsal are made and removed in the
+		// folder of the test
+		scratch: filepath.Join(base, "scratch"),
 	}
 	require.NoError(t, os.Mkdir(f.dir, 0o700))
+	require.NoError(t, os.Mkdir(f.scratch, 0o700))
 	return f
 }
 
@@ -85,7 +91,8 @@ func (f *fixture) options() Options {
 			defer f.mu.Unlock()
 			f.redacted = append(f.redacted, secret)
 		},
-		Now: func() time.Time { return testNow },
+		Now:     func() time.Time { return testNow },
+		Scratch: f.scratch,
 	}
 }
 
@@ -536,7 +543,7 @@ func TestPlan(t *testing.T) {
 	f := newFixture(t)
 	w := f.made()
 	m := w.(Model)
-	assert.Equal(t, []string{"enter", "up/down", "c", "r", "esc"}, helps(m.Keys()))
+	assert.Equal(t, []string{"enter", "h", "up/down", "c", "r", "esc"}, helps(m.Keys()))
 	assert.False(t, m.Modal())
 	f.golden("plan", w)
 
