@@ -224,6 +224,9 @@ func softHSMChild(dir, stage string) int {
 		return 4
 	}
 
+	// as Main does: a trace the environment of the test names would have
+	// the PIN, outside the folder that is scanned
+	untraced := untraced()
 	var screen screenBuffer
 	seen := &frames{keep: true}
 	input := &operator{screen: seen, steps: steps, patience: time.Minute, done: make(chan struct{})}
@@ -235,6 +238,7 @@ func softHSMChild(dir, stage string) int {
 			return terminal{in: input, out: &screen, release: func() {}}, nil
 		},
 		harden:    disableCoreDumps,
+		untraced:  untraced,
 		statePath: filepath.Join(dir, state.FileName),
 		logBase:   filepath.Join(dir, logsPrefix+stage),
 		redirect:  true,

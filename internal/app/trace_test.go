@@ -59,6 +59,21 @@ func TestTraceNotice(t *testing.T) {
 	assert.Equal(t, "TEA_DEBUG not used: a trace would have what is typed", traceNotice([]string{"TEA_DEBUG"}, nil))
 }
 
+// TestMainUntraces: Main removes the variables of a trace before anything
+// else, a command that opens no terminal too.
+func TestMainUntraces(t *testing.T) {
+	// not parallel: the environment belongs to the process
+	for _, name := range traceEnv {
+		t.Setenv(name, "1")
+	}
+	var out, errOut bytes.Buffer
+	assert.Equal(t, exitOK, Main([]string{"xpkitui", "--help"}, &out, &errOut), errOut.String())
+	for _, name := range traceEnv {
+		_, set := os.LookupEnv(name)
+		assert.False(t, set, name)
+	}
+}
+
 // TestUntraced shows what TEA_TRACE does to a run, and that Main takes it
 // away: the program of the screen writes every key typed to the file it
 // names, a PIN as well.
