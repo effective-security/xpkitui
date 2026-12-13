@@ -19,6 +19,7 @@ import (
 	plan "github.com/effective-security/xpkitui/internal/ceremony"
 	"github.com/effective-security/xpkitui/internal/evidence"
 	"github.com/effective-security/xpkitui/internal/filekind"
+	"github.com/effective-security/xpkitui/internal/ops"
 	"github.com/effective-security/xpkitui/internal/provider"
 	"github.com/effective-security/xpkitui/internal/state"
 	"github.com/effective-security/xpkitui/internal/tui/form"
@@ -87,6 +88,8 @@ type session interface {
 	LeftOver() []evidence.Key
 	Abort(reason string) (evidence.Seal, error)
 	Close(ctx context.Context) (evidence.Seal, error)
+	// Decide records a decision of the operator between the steps.
+	Decide(step, prompt, answer string) error
 }
 
 // start is a session: what the operator chose for it, and the session once
@@ -559,6 +562,7 @@ func (m Model) openSession(answers provider.Answers) (Model, tea.Cmd) {
 		manager:   m.manager,
 		machine:   m.machine,
 		attach:    m.attach,
+		network:   m.network,
 		log:       m.logSource,
 		providers: m.start.providers,
 		answers:   answers,
@@ -598,6 +602,7 @@ type openJob struct {
 	manager   *provider.Manager
 	machine   func() (evidence.Tool, evidence.Host, error)
 	attach    func(log io.Writer, stdout, stderr *os.File) (func(), error)
+	network   *ops.NetworkSwitch
 	log       LogSource
 	providers *provider.Plan
 	answers   provider.Answers
@@ -694,6 +699,12 @@ func (j openJob) run(ctx context.Context, seq int) tea.Msg {
 	}
 	msg.session, msg.survey = s, survey
 	msg.list, msg.detach, msg.leftOver = s.Steps(), detach, s.LeftOver()
+	if !report.Plan.Options.Network {
+		// no workspace fetches while the session is open. The open is
+		// never dropped as late: busy keeps the sequence number until it
+		// arrives, so the seal of the session turns the network on again
+		j.network.SetOff(true)
+	}
 	return msg
 }
 

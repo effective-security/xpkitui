@@ -188,8 +188,15 @@ sequenceDiagram
   context and quits; it does not wait for a library that does not return.
 - Log records reach the UI through `Program.Send`, batched (one message per
   50 ms at most), so a burst of DEBUG lines cannot starve key presses.
-- A message filter (`tea.WithFilter`) passes operator decisions (confirm,
-  cancel, choice) to the transcript when a ceremony session is open.
+- The decisions of the operator in an open ceremony session (a result
+  confirmed, an approval declined, a question cancelled) go to its
+  transcript from the Ceremony workspace, which knows what was asked and
+  orders the record before what the decision starts. A message filter
+  (`tea.WithFilter`) sees keys, not decisions, and is not used for it
+  (ceremony.md, "Decisions").
+- While a session of a plan without network is open, the runner of the
+  workspaces refuses its fetches too (`ops.NetworkSwitch`), so that no
+  workspace reaches the network beside the session.
 
 ### 3.3 Provider sessions
 
@@ -1381,7 +1388,7 @@ it is the proxy in About.
 |                 | `--extensions`                | `x` on a certificate view                                                                                                                                              |
 |                 | `--out`                       | Save (`s`) on the view: the certificates the filter leaves, in PEM                                                                                                     |
 | `cert validate` | `<cert>`, `--ca`, `--root`    | The certificate under the cursor of a view, with the others of its file; the files of the CAs and of the roots in the form of Validate; system roots when no root file |
-|                 | `--revocation`, `--with-aia`  | Choices of the form of Validate, off at first; a ceremony session will turn them off (M6.7)                                                                            |
+|                 | `--revocation`, `--with-aia`  | Choices of the form of Validate, off at first; refused while a ceremony session of a plan without network is open (`ops.NetworkSwitch`)                                                                            |
 |                 | `--proxy`                     | The proxy in About                                                                                                                                                     |
 |                 | `--out`                       | Save (`s`) on the result: the chain without its root                                                                                                                   |
 | `crl info`      | `<in>`                        | Inspect: file or paste                                                                                                                                                 |

@@ -232,7 +232,10 @@ func run(cfg config) int {
 	// one runner for the workspaces: its operations share the session
 	// the lines the screen asks to print after it ends
 	afterExit := &kept{}
-	runner := ops.New(manager, ops.Options{})
+	// one runner for the workspaces; its fetches are off while a session of
+	// a plan without network is open
+	network := &ops.NetworkSwitch{}
+	runner := ops.New(manager, ops.Options{Network: network})
 	model := tui.New(tui.Options{
 		Version:  current.Build,
 		Theme:    theme,
@@ -263,6 +266,7 @@ func run(cfg config) int {
 				Attach:  log.sessions.attach,
 				Log:     log.capture,
 				Context: ctx,
+				Network: network,
 			}),
 			providers.New(theme, providers.Options{
 				Store:    store,

@@ -666,7 +666,13 @@ What the implementation adds to the preflight:
   session, as a step reads it.
 - **Network**: a session of a plan without network has a runner whose
   `FetchCRL`, `FetchOCSP`, and `ValidateCert` with AIA or revocation are
-  refused (`ops.ErrOffline`). A KMS is still reached for its keys.
+  refused (`ops.ErrOffline`). A KMS is still reached for its keys. The
+  runner of the other workspaces is turned off as well
+  (`ops.NetworkSwitch`) from the open of such a session to its seal: a
+  fetch or a Validate with AIA or revocation in Inspect is refused with
+  the same error meanwhile. A session that stays open, unsealed, keeps it
+  off until the program ends, and so does one whose end was recorded and
+  whose seal failed, until it is sealed again.
 - **A rehearsal** has no operator: its sessions run without a preflight.
 
 ### The screen
@@ -722,8 +728,31 @@ Built in M6.3 (`internal/tui/screens/ceremony`, `session.go`,
   step and `enter` reviews it (section "A step"). The header has the
   marker of the session (`REQUEST` or `SIGNING`), the plan and the step,
   and `REHEARSAL` while a rehearsal runs.
-- What this screen does not do yet: record the confirmation of a result
-  as a decision (M6.7).
+- **Decisions** (M6.7, `decisions.go`): what the operator decides
+  between the steps is a `decision` record of the transcript, with the
+  step it is about. Its prompt and answer are texts of the program, and
+  the label of the key a destroy asks for: what the operator typed is
+  never recorded, so that a PIN typed in the wrong field does not reach
+  the evidence. The confirmation of a result is the first act of the
+  review it starts: a review whose record failed does not start, and the
+  next one records it again. A decision that starts nothing is recorded
+  in a command, and an error of it is shown. A session whose end is
+  recorded records no decision.
+
+  | Prompt             | Answer                                     | When                                                          |
+  |--------------------|--------------------------------------------|---------------------------------------------------------------|
+  | `result`           | `confirmed`, `failed, reviewed again`, or `did not run, reviewed again` | `enter` on a result: the next review or the close starts |
+  | `approval`         | `declined`, or `refused: not the word`     | `esc` on the question of the word, or a word that is not it   |
+  | `bundle`           | `declined`                                 | `esc` on the review of a bundle                               |
+  | `abort`            | `cancelled`                                | `esc` on the question of the reason                           |
+  | `destroy <label>`  | `cancelled`, or `refused: not the label`   | `esc` on the question of the label, or a text that is not it  |
+  | `close`            | `not now`                                  | `esc` on the page of the close                                |
+
+  An approval is its own record (`approval`), an abort is the end of the
+  session, a destroy is `key.destroyed`, and the close is
+  `session.close`: what was done is recorded where it is done, and a
+  decision records what was answered without it. The answers of the
+  preflight are decisions of `Preflight`.
 
 ### A step
 
@@ -823,7 +852,8 @@ drawn by `internal/tui/review`, which the Sign workspace draws too):
   relative to the session folder; the certificate or request as Inspect
   prints it; and the log, which `ctrl+l` hides. `enter` reviews the next
   step, or the same step again after a failure: a new run needs a new
-  approval. The confirmation of the result is not recorded yet (M6.7).
+  approval. The confirmation of the result is a decision (section
+  "The screen", "Decisions").
 
 ### Failure and resume
 

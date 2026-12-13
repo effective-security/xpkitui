@@ -680,6 +680,24 @@ func (c *core) Ended() evidence.Outcome {
 	return c.ev.Ended()
 }
 
+// Decide records a decision of the operator during the steps: the
+// confirmation of a result, a review that is not approved, a word or a
+// label that is refused, an abort or a close not made. step is the step it
+// is about, or empty. prompt and answer are texts of the program, not
+// what the operator typed, so that a secret typed in the wrong field is
+// not recorded. A session that ended records nothing (ErrEnded).
+func (c *core) Decide(step, prompt, answer string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ended || c.ev.Ended() != "" {
+		return errors.WithStack(ErrEnded)
+	}
+	return c.ev.Record(step, evidence.Decision{
+		Prompt: prompt,
+		Answer: answer,
+	})
+}
+
 // Abort ends the session as aborted, with the reason the operator gave,
 // and seals it. A left-over key is in the report.
 func (c *core) Abort(reason string) (evidence.Seal, error) {

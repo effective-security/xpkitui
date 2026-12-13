@@ -35,3 +35,24 @@ func TestOffline(t *testing.T) {
 	_, err = r.ValidateCert(ctx, &ValidateCertRequest{Certs: certs})
 	assert.NotErrorIs(t, err, ErrOffline)
 }
+
+// TestNetworkSwitch: a runner with a switch is offline while the switch
+// is off, and on again after it.
+func TestNetworkSwitch(t *testing.T) {
+	t.Parallel()
+	w := pkitest.New(t)
+	ctx := context.Background()
+	var nilSwitch *NetworkSwitch
+	nilSwitch.SetOff(true)
+	assert.False(t, nilSwitch.Off())
+	network := &NetworkSwitch{}
+	r := New(nil, Options{Network: network})
+	assert.False(t, r.Offline())
+
+	network.SetOff(true)
+	assert.True(t, r.Offline())
+	_, err := r.FetchCRL(ctx, &FetchCRLRequest{Certs: []*x509.Certificate{w.Leaf.Certificate}})
+	require.ErrorIs(t, err, ErrOffline)
+	network.SetOff(false)
+	assert.False(t, r.Offline())
+}

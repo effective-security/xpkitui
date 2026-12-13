@@ -210,7 +210,7 @@ func (m Model) answered(text string) (Model, tea.Cmd) {
 	}
 	if text != m.start.target.Label {
 		m.start.ask = m.start.ask.Refuse(notLabelText)
-		return m, nil
+		return m, m.decide("", promptDestroy+" "+m.start.target.Label, answerNotLabel)
 	}
 	return m.destroy(text)
 }

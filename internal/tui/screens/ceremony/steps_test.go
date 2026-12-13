@@ -126,16 +126,17 @@ func TestStepsRequest(t *testing.T) {
 	assert.Contains(t, view, "Type approve to create the key and sign its own certificate with it:")
 	f.goldenStable("step_review", inSession(w))
 
-	// a word that is not the word runs nothing and records nothing
+	// a word that is not the word runs nothing, and its refusal is
+	// recorded without what was typed
 	w, _ = f.typeWord(w, "approved")
 	m = w.(Model)
 	assert.Equal(t, stageStep, m.stage)
 	assert.Contains(t, f.view(w), refusedText)
-	assert.NotContains(t, transcript(t, w), `"approval"`)
+	assert.NotContains(t, transcript(t, w), `"type":"approval"`)
 	// a paste is not typing
 	w, _ = screentest.Drive(t, w, tea.PasteMsg{Content: ops.ApprovalWord}, tuitest.Key("enter"))
 	assert.Equal(t, stageStep, w.(Model).stage)
-	assert.NotContains(t, transcript(t, w), `"approval"`)
+	assert.NotContains(t, transcript(t, w), `"type":"approval"`)
 
 	// esc goes back to the session, and the step is reviewed again
 	earlier := w.(Model).start.steps.prompt.ID()
@@ -150,7 +151,7 @@ func TestStepsRequest(t *testing.T) {
 	require.NotEqual(t, late.ID, w.(Model).start.steps.prompt.ID())
 	w, _ = screentest.Drive(t, w, late)
 	assert.Equal(t, stageStep, w.(Model).stage)
-	assert.NotContains(t, transcript(t, w), `"approval"`)
+	assert.NotContains(t, transcript(t, w), `"type":"approval"`)
 
 	// the word, in any case, runs the step
 	w, msgs = f.typeWord(w, "Approve")

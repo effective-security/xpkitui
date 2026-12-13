@@ -271,7 +271,9 @@ Easier:
 
 - Screen tests without a terminal; golden files give reviewable diffs of
   what the operator sees.
-- Recording operator decisions: one message filter feeds the transcript.
+- Recording operator decisions: the workspace that asks feeds the
+  transcript (M6.7). A message filter sees keys, not what they decide, so
+  it is not used for it (DESIGN.md, section 3.2).
 - Wizards: huh groups map to ceremony steps and configuration pages.
 
 Harder:
