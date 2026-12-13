@@ -100,6 +100,36 @@ type WorkDirMsg struct {
 	Seq int
 }
 
+// The markers of the header during a ceremony (ceremony.md, section 6): a
+// session of each type, and a rehearsal.
+const (
+	MarkerRequest   = "REQUEST"
+	MarkerSigning   = "SIGNING"
+	MarkerRehearsal = "REHEARSAL"
+)
+
+// SessionMsg tells what the header says about a ceremony: the marker of a
+// session or a rehearsal, which cannot be missed, the name of its plan and
+// how far its steps came. An empty Marker says that none runs. The root
+// model keeps the message with the highest Seq: commands return in any
+// order.
+type SessionMsg struct {
+	// Marker is MarkerRequest, MarkerSigning or MarkerRehearsal; empty
+	// when no session is open and no rehearsal runs.
+	Marker string
+	// Name is the name of the plan, and Step how far the steps came: "step
+	// 1 of 3". Both are sanitized when they are drawn.
+	Name string
+	Step string
+	// Seq is the number of the change, which grows with every one.
+	Seq int
+}
+
+// SetSession returns the command that tells the header about a ceremony.
+func SetSession(msg SessionMsg) tea.Cmd {
+	return func() tea.Msg { return msg }
+}
+
 // SetWorkDir returns the command that tells the folder the run works in.
 // seq is the number of the change, which grows with every one.
 func SetWorkDir(dir string, seq int) tea.Cmd {

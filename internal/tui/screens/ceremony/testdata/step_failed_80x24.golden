@@ -1,0 +1,18 @@
+
+ Step 1 of 3: root root  FAILED
+
+ The step failed, and that is recorded with what it left.
+   Reason       a check of the step failed
+
+ Keys the step left over
+   Label        test-ca_root\u202e
+   Provider     inmem
+   Key ID       key-1
+
+ Checks
+   pass  request               sha256 0011
+   FAIL  certificate signature the signature does not verify\x1b[2J
+
+
+ The log  (in the session folder; all of it in Logs)
+ No line yet.

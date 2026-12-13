@@ -417,6 +417,37 @@ func TestProviderMsg(t *testing.T) {
 	assert.NotContains(t, header(m), "ERROR")
 }
 
+// TestSessionMsg checks the marker of a ceremony in the header: before the
+// provider, kept by the number of its change, sanitized, and gone when no
+// session runs.
+func TestSessionMsg(t *testing.T) {
+	t.Parallel()
+	m := tuitest.Drive(t, newModel("one", "two"), tuitest.Small)
+	m = tuitest.Drive(t, m, tuitest.Run(kit.SetProvider("inmem (inmem, local)", 1))...)
+
+	m = tuitest.Drive(t, m, tuitest.Run(kit.SetSession(kit.SessionMsg{
+		Marker: kit.MarkerRequest,
+		Name:   "trustyca",
+		Step:   "step 1 of 3",
+		Seq:    2,
+	}))...)
+	assert.Contains(t, header(m), " REQUEST  trustyca  step 1 of 3   inmem (inmem, local)")
+	assert.Len(t, got(m, 0), 2, "the header has it, no workspace")
+
+	// a late change does not replace a newer one
+	m = tuitest.Drive(t, m, tuitest.Run(kit.SetSession(kit.SessionMsg{Marker: kit.MarkerRehearsal, Name: "old", Seq: 1}))...)
+	assert.Contains(t, header(m), "REQUEST")
+	assert.NotContains(t, header(m), "REHEARSAL")
+
+	// text from a plan cannot draw
+	m = tuitest.Drive(t, m, tuitest.Run(kit.SetSession(kit.SessionMsg{Marker: kit.MarkerSigning, Name: "evil\x1b[2J", Seq: 3}))...)
+	assert.Contains(t, header(m), `SIGNING  evil\x1b[2J`)
+
+	m = tuitest.Drive(t, m, tuitest.Run(kit.SetSession(kit.SessionMsg{Seq: 4}))...)
+	assert.NotContains(t, header(m), "SIGNING")
+	assert.Contains(t, header(m), "xpkitui v0.1.2   inmem (inmem, local)")
+}
+
 // TestWorkDirMsg checks that every workspace is told the folder the run
 // works in, and that the folder of an older change, whose command returns
 // late, does not replace the one of a newer change.

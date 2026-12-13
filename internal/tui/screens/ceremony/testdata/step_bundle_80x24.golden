@@ -1,0 +1,18 @@
+
+ Step 3 of 3: bundle cabundle
+ Writes certificates of the plan into one file. No key signs.
+
+ What is written: a bundle of certificates
+   1            C=US, O=Example, CN=Example Level 2 CA
+                SHA-256 <hex>
+                <hex>
+   <session>/out/test-ca_l2_ca.pem
+   2            C=US, O=Example, CN=Example Level 1 CA
+                SHA-256 <hex>
+                <hex>
+   <session>/out/test-ca_l1_ca.pem
+
+ File that is written
+   <session>/out/test-ca_cabundle.pem
+
+ enter writes the bundle: no key signs it. esc goes back to the session.

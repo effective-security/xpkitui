@@ -148,6 +148,10 @@ func (m Model) View(width, height int) string {
 	case stageSetup:
 		all, at := m.setupLines(width)
 		lines = window(all, at, height)
+	case stageStep:
+		lines = m.stepView(width, height)
+	case stageResult:
+		lines = m.resultView(width, height)
 	case stageChecks:
 		all := m.checkLines(width)
 		top := max(min(m.start.scroll, len(all)-height), 0)

@@ -14,6 +14,7 @@ import (
 	"github.com/effective-security/xpkitui/internal/state"
 	"github.com/effective-security/xpkitui/internal/tui/form"
 	"github.com/effective-security/xpkitui/internal/tui/kit"
+	"github.com/effective-security/xpkitui/internal/tui/review"
 )
 
 // The IDs of the forms of this workspace, and what the ID of a prompt
@@ -627,13 +628,7 @@ func (m Model) asked(id string) bool {
 
 // question is what the prompt asks.
 func (m Model) question() string {
-	switch {
-	case m.pending.csr != nil:
-		return "Type " + ops.ApprovalWord + " to create the key and sign the request with it"
-	case m.pending.root != nil:
-		return "Type " + ops.ApprovalWord + " to create the key and sign its own certificate with it"
-	}
-	return "Type " + ops.ApprovalWord + " to sign with this key"
+	return review.Ask(m.pending.request())
 }
 
 // approve gives what was typed to ops, which says whether it approves the

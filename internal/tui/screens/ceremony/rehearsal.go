@@ -129,6 +129,8 @@ func (m Model) rehearse() (Model, tea.Cmd) {
 	m.seq++
 	m.busy = rehearsingTxt
 	seq := m.seq
+	// the header says that a rehearsal runs
+	m, mark := m.marked()
 	job := rehearsalJob{
 		path:     m.report.Path,
 		lint:     m.lintOptions(),
@@ -136,13 +138,13 @@ func (m Model) rehearse() (Model, tea.Cmd) {
 		redactor: m.redactor,
 		now:      m.now,
 	}
-	return m, kit.StartOperation(kit.Operation{
+	return m, tea.Batch(mark, kit.StartOperation(kit.Operation{
 		Title: "Rehearse the plan " + kit.SanitizeLine(m.report.Plan.Name),
 		Run:   func(ctx context.Context) tea.Msg { return job.run(ctx, seq) },
 		Failed: func(err error) tea.Msg {
 			return rehearsedMsg{seq: seq, path: job.path, err: err}
 		},
-	})
+	}))
 }
 
 // rehearsed takes the result of a rehearsal: the plan as it was checked
@@ -152,6 +154,7 @@ func (m Model) rehearsed(msg rehearsedMsg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	m.busy = ""
+	m, mark := m.marked()
 	if msg.report != nil {
 		m.report, m.rows = msg.report, rowsOf(msg.report)
 		m.cursor = max(min(m.cursor, m.items()-1), 0)
@@ -172,9 +175,9 @@ func (m Model) rehearsed(msg rehearsedMsg) (Model, tea.Cmd) {
 	m.rehearsal.cursor = max(min(cursor, len(m.steps())-1), 0)
 	m.stage = stageRehearsal
 	if msg.err != nil {
-		return m, kit.NotifyError(errors.WithMessage(msg.err, "the rehearsal failed"))
+		return m, tea.Batch(mark, kit.NotifyError(errors.WithMessage(msg.err, "the rehearsal failed")))
 	}
-	return m, kit.Notify("Rehearsed the plan: its certificates are in " + filepath.Join(filepath.Dir(msg.path), plan.RehearsalFolder) + ".")
+	return m, tea.Batch(mark, kit.Notify("Rehearsed the plan: its certificates are in "+filepath.Join(filepath.Dir(msg.path), plan.RehearsalFolder)+"."))
 }
 
 // showRehearsal shows the rehearsal next to the open plan, as it is.

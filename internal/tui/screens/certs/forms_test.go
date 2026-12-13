@@ -211,10 +211,6 @@ func TestNames(t *testing.T) {
 	assert.Nil(t, splitNames(" , ,"))
 	assert.Equal(t, []string{"a", "b c"}, splitNames("a, b c ,"))
 
-	assert.Equal(t, "no", caText(false, 3))
-	assert.Equal(t, "yes, with CAs below it", caText(true, noLimit))
-	assert.Equal(t, "yes, with no CA below it", caText(true, 0))
-	assert.Equal(t, "yes, with 2 CA below it", caText(true, 2))
 }
 
 // TestFormsRefuse leaves fields of the forms with values that a request

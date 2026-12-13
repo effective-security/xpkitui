@@ -280,6 +280,8 @@ func (m Model) checksKey(press tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m, nil
 	case key.Matches(press, againKey) && !m.passed():
 		return m.preflightForm()
+	case key.Matches(press, stepKey) && m.passed():
+		return m.reviewStep()
 	}
 	bottom := max(len(m.checkLines(m.width))-m.height, 0)
 	switch press.String() {
@@ -321,18 +323,26 @@ func (m Model) checkLines(width int) []string {
 	if s.result != nil {
 		lines = append(lines, "", " "+m.theme.Title.Render("Checks"))
 		for _, c := range s.result.Checks {
-			lines = append(lines, m.checkLine(c, width)...)
+			lines = append(lines, m.checkLine(c, checkWidth(s.result.Checks), width)...)
 		}
 	}
 	lines = append(lines, "", " "+m.theme.Title.Render("Steps"))
-	for _, st := range s.session.Steps() {
-		lines = append(lines, "   "+kit.SanitizeLine(fmt.Sprintf("%-8s %-10s %s", st.Kind, st.ID, st.State)))
+	next, more := s.steps.next()
+	for i, st := range s.steps.list {
+		mark := "   "
+		if m.passed() && more && i == next {
+			mark = " > "
+		}
+		lines = append(lines, mark+kit.SanitizeLine(fmt.Sprintf("%-8s %-10s %s", st.Kind, st.ID, st.State)))
 	}
 	lines = append(lines, "")
 	var hint string
 	switch {
+	case m.passed() && more:
+		hint = "The checks are recorded in the transcript of the session. enter reviews the next step: " +
+			"what it makes and with which key, and, when a key signs, the word that approves it."
 	case m.passed():
-		hint = "The checks are recorded in the transcript of the session. This screen does not run the steps yet."
+		hint = allDoneText
 	case s.result == nil:
 		hint = "enter answers the questions of the preflight."
 	default:
@@ -341,17 +351,35 @@ func (m Model) checkLines(width int) []string {
 	return append(lines, m.theme.HintLines(hint, width)...)
 }
 
-// checkLine draws a check: its name, its result, and what it found.
-func (m Model) checkLine(c evidence.Check, width int) []string {
+// checkNameWidth is the narrowest column of the names of checks: the
+// names of the checks of a preflight fit in it.
+const checkNameWidth = 12
+
+// checkWidth is the width of the column of the names of the checks of a
+// list: the longest name, and checkNameWidth at least.
+func checkWidth(list []evidence.Check) int {
+	width := checkNameWidth
+	for _, c := range list {
+		width = max(width, ansi.StringWidth(kit.SanitizeLine(c.Name)))
+	}
+	return width
+}
+
+// checkLine draws a check: its name in a column of nameWidth, its result,
+// and what it found.
+func (m Model) checkLine(c evidence.Check, nameWidth, width int) []string {
 	mark := m.theme.OK.Render("pass")
 	if c.Result != evidence.CheckPassed {
 		mark = m.theme.Error.Render("FAIL")
 	}
-	head := fmt.Sprintf("   %s  %s", mark, m.theme.Label.Render(fmt.Sprintf("%-12s", c.Name)))
+	name := kit.SanitizeLine(c.Name)
+	name += strings.Repeat(" ", max(nameWidth-ansi.StringWidth(name), 0))
+	head := "   " + mark + "  " + m.theme.Label.Render(name)
 	if c.Details == "" {
 		return []string{head}
 	}
-	const indent = 23
+	// the mark, the two spaces after it, the name and a space
+	indent := 3 + 4 + 2 + nameWidth + 1
 	room := max(width-indent-1, 10)
 	parts := strings.Split(ansi.Wrap(kit.SanitizeLine(c.Details), room, ""), "\n")
 	out := []string{head + " " + parts[0]}
@@ -364,6 +392,9 @@ func (m Model) checkLine(c evidence.Check, width int) []string {
 // checksKeys are the keys of the page of the open session.
 func (m Model) checksKeys() []key.Binding {
 	if m.passed() {
+		if _, more := m.start.steps.next(); more {
+			return []key.Binding{stepKey, toPlanKey, scrollKey}
+		}
 		return []key.Binding{toPlanKey, scrollKey}
 	}
 	if m.start.result == nil {

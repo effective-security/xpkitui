@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"io"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -76,6 +78,15 @@ type opened interface {
 	Preflight(ctx context.Context, answers plan.Answers) (*plan.Preflight, error)
 }
 
+// session is an open session: its steps run, and it can be aborted.
+type session interface {
+	opened
+	stepping
+	Log() io.Writer
+	Streams() (stdout, stderr *os.File)
+	Abort(reason string) (evidence.Seal, error)
+}
+
 // start is a session: what the operator chose for it, and the session once
 // it is open.
 type start struct {
@@ -105,8 +116,17 @@ type start struct {
 	survey  *plan.Survey
 	answers form.Values
 	result  *plan.Preflight
-	// scroll is the first line of the page of the session on the screen.
+	// scroll is the first line of the page of the session, or of a step,
+	// on the screen.
 	scroll int
+
+	// stepper runs the steps of the open session, and steps is what the
+	// page knows of them.
+	stepper stepping
+	steps   steps
+	// detach points the log and the streams of the program back at the
+	// files of the run; nil when they were not pointed at the session.
+	detach func()
 }
 
 // inspectedMsg is the crypto configuration of the plan, read for a session.
@@ -132,9 +152,17 @@ type openedMsg struct {
 	generation int
 	// report is the check of the plan the session was opened with.
 	report  *plan.Report
-	session opened
+	session session
 	survey  *plan.Survey
-	err     error
+	// list is the steps of the session, and logAfter the number of the
+	// last line of the log of the program when it opened.
+	list     []plan.Step
+	logAfter uint64
+	// detach points the log and the streams back at the files of the run;
+	// attachErr says what was not pointed at the session.
+	detach    func()
+	attachErr error
+	err       error
 	// shown says that the footer has the error already.
 	shown bool
 }
@@ -485,6 +513,8 @@ func (m Model) openSession(answers provider.Answers) (Model, tea.Cmd) {
 		lint:      m.lintOptions(),
 		manager:   m.manager,
 		machine:   m.machine,
+		attach:    m.attach,
+		log:       m.logSource,
 		providers: m.start.providers,
 		answers:   answers,
 		typ:       m.start.typ,
@@ -515,16 +545,12 @@ type openJob struct {
 	lint      plan.LintOptions
 	manager   *provider.Manager
 	machine   func() (evidence.Tool, evidence.Host, error)
+	attach    func(log io.Writer, stdout, stderr *os.File) (func(), error)
+	log       LogSource
 	providers *provider.Plan
 	answers   provider.Answers
 	typ       evidence.SessionType
 	options   plan.Options
-}
-
-// session is an open session that can be aborted.
-type session interface {
-	opened
-	Abort(reason string) (evidence.Seal, error)
 }
 
 // run checks the plan again, loads the providers of the plan as they were
@@ -589,9 +615,28 @@ func (j openJob) run(ctx context.Context, seq int) tea.Msg {
 		msg.err = err
 		return msg
 	}
+	if j.log != nil {
+		// the pane of a step shows the lines from here on
+		if lines := j.log.Since(0); len(lines) > 0 {
+			msg.logAfter = lines[len(lines)-1].Seq
+		}
+	}
+	// the log of the program and the output of the libraries are of the
+	// session from now on
+	detach := func() {}
+	if j.attach != nil {
+		var undo func()
+		stdout, stderr := s.Streams()
+		undo, msg.attachErr = j.attach(s.Log(), stdout, stderr)
+		if undo != nil {
+			detach = undo
+		}
+	}
 	survey, err := s.Survey(ctx)
 	if err != nil {
-		// a session whose preflight cannot be shown does not stay open
+		// a session whose preflight cannot be shown does not stay open;
+		// what follows is not in its evidence
+		detach()
 		if _, abortErr := s.Abort("the preflight could not be shown: " + err.Error()); abortErr != nil {
 			err = errors.Join(err, abortErr)
 		}
@@ -599,6 +644,7 @@ func (j openJob) run(ctx context.Context, seq int) tea.Msg {
 		return msg
 	}
 	msg.session, msg.survey = s, survey
+	msg.list, msg.detach = s.Steps(), detach
 	return msg
 }
 
@@ -621,15 +667,26 @@ func (m Model) openedSession(msg openedMsg) (Model, tea.Cmd) {
 	case msg.err != nil:
 		return m, tea.Batch(append(cmds, notifyUnlessShown(msg.err, msg.shown))...)
 	}
-	m.start.session, m.start.survey = msg.session, msg.survey
+	m.start.session, m.start.stepper, m.start.survey = msg.session, msg.session, msg.survey
 	m.start.name = msg.report.Plan.Name
 	m.start.answers, m.start.result = nil, nil
+	m.start.detach = msg.detach
+	m.logGens++
+	m.start.steps = steps{
+		list:     msg.list,
+		logGen:   m.logGens,
+		logAfter: msg.logAfter,
+	}
 	m.store.SetFolder(state.KindSession, m.start.folder)
 	m.store.Select(state.KindSession, msg.session.Dir())
+	m, mark := m.marked()
 	m, cmd := m.preflightForm()
-	cmds = append(cmds, cmd, m.save,
-		kit.Notify("Opened the session "+msg.session.Dir()+": its preflight is next."))
-	return m, tea.Batch(cmds...)
+	notice := kit.Notify("Opened the session " + msg.session.Dir() + ": its preflight is next.")
+	if msg.attachErr != nil {
+		// one notice: two of them would arrive in any order
+		notice = kit.NotifyError(errors.WithMessage(msg.attachErr, "opened the session "+msg.session.Dir()))
+	}
+	return m, tea.Batch(append(cmds, mark, cmd, m.save, m.waitLog(), notice)...)
 }
 
 // notifyUnlessShown says what went wrong, unless the footer has it.

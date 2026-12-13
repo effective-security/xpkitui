@@ -1,0 +1,24 @@
+
+ Step 1 of 3: root root
+ Creates the key of a root, and the root certificate that key signs itself.
+
+ The key of this CA is written to a file in plain: no token protects it.
+
+ What is signed: a request, and the certificate of the key itself
+   Subject      C=US, O=Example, CN=Example Root CA
+   CA           yes, with CAs below it
+   Validity     <time> to <time>, when signed in th
+                is minute
+   Issuer       C=US, O=Example, CN=Example Root CA
+   Profile      ROOT
+   Approval ID  <hex>
+                <hex>
+
+ The key that signs: a new key
+   Kept in      a file, in plain: no token has the key
+   Label        test-ca_root_20261212120000_<random>
+   Type         ML-DSA 65
+
+
+ Type approve to create the key and sign its own certificate with it:
+ > _
