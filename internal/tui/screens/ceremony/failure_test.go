@@ -18,6 +18,7 @@ import (
 	"github.com/effective-security/xpkitui/internal/ops"
 	"github.com/effective-security/xpkitui/internal/tui/kit"
 	"github.com/effective-security/xpkitui/internal/tui/screentest"
+	"github.com/effective-security/xpkitui/internal/tuitest"
 )
 
 // errFault is what a point of a step that a test arms fails with.
@@ -512,4 +513,62 @@ func TestInputsNextTo(t *testing.T) {
 		},
 	}
 	assert.Equal(t, []string{filepath.Join(folder, "a"), filepath.Join(folder, "b")}, inputsNextTo(g))
+}
+
+// panicky is a session whose abort panics.
+type panicky struct{ session }
+
+func (panicky) Abort(string) (evidence.Seal, error) { panic("abort") }
+
+// TestAbortPanics: an abort that panics after it detached the log points
+// it at the session again, and the model keeps the detach of that one.
+func TestAbortPanics(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	var attached, detached []int
+	f.tweak = func(opts *Options) {
+		opts.Attach = func(io.Writer, *os.File, *os.File) (func(), error) {
+			n := len(attached)
+			attached = append(attached, n)
+			return func() { detached = append(detached, n) }, nil
+		}
+	}
+	w := f.passedSession(false)
+	m := w.(Model)
+	m.start.session = panicky{m.start.session.(session)}
+	w, _ = f.press(m, "a")
+	w, _ = screentest.Drive(t, w, tuitest.Text("a reason")...)
+	// the root model recovers the panic and gives the error to Failed
+	w, cmd := w.Update(tuitest.Key("enter"))
+	msgs := tuitest.Run(cmd)
+	require.Len(t, msgs, 1)
+	// the reason arrives; the operation it starts is run here
+	w, cmd = w.Update(msgs[0])
+	msgs = tuitest.Run(cmd)
+	require.Len(t, msgs, 1)
+	start, ok := msgs[0].(kit.StartOperationMsg)
+	require.True(t, ok)
+	func() {
+		defer func() { assert.Equal(t, "abort", recover()) }()
+		start.Operation.Run(t.Context())
+	}()
+	w, _ = w.Update(start.Operation.Failed(errors.New("panic: abort")))
+	m = w.(Model)
+	assert.Equal(t, stageChecks, m.stage)
+	require.NotNil(t, m.start.session)
+	require.NotNil(t, m.start.detach)
+	assert.Equal(t, []int{0, 1}, attached, "attached again after the panic")
+	assert.Equal(t, []int{0}, detached)
+	m.start.detach()
+	assert.Equal(t, []int{0, 1}, detached, "the detach of the second attach is kept")
+}
+
+// TestResumeErr says that a session is sealed only when its seal worked.
+func TestResumeErr(t *testing.T) {
+	t.Parallel()
+	assert.Contains(t, resumeErr(errors.Wrap(plan.ErrEnded, "x")).Error(), "it is sealed now")
+	notSealed := resumeErr(errors.Wrap(plan.ErrNotSealed, "x")).Error()
+	assert.Contains(t, notSealed, "its seal failed")
+	assert.NotContains(t, notSealed, "sealed now")
+	assert.Contains(t, resumeErr(errFault).Error(), "it was not changed")
 }

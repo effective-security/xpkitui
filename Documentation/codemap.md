@@ -182,7 +182,7 @@ the parity test of `ops`, a `_test.go` file.
 | The templates of a new plan, and the answers a plan is made from                                                                                            | `internal/ceremony/template.go`                                                                            | `Template`, `Templates`, `TemplateInfo`, `NewPlan`, `NewPlanRequest`, `NewCA`, `NewPlanRequest.Validate`, `specs`, `slot`, `ErrNoTemplate`                                                                                                       |
 | What the CSR profile of a root or a request is checked as, from its plan | `internal/ceremony/lint.go` | `Report.RequestUse` (`linter.uses`) |
 | A new plan before it is written: its files, the copies of the files it needs, its check, the save                                                           | `internal/ceremony/draft.go`, `lint.go`                                                                    | `NewDraft`, `Draft`, `DraftFile`, `Draft.Save`, `Draft.seal`, `openMade`, `writeInto`, `takeBack`, `ErrNotCopied`, `builder`, `scalar`, `lintFiles`                                                                                              |
-| The two types of a session: the steps of a plan in its order, review, run with the approval, checks, failure, retry, abort, close | `internal/ceremony/engine.go`, `request.go`, `signing.go` | `Options`, `Step`, `Review`, `Result`, `NewRequestSession`, `RequestSession`, `NewSigningSession`, `SigningSession`, `core`, `core.Ended`, `Options.Fault`, `PointApproval`, `PointStart`, `PointRun`, `PointFiles`, `PointChecks`, `PointFinish`, `ErrStepOrder`, `ErrEnded`, `ErrCheck`, `ErrPlanBlocked` |
+| The two types of a session: the steps of a plan in its order, review, run with the approval, checks, failure, retry, abort, close | `internal/ceremony/engine.go`, `request.go`, `signing.go` | `Options`, `Step`, `Review`, `Result`, `NewRequestSession`, `RequestSession`, `NewSigningSession`, `SigningSession`, `core`, `core.Ended`, `ErrNotSealed`, `Options.Fault`, `PointApproval`, `PointStart`, `PointRun`, `PointFiles`, `PointChecks`, `PointFinish`, `ErrStepOrder`, `ErrEnded`, `ErrCheck`, `ErrPlanBlocked` |
 | A signing session creates no key and a request session uses no key it did not create: the providers behind a guard | `internal/ceremony/guard.go` | `guard`, `guarded`, `madeKey`, `Providers`, `ErrNoKeyCreated`, `ErrNoKeyLoaded`, `ErrNoKeyDestroyed` |
 | A key a failed step left over: retry with it, a new key, destroying it | `internal/ceremony/request.go` | `RequestSession.keyOf`, `RequestSession.labelFree`, `RequestSession.DestroyLeftOver`, `ErrLeftOverKey`, `ops.CreateCSRRequest.KeyID` |
 | The sealed sessions a signing session takes, and the files it copies to `in/` | `internal/ceremony/signing.go` | `Options.Inputs`, `readInput`, `takeFiles`, `SigningSession.copyInputs`, `ErrInput` |
@@ -1241,7 +1241,10 @@ provider; a session loads the providers of its plan with
   says what the transcript had (`Model.resumedLines`: the last record,
   the step that ran when the program stopped, a torn line), and the
   preflight runs again. A session that had ended is sealed by the resume,
-  says so, and the list is read again.
+  says so (`resumeErr`; one whose seal failed again, `plan.ErrNotSealed`,
+  says that instead), and the list is read again. An abort that panics
+  after it detached the log points it at the session again, and the
+  model keeps the detach of that attach (`TestAbortPanics`).
 - `Options.fault`, unexported, is given to `plan.Options.Fault`: the tests
   fail a step at a point of the engine with it (`failure_test.go`).
 - Everything from a plan is sanitized where it is drawn: the review of a
@@ -2017,7 +2020,8 @@ Bubble Tea.
   and has no end gets its `step.fail` (`core.interrupted`, `stoppedError`)
   with its left-over keys. The preflight runs again. A session whose last
   record was written and whose manifest was not is sealed as it ended,
-  and is `ErrEnded`. At the close, a key of a provider that its provider
+  and is `ErrEnded`; when that seal fails, `ErrNotSealed` (an
+  `ErrEnded`) with the error of the seal. At the close, a key of a provider that its provider
   does not have and whose file has it in plain (the provider in memory,
   after a resume) is read back from its file (`RequestSession.readBack`).
 - **The preflight** (`preflight.go`). A session refuses a step until its

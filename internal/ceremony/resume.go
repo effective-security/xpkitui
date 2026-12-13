@@ -142,9 +142,12 @@ func reopen(ctx context.Context, opts Options, typ evidence.SessionType, dir str
 		} else {
 			_, sealErr = ev.Abort("")
 		}
-		return nil, nil, errors.Join(
-			errors.Wrapf(ErrEnded, "the session was %s before the program stopped, and is sealed now", end),
-			sealErr)
+		if sealErr != nil {
+			return nil, nil, errors.WithSecondaryError(
+				errors.Wrapf(ErrNotSealed, "the session was %s before the program stopped, and its seal failed: %v", end, sealErr),
+				sealErr)
+		}
+		return nil, nil, errors.Wrapf(ErrEnded, "the session was %s before the program stopped, and is sealed now", end)
 	}
 	c.ev = ev
 	out.Last, out.Torn = rec.Last(), rec.Torn

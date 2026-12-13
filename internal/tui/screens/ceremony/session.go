@@ -721,7 +721,10 @@ func (j openJob) session(ctx context.Context, opts plan.Options, msg *openedMsg)
 // resumeErr says why a session did not go on: one that had ended is
 // sealed now.
 func resumeErr(err error) error {
-	if errors.Is(err, plan.ErrEnded) {
+	switch {
+	case errors.Is(err, plan.ErrNotSealed):
+		return errors.WithMessage(err, "the session had ended, and its seal failed: enter on it seals it again")
+	case errors.Is(err, plan.ErrEnded):
 		return errors.WithMessage(err, "the session had ended, and it is sealed now")
 	}
 	return errors.WithMessage(err, "the session does not go on, and it was not changed")

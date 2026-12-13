@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"charm.land/bubbles/v2/key"
@@ -258,6 +259,9 @@ func (m Model) abort(reason string) (Model, tea.Cmd) {
 	detach, attach := m.start.detach, m.attach
 	// the job detaches: the model does not call it again
 	m.start.detach = nil
+	// undo is the detach of a log the job attached again after a panic:
+	// Failed gives it to the model in the place of the one that ran
+	var undo atomic.Pointer[func()]
 	again := func() (func(), error) {
 		if attach == nil {
 			return nil, nil
@@ -274,7 +278,9 @@ func (m Model) abort(reason string) (Model, tea.Cmd) {
 			if r := recover(); r != nil {
 				// the session is still open: its log is pointed at it
 				// again before the root model reports the panic
-				_, _ = again()
+				if d, err := again(); err == nil && d != nil {
+					undo.Store(&d)
+				}
 				panic(r)
 			}
 		}()
@@ -295,9 +301,12 @@ func (m Model) abort(reason string) (Model, tea.Cmd) {
 		Title: "Abort the session",
 		Run:   run,
 		Failed: func(err error) tea.Msg {
-			// the job did not run, or it panicked after it pointed the log
-			// at the session again: the function that detaches is kept,
-			// and it does its work once
+			// the job did not run, and the log is still pointed at the
+			// session; or it panicked, and pointed the log at the session
+			// again: the model keeps the detach of that
+			if d := undo.Load(); d != nil {
+				return abortedMsg{seq: seq, err: err, shown: true, detach: *d}
+			}
 			return abortedMsg{seq: seq, err: err, shown: true, detach: detach}
 		},
 	})

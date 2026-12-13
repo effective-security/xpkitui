@@ -43,6 +43,10 @@ var (
 	// ErrEnded is the cause when a session that was closed or aborted is
 	// given something.
 	ErrEnded = errors.New("the session ended")
+	// ErrNotSealed is the cause when the seal of a session that ended
+	// failed: the session runs no step, and it is sealed again. It is an
+	// ErrEnded.
+	ErrNotSealed = errors.WithMessage(ErrEnded, "the session was not sealed")
 	// ErrLeftOverKey is the cause when a step would create a key with the
 	// label of a key an earlier run of it left over: the left-over key is
 	// destroyed first, or the label ends with ops.LabelSuffix.
