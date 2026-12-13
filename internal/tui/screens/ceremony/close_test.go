@@ -171,6 +171,22 @@ func TestCloseSigning(t *testing.T) {
 	}
 	view := f.view(w)
 	assert.Contains(t, view, "Taken from "+filepath.Base(m.start.inputs[0])+": verified")
+
+	// a byte of the report of the session it took from changes: the
+	// verification fails, also when the signing session is shown first
+	report := filepath.Join(m.start.inputs[0], evidence.ReportFile)
+	data, err := os.ReadFile(report)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(report, append(data, '\n'), 0o600))
+	w, _ = f.press(w, "esc")
+	w, msgs = f.pressed(w, "v")
+	notices, failed := screentest.Notices(msgs)
+	require.True(t, failed)
+	assert.Contains(t, notices[0], "a session does not verify")
+	m = w.(Model)
+	require.Len(t, m.verification.results, 2)
+	assert.False(t, m.verification.results[1].OK())
+	assert.Contains(t, f.view(w), "Taken from "+filepath.Base(m.start.inputs[0])+": NOT VERIFIED")
 }
 
 // TestCloseSealFails closes a session whose folder cannot be written: the
@@ -234,7 +250,7 @@ func TestVerifyList(t *testing.T) {
 	w, msgs := f.pressed(w, "v")
 	notices, failed := screentest.Notices(msgs)
 	require.True(t, failed)
-	assert.Contains(t, notices[0], "does not verify")
+	assert.Contains(t, notices[0], "a session does not verify")
 	m = w.(Model)
 	require.Equal(t, stageVerified, m.stage)
 	assert.Contains(t, f.view(w), "NOT VERIFIED")

@@ -386,8 +386,12 @@ func (m Model) verified(msg verifiedMsg) (Model, tea.Cmd) {
 	m.verification.results = msg.results
 	m.verification.scroll = 0
 	m.stage = stageVerified
-	if len(msg.results) > 0 && !msg.results[0].OK() {
-		return m, kit.NotifyError(errors.New("the session does not verify: the findings are on the page"))
+	// the session and the sessions it took from: one that fails fails
+	// the verification, as ceremony verify exits with an error
+	for _, v := range msg.results {
+		if !v.OK() {
+			return m, kit.NotifyError(errors.New("a session does not verify: the findings are on the page"))
+		}
 	}
 	return m, nil
 }
