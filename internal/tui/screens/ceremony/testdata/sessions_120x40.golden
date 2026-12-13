@@ -1,0 +1,15 @@
+
+ The sessions of test-ca
+
+   Folder     <dir>
+
+   Session                                          Type      Steps     State
+ > request-20261212T120000Z-test-ca                 request   1 of 3    can go on
+
+ The session under the cursor
+   Opened       2026-12-12 12:00:00 UTC
+   Last record  file.written of l1_ca, 2026-12-12T12:00:00.000Z
+   Done         root
+
+ enter resumes a session that can go on: the providers of the plan are loaded, the transcript is checked, a step that
+ ran when the program stopped is failed, and the preflight runs again. f lists another folder.

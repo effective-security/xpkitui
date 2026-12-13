@@ -43,6 +43,10 @@ var (
 	// ErrEnded is the cause when a session that was closed or aborted is
 	// given something.
 	ErrEnded = errors.New("the session ended")
+	// ErrNotSealed is the cause when the seal of a session that ended
+	// failed: the session runs no step, and it is sealed again. It is an
+	// ErrEnded.
+	ErrNotSealed = errors.WithMessage(ErrEnded, "the session was not sealed")
 	// ErrLeftOverKey is the cause when a step would create a key with the
 	// label of a key an earlier run of it left over: the left-over key is
 	// destroyed first, or the label ends with ops.LabelSuffix.
@@ -99,6 +103,11 @@ type Options struct {
 	Redactor *logcapture.Redactor
 	// Clock is the time, time.Now when it is nil.
 	Clock func() time.Time
+	// Fault, when it is set, is asked at each point of a step (PointStart
+	// and the others) and fails the step there with its error: the fault
+	// injection of the tests, of the engine and of a screen. A program
+	// leaves it nil.
+	Fault func(point string) error
 
 	// rehearsing opens a session of a rehearsal (Rehearse): on its own
 	// providers, of a plan that a rehearsal takes, with no key in plain.
@@ -221,14 +230,16 @@ type core struct {
 	rehearsing bool
 }
 
-// The points a test fails a step at (core.fault).
+// The points a test fails a step at (Options.Fault): the approval is
+// recorded, the step starts, its operation runs, its files are written, its
+// checks are made, and it is finished.
 const (
-	pointApproval = "approval"
-	pointStart    = "start"
-	pointRun      = "run"
-	pointFiles    = "files"
-	pointChecks   = "checks"
-	pointFinish   = "finish"
+	PointApproval = "approval"
+	PointStart    = "start"
+	PointRun      = "run"
+	PointFiles    = "files"
+	PointChecks   = "checks"
+	PointFinish   = "finish"
 )
 
 // KindsOf returns the kinds of the entries a session of a type runs: the
@@ -322,6 +333,7 @@ func newCore(opts Options, typ evidence.SessionType, steps []*stepState, expect 
 		expect:     expect,
 		rehearsing: opts.rehearsing,
 		tool:       opts.Tool,
+		fault:      opts.Fault,
 		// a rehearsal has no operator to answer
 		preflight: opts.rehearsing,
 	}
@@ -467,7 +479,7 @@ func (c *core) approve(st *stepState, review *Review, key evidence.Key, a ops.Ap
 		return errors.Wrapf(ops.ErrNotApproved, "%s: the approval was given to a run of the step already", req.Operation())
 	}
 	c.used = append(c.used, a)
-	if err := c.at(pointApproval); err != nil {
+	if err := c.at(PointApproval); err != nil {
 		return err
 	}
 	err := c.ev.Record(st.ID, evidence.Approval{
@@ -483,7 +495,7 @@ func (c *core) approve(st *stepState, review *Review, key evidence.Key, a ops.Ap
 
 // start records the start of a step.
 func (c *core) start(st *stepState, operation string, req any, inputs map[string]string) error {
-	if err := c.at(pointStart); err != nil {
+	if err := c.at(PointStart); err != nil {
 		return err
 	}
 	err := c.ev.Record(st.ID, evidence.StepStart{
@@ -569,7 +581,7 @@ func (c *core) addFile(st *stepState, res *Result, name string, plainKey bool) e
 	if name == "" {
 		return nil
 	}
-	if err := c.at(pointFiles); err != nil {
+	if err := c.at(PointFiles); err != nil {
 		return err
 	}
 	rel := c.rel(name)
@@ -589,7 +601,7 @@ func (c *core) addFile(st *stepState, res *Result, name string, plainKey bool) e
 // checks records the checks of a step; the error is ErrCheck when one
 // failed.
 func (c *core) checks(st *stepState, res *Result, list []evidence.Check) error {
-	if err := c.at(pointChecks); err != nil {
+	if err := c.at(PointChecks); err != nil {
 		return err
 	}
 	var failed []string
@@ -610,7 +622,7 @@ func (c *core) checks(st *stepState, res *Result, list []evidence.Check) error {
 
 // finish records that a step is done.
 func (c *core) finish(st *stepState, res *Result, f evidence.StepFinish) error {
-	if err := c.at(pointFinish); err != nil {
+	if err := c.at(PointFinish); err != nil {
 		return err
 	}
 	if err := c.ev.Record(st.ID, f); err != nil {
@@ -658,6 +670,14 @@ func (c *core) LeftOver() []evidence.Key {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.leftOverOf("")
+}
+
+// Ended returns how the session ended as its transcript has it: aborted
+// or closed once that record is written, also when its seal failed after
+// it; empty while it runs. A session that ended runs no step, and Abort or
+// Close seals it again.
+func (c *core) Ended() evidence.Outcome {
+	return c.ev.Ended()
 }
 
 // Abort ends the session as aborted, with the reason the operator gave,

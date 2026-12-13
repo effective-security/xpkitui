@@ -538,7 +538,7 @@ func (s *SigningSession) runSigning(ctx context.Context, st *stepState, review *
 		return nil, err
 	}
 	res := &Result{}
-	if err := s.at(pointRun); err != nil {
+	if err := s.at(PointRun); err != nil {
 		return res, s.fail(st, res, err)
 	}
 	out, err := s.runner.SignCSR(ctx, rev.Request, a)
@@ -646,7 +646,7 @@ func (s *SigningSession) runBundle(st *stepState, review *BundleReview) (*Result
 		return nil, err
 	}
 	res := &Result{}
-	if err := s.at(pointRun); err != nil {
+	if err := s.at(PointRun); err != nil {
 		return res, s.fail(st, res, err)
 	}
 	// the certificates as they were reviewed, or none

@@ -152,6 +152,21 @@ func (m Model) View(width, height int) string {
 		lines = m.stepView(width, height)
 	case stageResult:
 		lines = m.resultView(width, height)
+	case stageAbort, stageDestroy:
+		all := m.promptLines(width)
+		room := height
+		if m.busy != "" {
+			// the line of the operation that runs, under the page
+			room -= 2
+		}
+		// the prompt is the last element: it stays on the screen
+		lines = all[max(len(all)-max(room, 1), 0):]
+	case stageSealed:
+		all := m.sealedLines(width)
+		lines = all[:min(len(all), height)]
+	case stageSessions:
+		all, at := m.sessionLines(width)
+		lines = window(all, at, height)
 	case stageChecks:
 		all := m.checkLines(width)
 		top := max(min(m.start.scroll, len(all)-height), 0)

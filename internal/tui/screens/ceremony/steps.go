@@ -95,9 +95,10 @@ type ranStepMsg struct {
 	// printed is what Inspect prints of the file the step made, or why it
 	// could not.
 	printed string
-	// steps are the steps of the session after the run; nil when the
-	// operation did not run.
-	steps []plan.Step
+	// steps are the steps of the session after the run, and leftOver the
+	// keys it left over; nil when the operation did not run.
+	steps    []plan.Step
+	leftOver []evidence.Key
 }
 
 // logMsg has the lines of the log that arrived for a session.
@@ -203,6 +204,9 @@ func (m Model) reviewedStep(msg reviewedStepMsg) (Model, tea.Cmd) {
 	if msg.err == nil && msg.review == nil {
 		msg.err = errors.New("the session gave no review")
 	}
+	if errors.Is(msg.err, plan.ErrLeftOverKey) {
+		return m, kit.NotifyError(errors.WithMessage(msg.err, leftOverText))
+	}
 	if msg.err != nil {
 		return m, notifyUnlessShown(errors.WithMessage(msg.err, "the step was not reviewed"), msg.shown)
 	}
@@ -244,13 +248,14 @@ type stepJob struct {
 	review   *plan.Review
 	approval ops.Approval
 	list     func() []plan.Step
+	leftOver func() []evidence.Key
 }
 
 // run runs the step with its approval, and reads what it made as Inspect
 // prints it.
 func (j stepJob) run(ctx context.Context, seq int) tea.Msg {
 	res, err := j.session.Run(ctx, j.review, j.approval)
-	msg := ranStepMsg{seq: seq, result: res, err: err, steps: j.list()}
+	msg := ranStepMsg{seq: seq, result: res, err: err, steps: j.list(), leftOver: j.leftOver()}
 	if res != nil {
 		// a cancel after the run does not take its print away: the print
 		// reads a file of the session folder only
@@ -288,18 +293,22 @@ func printed(ctx context.Context, dir string, files []string) string {
 // runStep runs the step that was reviewed, with its approval; a bundle
 // with none. The log pane is open while it runs.
 func (m Model) runStep(a ops.Approval) (Model, tea.Cmd) {
+	open, ok := m.start.session.(session)
+	if !ok {
+		return m, nil
+	}
 	s := m.start.steps
 	m.seq++
 	m.busy = runningText
 	m.start.steps.hideLog = false
 	seq := m.seq
-	session := m.start.session
 	job := stepJob{
 		session:  m.start.stepper,
-		dir:      session.Dir(),
+		dir:      open.Dir(),
 		review:   s.review,
 		approval: a,
-		list:     session.Steps,
+		list:     open.Steps,
+		leftOver: open.LeftOver,
 	}
 	step := s.review.Step
 	return m, kit.StartOperation(kit.Operation{
@@ -327,6 +336,7 @@ func (m Model) ranStep(msg ranStepMsg) (Model, tea.Cmd) {
 	s.result, s.printed, s.failure = msg.result, msg.printed, ""
 	if msg.steps != nil {
 		s.list = msg.steps
+		m.start.leftOver = msg.leftOver
 	}
 	if msg.err != nil {
 		s.failure = msg.err.Error()
@@ -373,6 +383,9 @@ func (m Model) stepKeyPressed(press tea.KeyPressMsg) (Model, tea.Cmd) {
 func (m Model) resultKey(press tea.KeyPressMsg) (Model, tea.Cmd) {
 	if m.scrolledPage(press, len(m.resultBody(m.width)), m.resultRoom(m.height)) {
 		return m, nil
+	}
+	if m, cmd, ok := m.failureKey(press); ok {
+		return m, cmd
 	}
 	switch {
 	case key.Matches(press, logKey):
@@ -673,7 +686,11 @@ func (m Model) resultHint() string {
 	s := m.start.steps
 	switch {
 	case s.failure != "":
-		return "enter reviews the step again: a new run needs a new approval. esc goes back to the session."
+		hint := "enter reviews the step again: a new run needs a new approval. a aborts the session."
+		if _, ok := m.destroyable(); ok {
+			hint += " d destroys a key the session left over."
+		}
+		return hint + " esc goes back to the session."
 	case !slices.ContainsFunc(s.list, func(st plan.Step) bool { return st.State != evidence.StepDone }):
 		return "Every step is done. esc goes back to the session."
 	}
@@ -722,5 +739,6 @@ func (m Model) resultKeys() []key.Binding {
 	case slices.ContainsFunc(s.list, func(st plan.Step) bool { return st.State != evidence.StepDone }):
 		keys = append(keys, stepKey)
 	}
+	keys = append(keys, m.failureKeys()...)
 	return append(keys, toStepsKey, logKey, scrollKey)
 }

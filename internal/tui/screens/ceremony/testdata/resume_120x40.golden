@@ -1,0 +1,12 @@
+
+ Resume the request session of test-ca
+
+   Session      request-20261212T120000Z-test-ca
+   Providers    inmem
+   Steps        1 of 3 done
+   Opened       2026-12-12 12:00:00 UTC
+   Last record  file.written of l1_ca, 2026-12-12T12:00:00.000Z
+   Done         root
+
+ enter loads the providers of the plan, in the place of the ones the program has open, and resumes the session: its
+ transcript is checked, a step that ran when the program stopped is failed, and the preflight runs again.

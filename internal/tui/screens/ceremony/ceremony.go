@@ -73,6 +73,14 @@ const (
 	// stageResult is the result of the last run of a step: its checks,
 	// what it made, or why it failed.
 	stageResult
+	// stageAbort asks for the reason of an abort, and stageDestroy for the
+	// label of a key the session left over.
+	stageAbort
+	stageDestroy
+	// stageSealed is a session that was sealed: what the witnesses keep.
+	stageSealed
+	// stageSessions is the list of the sessions of the plan in a folder.
+	stageSessions
 )
 
 var (
@@ -130,6 +138,10 @@ type Options struct {
 	// line then. Without both the pane has no line.
 	Log     LogSource
 	Context context.Context
+
+	// fault, when it is set, fails a step of a session at a point
+	// (plan.Options.Fault): a test of a failure.
+	fault func(point string) error
 }
 
 // lintedMsg is the check of a plan, and its rehearsal as it was found:
@@ -201,6 +213,10 @@ type Model struct {
 
 	// start is the session that is started, and then open.
 	start start
+	// list is the list of the sessions of the plan in a folder.
+	list sessionList
+	// fault fails a step of a session in a test (Options.fault).
+	fault func(point string) error
 
 	// wizard is the state of the new plan.
 	wizard wizard
@@ -242,6 +258,7 @@ func New(theme kit.Theme, opts Options) Model {
 		logSource: opts.Log,
 		ctx:       opts.Context,
 		base:      opts.Dir,
+		fault:     opts.fault,
 	}
 }
 
@@ -381,7 +398,19 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 	case logMsg:
 		return m.logged(msg)
 
+	case abortedMsg:
+		return m.aborted(msg)
+
+	case destroyedMsg:
+		return m.destroyed(msg)
+
+	case sessionsMsg:
+		return m.listed(msg)
+
 	case kit.PromptMsg:
+		if m.asking(msg.ID) {
+			return m.answered(msg.Text)
+		}
 		if !m.waiting(msg.ID) {
 			// the word of another review, or one that came late
 			return m, nil
@@ -389,6 +418,10 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		return m.approveStep(msg.Text)
 
 	case kit.PromptCancelledMsg:
+		if m.asking(msg.ID) {
+			m.stage = m.start.back
+			return m, nil
+		}
 		if !m.waiting(msg.ID) {
 			return m, nil
 		}
@@ -407,8 +440,11 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		if m.stage != stageBrowse || msg.ID != m.browser.ID() {
 			return m, nil
 		}
-		if msg.ID == browseID {
+		switch msg.ID {
+		case browseID:
 			return m.lint(msg.Path)
+		case listID:
+			return m.listSessions(msg.Path)
 		}
 		return m.pickedSession(msg)
 
@@ -416,8 +452,12 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		if m.stage != stageBrowse || msg.ID != m.browser.ID() {
 			return m, nil
 		}
-		m.stage = stageStart
-		if msg.ID != browseID {
+		switch msg.ID {
+		case browseID:
+			m.stage = stageStart
+		case listID:
+			m.stage = stageSessions
+		default:
 			m.stage = stageSetup
 		}
 		return m, nil
@@ -547,6 +587,21 @@ func (m Model) typed(msg tea.Msg) (Model, tea.Cmd) {
 		return m.stepKeyPressed(press)
 	case stageResult:
 		return m.resultKey(press)
+	case stageAbort, stageDestroy:
+		if m.stage == stageDestroy && (press.String() == "up" || press.String() == "down") {
+			// another key the session can destroy, with a new prompt
+			return m.chooseTarget(press.String() == "down"), nil
+		}
+		var cmd tea.Cmd
+		m.start.ask, cmd = m.start.ask.Update(press)
+		return m, cmd
+	case stageSealed:
+		if key.Matches(press, planKey) {
+			m.stage = stagePlan
+		}
+		return m, nil
+	case stageSessions:
+		return m.sessionsKey(press)
 	case stageSetup:
 		return m.setupKey(press)
 	case stageChecks:
@@ -601,6 +656,8 @@ func (m Model) planKey(press tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m.showRehearsal()
 	case key.Matches(press, sessionKey):
 		return m.setup()
+	case key.Matches(press, listKey):
+		return m.listSessions(m.sessionsFolder())
 	case key.Matches(press, caKey):
 		if m.report.Plan == nil {
 			return m, kit.Notify(notReadText)
@@ -690,6 +747,9 @@ func (m Model) Typing() bool {
 		// the word of an approval is typed
 		r := m.start.steps.review
 		return m.busy == "" && r != nil && r.Request() != nil
+	case stageAbort, stageDestroy:
+		// a reason, or the label of a key
+		return m.busy == ""
 	}
 	return false
 }
@@ -733,6 +793,9 @@ func (m Model) Keys() []key.Binding {
 		if m.start.session != nil || (m.report.Plan != nil && !m.report.BlocksSession()) {
 			keys = append(keys, sessionKey)
 		}
+		if m.report.Plan != nil {
+			keys = append(keys, listKey)
+		}
 		return append(keys, moveKey, caKey, reloadKey, backKey)
 	case stageSetup:
 		return m.setupKeys()
@@ -742,6 +805,12 @@ func (m Model) Keys() []key.Binding {
 		return m.stepKeys()
 	case stageResult:
 		return m.resultKeys()
+	case stageAbort, stageDestroy:
+		return m.start.ask.Keys()
+	case stageSealed:
+		return []key.Binding{planKey}
+	case stageSessions:
+		return m.sessionsKeys()
 	case stageRehearsal:
 		var keys []key.Binding
 		if steps := m.steps(); m.rehearsal.cursor < len(steps) && steps[m.rehearsal.cursor].file != "" {

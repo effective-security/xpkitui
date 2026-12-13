@@ -722,9 +722,9 @@ Built in M6.3 (`internal/tui/screens/ceremony`, `session.go`,
   step and `enter` reviews it (section "A step"). The header has the
   marker of the session (`REQUEST` or `SIGNING`), the plan and the step,
   and `REHEARSAL` while a rehearsal runs.
-- What this screen does not do yet: abort or resume a session, destroy a
-  key left over (M6.5), close and seal it (M6.6), and record the
-  confirmation of a result as a decision (M6.7).
+- What this screen does not do yet: close and seal a session whose steps
+  are done (M6.6), and record the confirmation of a result as a decision
+  (M6.7).
 
 ### A step
 
@@ -855,6 +855,31 @@ drawn by `internal/tui/review`, which the Sign workspace draws too):
   that was started and has no end is treated as failed.
 - **Abort** records `session.abort` with the reason the operator enters and
   seals the session as aborted. An aborted session is evidence too.
+
+Built in M6.5 (`internal/tui/screens/ceremony/failure.go`):
+
+- **A failed step** offers retry (`enter`, a new review and a new
+  approval), abort (`a`) and, when the session left a key over, its
+  destroy (`d`; `up` and `down` choose the key when there are more). The
+  page of the session lists the keys left over. A key is destroyed when
+  its label is typed; another label destroys nothing.
+  A root that waits for its left-over key to be destroyed says so.
+- **Abort** asks for the reason; an empty one aborts nothing. The log of
+  the program is pointed back at the files of the run, the session is
+  sealed as aborted, and the page shows the head of the transcript and
+  the digest of the manifest that the witnesses keep. When the abort is
+  recorded and only the seal fails, the session runs no step, and `a`
+  seals it again with the reason it recorded.
+- **The sessions of a plan** (`l` on the plan) are listed from a folder,
+  the one of the sessions by default: each with its type, the steps that
+  are done and whether it can go on, is sealed, ended without its seal,
+  or was opened with another plan digest; the session under the cursor
+  with its first and last records. `enter` resumes one that is not
+  sealed: a signing session takes the input sessions it recorded that are
+  next to it, and others are added; the providers of the plan are loaded
+  as for a new session; the page of the session then says what the
+  transcript had and which step ran when the program stopped, and the
+  preflight runs again. No session is resumed while another one is open.
 
 What the implementation adds to the resume (`internal/evidence/resume.go`,
 `internal/ceremony/resume.go`):

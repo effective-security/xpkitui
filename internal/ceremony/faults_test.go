@@ -208,7 +208,7 @@ func TestNoSignatureWithoutApproval(t *testing.T) {
 	// an approval is for one run: one that started is not given to another
 	f := &faults{}
 	atPoints(s.core, f)
-	f.arm(pointStart, 1)
+	f.arm(PointStart, 1)
 	a := approval(t, again)
 	_, err = s.Run(e.ctx, again, a)
 	require.ErrorIs(t, err, errFault)
@@ -241,45 +241,45 @@ type faultCase struct {
 
 // requestFaults are the points of a request step.
 var requestFaults = []faultCase{
-	{point: pointApproval, engine: true, keys: 1},
-	{point: pointStart, engine: true, keys: 1},
-	{point: pointRun, engine: true, keys: 1, started: true},
+	{point: PointApproval, engine: true, keys: 1},
+	{point: PointStart, engine: true, keys: 1},
+	{point: PointRun, engine: true, keys: 1, started: true},
 	{point: faultGenerate, times: 1, keys: 1, started: true},
 	// the key exists and has no ID: another is made
 	{point: faultIdentify, times: 1, keys: 2, started: true},
 	// the guard and then the operation ask for the URI
 	{point: faultExport, times: 2, keys: 1, started: true},
 	{point: faultSign, times: 1, keys: 1, started: true},
-	{point: pointFiles, engine: true, keys: 1, started: true},
-	{point: pointChecks, engine: true, keys: 1, started: true},
-	{point: pointFinish, engine: true, keys: 1, started: true},
+	{point: PointFiles, engine: true, keys: 1, started: true},
+	{point: PointChecks, engine: true, keys: 1, started: true},
+	{point: PointFinish, engine: true, keys: 1, started: true},
 }
 
 // rootFaults are the points of a root step: once the key exists, a step
 // that runs again makes another.
 var rootFaults = []faultCase{
-	{point: pointApproval, engine: true, keys: 1},
-	{point: pointStart, engine: true, keys: 1},
-	{point: pointRun, engine: true, keys: 1, started: true},
+	{point: PointApproval, engine: true, keys: 1},
+	{point: PointStart, engine: true, keys: 1},
+	{point: PointRun, engine: true, keys: 1, started: true},
 	{point: faultGenerate, times: 1, keys: 1, started: true},
 	{point: faultIdentify, times: 1, keys: 2, started: true},
 	{point: faultExport, times: 2, keys: 2, started: true},
 	{point: faultSign, times: 1, keys: 2, started: true},
-	{point: pointFiles, engine: true, keys: 2, started: true},
-	{point: pointChecks, engine: true, keys: 2, started: true},
-	{point: pointFinish, engine: true, keys: 2, started: true},
+	{point: PointFiles, engine: true, keys: 2, started: true},
+	{point: PointChecks, engine: true, keys: 2, started: true},
+	{point: PointFinish, engine: true, keys: 2, started: true},
 }
 
 // signingFaults are the points of a signing step, which creates no key.
 var signingFaults = []faultCase{
-	{point: pointApproval, engine: true},
-	{point: pointStart, engine: true},
-	{point: pointRun, engine: true, started: true},
+	{point: PointApproval, engine: true},
+	{point: PointStart, engine: true},
+	{point: PointRun, engine: true, started: true},
 	{point: faultGetKey, times: 1, started: true},
 	{point: faultSign, times: 1, started: true},
-	{point: pointFiles, engine: true, started: true},
-	{point: pointChecks, engine: true, started: true},
-	{point: pointFinish, engine: true, started: true},
+	{point: PointFiles, engine: true, started: true},
+	{point: PointChecks, engine: true, started: true},
+	{point: PointFinish, engine: true, started: true},
 }
 
 // failOnce runs the next step of s with the fault armed, and checks what
@@ -455,7 +455,7 @@ func TestLeftOverRootKey(t *testing.T) {
 	e := newEngine(t, true)
 	f := &faults{}
 	s := e.request()
-	failOnce(t, s, s.core, f, faultCase{point: pointFinish, engine: true, started: true})
+	failOnce(t, s, s.core, f, faultCase{point: PointFinish, engine: true, started: true})
 
 	_, err := s.Review(e.ctx)
 	require.ErrorIs(t, err, ErrLeftOverKey)
@@ -548,4 +548,28 @@ func TestCloseChecksFail(t *testing.T) {
 	_, err = s.Abort("a result was changed")
 	require.NoError(t, err)
 	assert.Equal(t, evidence.OutcomeAborted, manifest(t, s.Dir()).Result)
+}
+
+// TestOptionsFault gives the fault injection in the options, as a screen
+// test does: a step fails at the point, and runs again after it.
+func TestOptionsFault(t *testing.T) {
+	t.Parallel()
+	e := newEngine(t, false)
+	f := &faults{}
+	opts := e.options()
+	opts.Fault = f.fail
+	s, err := NewRequestSession(opts)
+	require.NoError(t, err)
+	pass(t, s)
+
+	f.arm(PointRun, 1)
+	review, err := s.Review(e.ctx)
+	require.NoError(t, err)
+	res, err := s.Run(e.ctx, review, approval(t, review))
+	require.ErrorIs(t, err, errFault)
+	require.NotNil(t, res)
+	assert.Equal(t, evidence.StepFailed, res.Step.State)
+	next(t, s)
+	_, err = s.Abort("the test is over")
+	require.NoError(t, err)
 }
