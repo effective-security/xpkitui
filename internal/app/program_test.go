@@ -77,12 +77,13 @@ func (m framed) View() tea.View {
 }
 
 // programRun is what a run of the whole program left: its exit code, what
-// it printed, and the last frame.
+// it printed, the last frame, and every byte the terminal got.
 type programRun struct {
 	code   int
 	out    string
 	errOut string
 	frame  string
+	screen string
 }
 
 // runProgram runs the program as it is started, at 120 by 40, with the
@@ -110,9 +111,16 @@ func runProgram(t *testing.T, statePath string, steps []step, args ...string) pr
 		},
 	})
 	close(input.done)
-	require.False(t, input.late.Load(), "a step waited for the screen in vain; the last frame:\n%s", seen.String())
+	require.False(t, input.late.Load(), "step %d of %d waited for the screen in vain; the last frame:\n%s",
+		input.typed.Load()+1, len(steps), seen.String())
 	require.Equal(t, len(steps), int(input.typed.Load()), "the program ended before its steps; the last frame:\n%s", seen.String())
-	return programRun{code: code, out: out.String(), errOut: errOut.String(), frame: seen.String()}
+	return programRun{
+		code:   code,
+		out:    out.String(),
+		errOut: errOut.String(),
+		frame:  seen.String(),
+		screen: screen.String(),
+	}
 }
 
 // writePlan writes a plan of the hierarchy template on inmem in the
