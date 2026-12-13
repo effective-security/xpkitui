@@ -302,6 +302,8 @@ func TestTerminalKeys(t *testing.T) {
 			// terminal to the editor, and when it quits
 			cancel, err := uv.NewCancelReader(in)
 			require.NoError(t, err)
+			// its own descriptors, not the input
+			defer cancel.Close()
 			assert.True(t, cancel.Cancel(), "a read of the terminal can be cancelled")
 
 			var got []string
