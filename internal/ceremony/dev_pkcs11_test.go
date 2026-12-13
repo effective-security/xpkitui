@@ -3,9 +3,13 @@
 package ceremony
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"uuid"
 
@@ -42,7 +46,7 @@ func TestDevCeremonyOnSoftHSMAndKMS(t *testing.T) {
 	}
 	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
 	t.Setenv("AWS_ACCESS_KEY_ID", "notusedbyemulator")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "notusedbyemulator")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", awsSecret)
 
 	prefix := "xpkitui_dev_" + uuid.NewV4().String()[:8] + "_"
 	e := newDevCeremony(t, devCeremony{
@@ -73,6 +77,71 @@ func TestDevCeremonyOnSoftHSMAndKMS(t *testing.T) {
 		require.NoError(t, err, step)
 		assert.Equal(t, manufacturer, uri.Manufacturer(), step)
 	}
+
+	// no output has the PIN of the token, the secret of the emulator or a
+	// private key, and the program wrote its files 0600 in folders 0700:
+	// the rehearsal next to the plan, the sessions and their evidence
+	pin := tokenPIN(t, token)
+	files := 0
+	for _, root := range []string{filepath.Join(e.planDir, RehearsalFolder), e.sessions} {
+		files += scanOutputs(t, root, pin, awsSecret)
+	}
+	assert.Greater(t, files, 30, "the rehearsal and the evidence of two sessions")
+}
+
+// awsSecret is the secret key the SDK of AWS gets for the emulator, apart
+// from the ID of the key, which a request carries.
+const awsSecret = "xpkitui-secret-of-the-emulator"
+
+// tokenPIN returns the PIN of a token configuration, read from its file
+// when the configuration names one, as the one of the fixture does.
+func tokenPIN(t *testing.T, config []byte) string {
+	t.Helper()
+	var token struct {
+		Pin string
+	}
+	require.NoError(t, json.Unmarshal(config, &token))
+	pin := token.Pin
+	if path, ok := strings.CutPrefix(pin, "file:"); ok {
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+		pin = strings.TrimSpace(string(data))
+	}
+	require.GreaterOrEqual(t, len(pin), 4, "the PIN of the fixture is long enough to be found")
+	return pin
+}
+
+// scanOutputs checks each file under root: it has none of the secrets and
+// no private key, and is 0600 in a folder 0700. It returns how many files
+// it read.
+func scanOutputs(t *testing.T, root string, secrets ...string) int {
+	t.Helper()
+	files := 0
+	require.NoError(t, filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			assert.Equal(t, fs.FileMode(0o700), info.Mode().Perm(), "the folder %s", path)
+			return nil
+		}
+		files++
+		assert.Equal(t, fs.FileMode(0o600), info.Mode().Perm(), "the file %s", path)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, secret := range secrets {
+			assert.False(t, bytes.Contains(data, []byte(secret)), "%s has a secret", path)
+		}
+		assert.False(t, bytes.Contains(data, []byte("PRIVATE KEY")), "%s has a private key", path)
+		return nil
+	}))
+	return files
 }
 
 // destroyKeys destroys the keys with the prefix of a test on two
@@ -121,7 +190,7 @@ func TestDevCrypto(t *testing.T) {
 	}
 	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
 	t.Setenv("AWS_ACCESS_KEY_ID", "notusedbyemulator")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "notusedbyemulator")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", awsSecret)
 
 	ctx := context.Background()
 	m := provider.New(provider.Options{})

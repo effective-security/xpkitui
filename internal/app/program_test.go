@@ -44,12 +44,28 @@ const (
 type frames struct {
 	mu   sync.Mutex
 	last string
+	// keep says to keep every frame in all, one after the other: a test
+	// that looks for a text in what was drawn reads them, since the
+	// terminal gets differences between frames.
+	keep bool
+	all  strings.Builder
 }
 
 func (f *frames) set(frame string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.last = frame
+	if f.keep {
+		f.all.WriteString(frame)
+		f.all.WriteString("\n")
+	}
+}
+
+// drawn returns every frame that was kept.
+func (f *frames) drawn() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.all.String()
 }
 
 // String returns the last frame.
@@ -77,13 +93,15 @@ func (m framed) View() tea.View {
 }
 
 // programRun is what a run of the whole program left: its exit code, what
-// it printed, the last frame, and every byte the terminal got.
+// it printed, the last frame, every byte the terminal got, and the folder
+// of its logs.
 type programRun struct {
 	code   int
 	out    string
 	errOut string
 	frame  string
 	screen string
+	logs   string
 }
 
 // runProgram runs the program as it is started, at 120 by 40, with the
@@ -94,6 +112,7 @@ func runProgram(t *testing.T, statePath string, steps []step, args ...string) pr
 	var out, errOut bytes.Buffer
 	var screen screenBuffer
 	seen := &frames{}
+	logs := t.TempDir()
 	input := &operator{screen: seen, steps: steps, patience: time.Minute, done: make(chan struct{})}
 	code := run(config{
 		args:   append([]string{"xpkitui"}, args...),
@@ -104,7 +123,7 @@ func runProgram(t *testing.T, statePath string, steps []step, args ...string) pr
 		},
 		harden:    func() error { return nil },
 		statePath: statePath,
-		logBase:   t.TempDir(),
+		logBase:   logs,
 		options:   []tea.ProgramOption{tea.WithWindowSize(120, 40), tea.WithoutSignalHandler()},
 		observe: func(m tea.Model) tea.Model {
 			return framed{Model: m, frames: seen}
@@ -120,6 +139,7 @@ func runProgram(t *testing.T, statePath string, steps []step, args ...string) pr
 		errOut: errOut.String(),
 		frame:  seen.String(),
 		screen: screen.String(),
+		logs:   logs,
 	}
 }
 
@@ -292,7 +312,14 @@ func TestProgramCeremony(t *testing.T) {
 // folder of the plans.
 func sessionDir(t *testing.T, plans string, typ evidence.SessionType) string {
 	t.Helper()
-	list, err := filepath.Glob(filepath.Join(plans, string(typ)+"-*-"+programPlan))
+	return sessionOf(t, plans, typ, programPlan)
+}
+
+// sessionOf returns the folder of the one session of a type of the plan of
+// a name in the folder of the plans.
+func sessionOf(t *testing.T, plans string, typ evidence.SessionType, name string) string {
+	t.Helper()
+	list, err := filepath.Glob(filepath.Join(plans, string(typ)+"-*-"+name))
 	require.NoError(t, err)
 	require.Len(t, list, 1)
 	return list[0]
