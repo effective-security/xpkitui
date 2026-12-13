@@ -218,6 +218,8 @@ func run(cfg config) int {
 	}
 
 	theme := kit.NewTheme(flags.ASCII || settings.ASCII || cfg.asciiLocale)
+	// a program of a workspace runs in the terminal, which is opened below
+	inTerminal := &ttyExec{}
 	current := version.Current()
 	logger.KV(xlog.NOTICE,
 		"status", "started",
@@ -300,6 +302,7 @@ func run(cfg config) int {
 				Runner: runner,
 				Dir:    lookDir,
 				Editor: cfg.editor,
+				Exec:   inTerminal.run,
 			}),
 			// Sign is after the files it takes: profiles, CA
 			// configurations, requests
@@ -333,6 +336,7 @@ func run(cfg config) int {
 	})
 
 	term, err := cfg.open()
+	inTerminal.in = term.in
 	if err != nil {
 		// the streams are the ones of the start again before a word is
 		// written to them

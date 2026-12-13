@@ -3,6 +3,7 @@ package app
 import (
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -60,14 +62,23 @@ func TestRewriteKeys(t *testing.T) {
 		assert.Equal(t, want, string(rewriteKeys([]byte(in))), "%q", in)
 	}
 
-	// a read leaves room for what the rewrites add
-	in := strings.Repeat("\x1b[[E", 100)
-	p := make([]byte, 100)
-	n, err := keyReader{Reader: strings.NewReader(in)}.Read(p)
-	require.NoError(t, err)
-	assert.Equal(t, strings.Repeat("\x1b[15~", 20), string(p[:n]))
-	// a short buffer is read as it is
-	n, err = keyReader{Reader: strings.NewReader("\x1b[[A")}.Read(p[:4])
+	// a read leaves room for what the rewrites add: two thirds of p are
+	// read, and the most a rewrite adds is half
+	p := make([]byte, 99)
+	for from, to := range map[string]string{
+		"\x1b\t":  "\x1b[Z",
+		"\x1b[[E": "\x1b[15~",
+	} {
+		in := strings.Repeat(from, 100)
+		n, err := keyReader{Reader: strings.NewReader(in)}.Read(p)
+		require.NoError(t, err)
+		// what was read, rewritten, all of it: a sequence cut at the end
+		// of the read is passed as it is
+		assert.Equal(t, string(rewriteKeys([]byte(in[:66]))), string(p[:n]), "%q", from)
+		assert.True(t, strings.HasPrefix(string(p[:n]), strings.Repeat(to, 66/len(from))), "%q", from)
+	}
+	// a buffer too short for the longest sequence is read as it is
+	n, err := keyReader{Reader: strings.NewReader("\x1b[[A")}.Read(p[:5])
 	require.NoError(t, err)
 	assert.Equal(t, "\x1b[[A", string(p[:n]))
 }
@@ -143,12 +154,12 @@ var (
 		},
 		// the Linux console: f1 to f5 and shift+tab are rewritten
 		"linux": {
-			{"f1", "\x1b[[A"},
+			{"f1", linuxF1},
 			{"f2", "\x1b[[B"},
-			{"f3", "\x1b[[C"},
+			{"f3", linuxF3},
 			{"f4", "\x1b[[D"},
 			{"f5", "\x1b[[E"},
-			{"shift+tab", "\x1b\t"},
+			{"shift+tab", linuxShiftTab},
 			{"backspace", "\x7f"},
 			{"up", "\x1b[A"},
 			{"down", "\x1b[B"},
@@ -181,6 +192,11 @@ func TestTerminalKeys(t *testing.T) {
 			defer r.Close()
 			in := keyInput(r)
 			require.IsType(t, keyFile{}, in, "a file stays a file")
+			// Bubble Tea can cancel a read of it: it does to give the
+			// terminal to the editor, and when it quits
+			cancel, err := uv.NewCancelReader(in)
+			require.NoError(t, err)
+			assert.True(t, cancel.Cancel(), "a read of the terminal can be cancelled")
 
 			var got []string
 			p := tea.NewProgram(keyRecorder{keys: &got},
@@ -209,6 +225,7 @@ func TestTerminalKeys(t *testing.T) {
 				require.NoError(t, err)
 			case <-time.After(10 * time.Second):
 				p.Kill()
+				<-done
 				require.Fail(t, "the program did not end", "%q", got)
 			}
 			require.NoError(t, w.Close())
@@ -251,7 +268,9 @@ const (
 
 // TestProgramASCII: with --ascii, the terminal gets no byte that is not
 // ASCII, in a plan, its rehearsal, a form, the help and every workspace;
-// the keys are typed as the Linux console sends them.
+// the keys are typed as the Linux console sends them. It does not run in
+// parallel: a rehearsal, as a session, points the log of the process at
+// its folder (TestProgramCeremony).
 func TestProgramASCII(t *testing.T) {
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
@@ -288,6 +307,34 @@ func TestProgramASCII(t *testing.T) {
 	res := runProgram(t, statePath, steps, "--ascii")
 	require.Equal(t, exitOK, res.code, res.errOut)
 	assertASCII(t, res.screen)
+}
+
+// TestTTYExec: the editor gets the terminal as its input, not the input
+// of the screen, which os/exec would give it through a pipe.
+func TestTTYExec(t *testing.T) {
+	t.Parallel()
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	defer r.Close()
+	defer w.Close()
+	done := func(error) tea.Msg { return nil }
+
+	e := &ttyExec{in: r}
+	cmd := exec.Command("vi")
+	assert.NotNil(t, e.run(cmd, done))
+	assert.Same(t, r, cmd.Stdin)
+
+	// an input the command has is kept
+	cmd = exec.Command("vi")
+	cmd.Stdin = strings.NewReader("")
+	e.run(cmd, done)
+	assert.IsType(t, &strings.Reader{}, cmd.Stdin)
+
+	// a terminal that is not a file, as in a test, gives nothing
+	e = &ttyExec{in: strings.NewReader("")}
+	cmd = exec.Command("vi")
+	e.run(cmd, done)
+	assert.Nil(t, cmd.Stdin)
 }
 
 // assertASCII fails when the output of the program has a byte that is not

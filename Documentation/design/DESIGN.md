@@ -660,7 +660,8 @@ No action depends on the mouse or on color alone. With `NO_COLOR` or a
 terminal without colors, state is carried by text (`[FAILED]`, `[ok]`);
 `--ascii` replaces box drawing characters, and so does a locale that does
 not say UTF-8 (`LC_ALL`, `LC_CTYPE`, `LANG`, the first that is set, or
-none), as on a serial terminal.
+none). A serial login of Debian or Ubuntu gets the UTF-8 locale of the
+system, so a serial terminal needs `--ascii`.
 
 ### 5.4 Forms
 

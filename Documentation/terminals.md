@@ -30,7 +30,7 @@ Bubble Tea v2.3.0, Lip Gloss v2.1.1, huh v2.0.3, on Ubuntu 26.04.1 LTS
 | GNU screen, in tmux | `screen`, `screen.xterm-256color` | 4.09.01 | Run | yes | yes | yes | yes | yes, yes | yes | Works |
 | An xterm-compatible terminal | `xterm-256color` | terminfo of ncurses 6.6 | Bytes | yes | yes | yes | yes | yes, yes | yes | Works; no real xterm was run |
 | Linux console | `linux` | terminfo of ncurses 6.6 | Bytes | yes | yes, fixed | yes, F1 to F5 fixed | yes | yes, yes (fixed) | yes | Works after the fixes below; not run on a real console |
-| Serial `vt220` | `vt220` | terminfo of ncurses 6.6 | Bytes | yes | yes (PF1) | F2 to F4 are PF2 to PF4, F6 to F10 work, there is no F5 | when the terminal sends `ESC` before the key | yes, no `shift+tab` | yes, fixed | Works with ASCII (below); not run on a real VT220 |
+| Serial `vt220` | `vt220` | terminfo of ncurses 6.6 | Bytes | yes | yes (PF1) | F2 to F4 are PF2 to PF4, F6 to F10 work, there is no F5 | when the terminal sends `ESC` before the key | yes, no `shift+tab` | yes, fixed | Works with `--ascii` (below); not run on a real VT220 |
 | macOS Terminal | `xterm-256color` | | Not checked | | | | | | | No Mac here |
 
 The environment of D7 (DESIGN.md, section 15) is not named yet. Its
@@ -44,7 +44,8 @@ reference is the Linux console, the row above.
   and `tab`, which Bubble Tea read as `alt+tab`. The program now rewrites
   these bytes to the ones of the same keys that Bubble Tea reads
   (`keyRewrites` in `internal/app/terminal.go`), between the terminal and
-  Bubble Tea, which still gets the terminal as a file to put in raw mode.
+  Bubble Tea, which still gets the terminal as a file: it puts it in raw
+  mode and cancels a read of it (`TestTerminalKeys` checks that it can).
   On every terminal, `ESC` and `tab` (`alt+tab`, where the desktop leaves
   it to the terminal) is now `shift+tab`.
 - **Backspace as `ctrl+h`.** A vt220 (its terminfo entry) and a terminal
@@ -55,11 +56,27 @@ reference is the Linux console, the row above.
   a serial terminal, draws each box drawing character as several others,
   and the screen falls apart. The program draws with ASCII, as with
   `--ascii`, when the locale (`LC_ALL`, `LC_CTYPE`, `LANG`, the first that
-  is set) does not say UTF-8, and when none is set, as a serial login
-  often has none. `TestProgramASCII` runs the whole program with `--ascii`
+  is set) does not say UTF-8, and when none is set. A serial login of
+  Debian or Ubuntu gets the locale of the system (`/etc/default/locale`,
+  through `pam_env`), which is UTF-8 there: a serial terminal needs
+  `--ascii`, or `LANG=C` for the program. `TestProgramASCII` runs the whole program with `--ascii`
   through a plan, its rehearsal, a form, the help and every workspace,
   with the keys of the Linux console, and checks that the terminal gets no
   byte that is not ASCII.
+
+What the rewrite does not do:
+
+- A sequence that a read cuts in two is not rewritten. A terminal writes
+  the sequence of a key at once, and the console of Linux does.
+- It rewrites a pasted text too: a backspace in it is a delete, and an
+  `ESC` and a `tab` in it are `ESC [ Z`. A field drops the control
+  characters of a paste, so the first is gone and the second leaves
+  `[Z`. Neither is in what an operator pastes: a path, a name, a PIN.
+
+The editor of CSR Profiles gets the terminal itself as its input, not the
+input of the screen, which `os/exec` would give it through a pipe
+(`ttyExec`, `TestTTYExec`): vi said that its input is a terminal, and the
+first key after it was read by the program.
 
 ## Colors, `NO_COLOR` and ASCII
 

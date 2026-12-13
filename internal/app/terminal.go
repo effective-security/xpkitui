@@ -3,7 +3,11 @@ package app
 import (
 	"bytes"
 	"io"
+	"os"
+	"os/exec"
 	"strings"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 // The variables of the environment that say the character set of the
@@ -11,9 +15,11 @@ import (
 var localeVars = []string{"LC_ALL", "LC_CTYPE", "LANG"}
 
 // utf8Locale reports whether the locale says that the terminal takes UTF-8.
-// Without one the locale is C, which is ASCII: a serial login often has
-// none, and a terminal there draws a box drawing character as several
-// characters of another set.
+// Without one the locale is C, which is ASCII. A terminal without UTF-8
+// draws a box drawing character as several characters of another set; the
+// locale is what says so, when it is set for the terminal (a serial login
+// of Debian or Ubuntu gets the UTF-8 locale of the system, and needs
+// --ascii).
 func utf8Locale(getenv func(string) string) bool {
 	for _, name := range localeVars {
 		if value := getenv(name); value != "" {
@@ -26,7 +32,8 @@ func utf8Locale(getenv func(string) string) bool {
 
 // keyRewrites are the keys that some terminals send as bytes that Bubble
 // Tea does not read as the key, and the bytes of the same key that it
-// reads. A rewrite is a quarter longer than what it replaces at most.
+// reads. A rewrite is half longer than what it replaces at most
+// (keyGrowth).
 var keyRewrites = []struct {
 	from, to string
 }{
@@ -71,10 +78,12 @@ func rewriteKeys(data []byte) []byte {
 }
 
 // ttyFile is the terminal as Bubble Tea takes it: a file it puts in raw
-// mode, reads with a reader it can cancel, and asks the size of.
+// mode (Fd), reads with a reader it can cancel (Fd and Name, as
+// cancelreader.File has them), and asks the size of.
 type ttyFile interface {
 	io.ReadWriteCloser
 	Fd() uintptr
+	Name() string
 }
 
 // keyFile is the terminal with the keys of keyRewrites rewritten: the
@@ -100,14 +109,25 @@ func (r keyReader) Read(p []byte) (int, error) {
 	return readKeys(r.Reader, p)
 }
 
-// readKeys reads from r into p and rewrites the keys. A rewrite makes four
-// bytes five at most, so four fifths of p are read; a p shorter than five
-// bytes is read as it is.
+// keyGrowth is how much longer a rewrite makes what it replaces at most,
+// as a fraction: two bytes make three ("\x1b\t" is "\x1b[Z").
+const (
+	keyGrowthNum = 3
+	keyGrowthDen = 2
+)
+
+// keyLongest is the longest sequence of keyRewrites.
+const keyLongest = 4
+
+// readKeys reads from r into p and rewrites the keys. It reads what leaves
+// room in p for the rewrites; a p too short for the longest sequence is
+// read as it is.
 func readKeys(r io.Reader, p []byte) (int, error) {
-	if len(p) < 5 {
+	size := len(p) * keyGrowthDen / keyGrowthNum
+	if size < keyLongest {
 		return r.Read(p)
 	}
-	buf := make([]byte, len(p)*4/5)
+	buf := make([]byte, size)
 	n, err := r.Read(buf)
 	return copy(p, rewriteKeys(buf[:n])), err
 }
@@ -119,4 +139,22 @@ func keyInput(in io.Reader) io.Reader {
 		return keyFile{ttyFile: f}
 	}
 	return keyReader{Reader: in}
+}
+
+// ttyExec runs a program of a workspace in the terminal: the editor of CSR
+// Profiles. The program gets the terminal itself as its input. Bubble Tea
+// would give it the input of the screen, which is keyFile, and os/exec
+// gives a reader that is not an *os.File through a pipe: an editor would
+// not be on a terminal.
+type ttyExec struct {
+	// in is the input of the terminal, set when it is opened.
+	in io.Reader
+}
+
+// run runs the program, as tea.ExecProcess does.
+func (e *ttyExec) run(cmd *exec.Cmd, done func(error) tea.Msg) tea.Cmd {
+	if f, ok := e.in.(*os.File); ok && cmd.Stdin == nil {
+		cmd.Stdin = f
+	}
+	return tea.ExecProcess(cmd, done)
 }
