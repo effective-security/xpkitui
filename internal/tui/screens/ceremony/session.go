@@ -84,6 +84,7 @@ type session interface {
 	stepping
 	Log() io.Writer
 	Streams() (stdout, stderr *os.File)
+	LeftOver() []evidence.Key
 	Abort(reason string) (evidence.Seal, error)
 }
 
@@ -127,6 +128,26 @@ type start struct {
 	// detach points the log and the streams of the program back at the
 	// files of the run; nil when they were not pointed at the session.
 	detach func()
+
+	// resume is the session that goes on, as the list read it; nil for a
+	// new session. resumed is what its transcript had when it went on.
+	resume  *evidence.Glance
+	resumed *plan.Resumed
+	// leftOver are the keys the session made that no result has and that
+	// were not destroyed, as the last operation left them.
+	leftOver []evidence.Key
+	// ask is the prompt of an abort or of a destroy, target the key it
+	// destroys and targetAt its place among those the session can destroy,
+	// and back the stage it goes back to.
+	ask      kit.Prompt
+	target   evidence.Key
+	targetAt int
+	back     stage
+	// abortedAs is the reason of an abort that is recorded and whose seal
+	// failed: a seals the session again, with it.
+	abortedAs string
+	// sealed is the session once it was sealed here.
+	sealed *sealed
 }
 
 // inspectedMsg is the crypto configuration of the plan, read for a session.
@@ -158,6 +179,10 @@ type openedMsg struct {
 	// last line of the log of the program when it opened.
 	list     []plan.Step
 	logAfter uint64
+	// resumed is what the transcript of a session that goes on had, and
+	// leftOver the keys it left over.
+	resumed  *plan.Resumed
+	leftOver []evidence.Key
 	// detach points the log and the streams back at the files of the run;
 	// attachErr says what was not pointed at the session.
 	detach    func()
@@ -225,7 +250,7 @@ func (m Model) setup() (Model, tea.Cmd) {
 	}
 	// the sessions are made where the last one was, or next to the folder
 	// of the plan
-	folder := cmp.Or(m.store.Folder(state.KindSession), filepath.Dir(filepath.Dir(m.report.Path)))
+	folder := m.sessionsFolder()
 	m.start = start{
 		typ:     types[0],
 		skipped: map[string]bool{},
@@ -238,15 +263,27 @@ func (m Model) setup() (Model, tea.Cmd) {
 // setupItems is the number of the items of the start of a session: the
 // entries of its type, then the inputs.
 func (m Model) setupItems() int {
+	if m.start.resume != nil {
+		return len(m.start.inputs)
+	}
 	return len(m.entries(m.start.typ)) + len(m.start.inputs)
 }
 
 // setupKey handles a key of the start of a session.
 func (m Model) setupKey(press tea.KeyPressMsg) (Model, tea.Cmd) {
 	entries := m.entries(m.start.typ)
+	if m.start.resume != nil {
+		// a session that goes on has its steps: only its inputs change
+		entries = nil
+	}
 	switch {
 	case key.Matches(press, backKey):
 		m.stage = stagePlan
+		if m.start.resume != nil {
+			m.stage = stageSessions
+		}
+	case m.start.resume != nil && (key.Matches(press, typeKey) || key.Matches(press, tickKey) || key.Matches(press, folderKey)):
+		return m, nil
 	case press.String() == "up":
 		m.start.cursor = max(m.start.cursor-1, 0)
 	case press.String() == "down":
@@ -331,7 +368,12 @@ func (m Model) pickedSession(msg kit.PickedMsg) (Model, tea.Cmd) {
 	if !slices.Contains(m.start.inputs, msg.Path) {
 		m.start.inputs = append(slices.Clone(m.start.inputs), msg.Path)
 	}
-	m.start.cursor = len(m.entries(m.start.typ)) + slices.Index(m.start.inputs, msg.Path)
+	offset := len(m.entries(m.start.typ))
+	if m.start.resume != nil {
+		// the start of a session that goes on lists its inputs only
+		offset = 0
+	}
+	m.start.cursor = offset + slices.Index(m.start.inputs, msg.Path)
 	return m, nil
 }
 
@@ -340,7 +382,7 @@ func (m Model) pickedSession(msg kit.PickedMsg) (Model, tea.Cmd) {
 // its PINs typed before anything is loaded.
 func (m Model) inspectProviders() (Model, tea.Cmd) {
 	switch {
-	case len(m.chosen()) == 0:
+	case m.start.resume == nil && len(m.chosen()) == 0:
 		return m, kit.Notify(noEntryText)
 	case m.start.typ == evidence.SessionSigning && len(m.start.inputs) == 0:
 		return m, kit.Notify(noInputText)
@@ -524,12 +566,19 @@ func (m Model) openSession(answers provider.Answers) (Model, tea.Cmd) {
 			Inputs:   slices.Clone(m.start.inputs),
 			Redactor: m.redactor,
 			Clock:    m.now,
+			Fault:    m.fault,
 		},
+	}
+	title := "Open the " + string(m.start.typ) + " session"
+	if m.start.resume != nil {
+		job.resume = m.start.resume.Dir
+		job.options.Steps = nil
+		title = "Resume the " + string(m.start.typ) + " session"
 	}
 	// what was read goes with the job: it is read again for another try
 	m.start.providers, m.start.checked = nil, nil
 	return m, kit.StartOperation(kit.Operation{
-		Title: "Open the " + string(m.start.typ) + " session",
+		Title: title,
 		Run:   func(ctx context.Context) tea.Msg { return job.run(ctx, seq) },
 		Failed: func(err error) tea.Msg {
 			return openedMsg{seq: seq, err: err, shown: true}
@@ -551,6 +600,8 @@ type openJob struct {
 	answers   provider.Answers
 	typ       evidence.SessionType
 	options   plan.Options
+	// resume is the folder of a session that goes on; empty for a new one.
+	resume string
 }
 
 // run checks the plan again, loads the providers of the plan as they were
@@ -605,12 +656,7 @@ func (j openJob) run(ctx context.Context, seq int) tea.Msg {
 		return msg
 	}
 
-	var s session
-	if j.typ == evidence.SessionRequest {
-		s, err = plan.NewRequestSession(opts)
-	} else {
-		s, err = plan.NewSigningSession(opts)
-	}
+	s, err := j.session(ctx, opts, &msg)
 	if err != nil {
 		msg.err = err
 		return msg
@@ -644,8 +690,41 @@ func (j openJob) run(ctx context.Context, seq int) tea.Msg {
 		return msg
 	}
 	msg.session, msg.survey = s, survey
-	msg.list, msg.detach = s.Steps(), detach
+	msg.list, msg.detach, msg.leftOver = s.Steps(), detach, s.LeftOver()
 	return msg
+}
+
+// session opens a new session, or the one that goes on, with what its
+// transcript had.
+func (j openJob) session(ctx context.Context, opts plan.Options, msg *openedMsg) (session, error) {
+	switch {
+	case j.resume == "" && j.typ == evidence.SessionRequest:
+		return plan.NewRequestSession(opts)
+	case j.resume == "":
+		return plan.NewSigningSession(opts)
+	case j.typ == evidence.SessionRequest:
+		s, resumed, err := plan.ResumeRequestSession(ctx, opts, j.resume)
+		if err != nil {
+			return nil, resumeErr(err)
+		}
+		msg.resumed = resumed
+		return s, nil
+	}
+	s, resumed, err := plan.ResumeSigningSession(ctx, opts, j.resume)
+	if err != nil {
+		return nil, resumeErr(err)
+	}
+	msg.resumed = resumed
+	return s, nil
+}
+
+// resumeErr says why a session did not go on: one that had ended is
+// sealed now.
+func resumeErr(err error) error {
+	if errors.Is(err, plan.ErrEnded) {
+		return errors.WithMessage(err, "the session had ended, and it is sealed now")
+	}
+	return errors.WithMessage(err, "the session does not go on, and it was not changed")
 }
 
 // openedSession takes the session that was opened: its preflight is asked
@@ -664,6 +743,10 @@ func (m Model) openedSession(msg openedMsg) (Model, tea.Cmd) {
 	switch {
 	case errors.Is(msg.err, plan.ErrPlanChanged):
 		return m, tea.Batch(append(cmds, kit.Notify(planChangedText))...)
+	case errors.Is(msg.err, plan.ErrEnded) && m.start.resume != nil:
+		// the resume sealed the session: the list shows it sealed
+		m, list := m.listSessions(m.list.folder)
+		return m, tea.Batch(append(cmds, list, notifyUnlessShown(msg.err, msg.shown))...)
 	case msg.err != nil:
 		return m, tea.Batch(append(cmds, notifyUnlessShown(msg.err, msg.shown))...)
 	}
@@ -671,6 +754,7 @@ func (m Model) openedSession(msg openedMsg) (Model, tea.Cmd) {
 	m.start.name = msg.report.Plan.Name
 	m.start.answers, m.start.result = nil, nil
 	m.start.detach = msg.detach
+	m.start.resumed, m.start.leftOver = msg.resumed, msg.leftOver
 	m.logGens++
 	m.start.steps = steps{
 		list:     msg.list,
@@ -682,6 +766,9 @@ func (m Model) openedSession(msg openedMsg) (Model, tea.Cmd) {
 	m, mark := m.marked()
 	m, cmd := m.preflightForm()
 	notice := kit.Notify("Opened the session " + msg.session.Dir() + ": its preflight is next.")
+	if msg.resumed != nil {
+		notice = kit.Notify("Resumed the session " + msg.session.Dir() + ": its preflight runs again.")
+	}
 	if msg.attachErr != nil {
 		// one notice: two of them would arrive in any order
 		notice = kit.NotifyError(errors.WithMessage(msg.attachErr, "opened the session "+msg.session.Dir()))
@@ -706,6 +793,9 @@ var sessionText = map[evidence.SessionType]string{
 // setupLines are the lines of the start of a session, and the line of the
 // cursor.
 func (m Model) setupLines(width int) (lines []string, at int) {
+	if m.start.resume != nil {
+		return m.resumeLines(width)
+	}
 	s := m.start
 	lines = []string{
 		"",
@@ -771,6 +861,19 @@ func (m Model) setupLines(width int) (lines []string, at int) {
 
 // setupKeys are the keys of the start of a session.
 func (m Model) setupKeys() []key.Binding {
+	if m.start.resume != nil {
+		keys := []key.Binding{resumeKey}
+		if m.start.typ == evidence.SessionSigning {
+			keys = append(keys, addKey)
+			if len(m.start.inputs) > 0 {
+				keys = append(keys, removeKey)
+			}
+		}
+		if len(m.start.inputs) > 1 {
+			keys = append(keys, moveKey)
+		}
+		return append(keys, backKey)
+	}
 	entries := len(m.entries(m.start.typ))
 	keys := []key.Binding{startKey}
 	if m.start.cursor < entries {

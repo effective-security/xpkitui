@@ -21,3 +21,4 @@
    request  l2_ca      not started
 
  enter answers again: the clock is confirmed again, and what was typed is kept. Each run of the preflight is recorded.
+ a aborts the session: it is sealed as aborted, with a reason.

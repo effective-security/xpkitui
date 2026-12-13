@@ -283,6 +283,9 @@ func (m Model) checksKey(press tea.KeyPressMsg) (Model, tea.Cmd) {
 	case key.Matches(press, stepKey) && m.passed():
 		return m.reviewStep()
 	}
+	if m, cmd, ok := m.failureKey(press); ok {
+		return m, cmd
+	}
 	bottom := max(len(m.checkLines(m.width))-m.height, 0)
 	switch press.String() {
 	case "up":
@@ -335,6 +338,15 @@ func (m Model) checkLines(width int) []string {
 		}
 		lines = append(lines, mark+kit.SanitizeLine(fmt.Sprintf("%-8s %-10s %s", st.Kind, st.ID, st.State)))
 	}
+	if s.resumed != nil {
+		lines = append(lines, m.resumedLines(s.resumed, width)...)
+	}
+	if len(s.leftOver) > 0 {
+		lines = append(lines, "", " "+m.theme.Title.Render("Keys left over"))
+		for _, k := range s.leftOver {
+			lines = append(lines, m.leftOverLines(k, width)...)
+		}
+	}
 	lines = append(lines, "")
 	var hint string
 	switch {
@@ -347,6 +359,10 @@ func (m Model) checkLines(width int) []string {
 		hint = "enter answers the questions of the preflight."
 	default:
 		hint = "enter answers again: the clock is confirmed again, and what was typed is kept. Each run of the preflight is recorded."
+	}
+	hint += " a aborts the session: it is sealed as aborted, with a reason."
+	if _, ok := m.destroyable(); ok {
+		hint += " d destroys a key the session left over, after its label is typed."
 	}
 	return append(lines, m.theme.HintLines(hint, width)...)
 }
@@ -391,14 +407,17 @@ func (m Model) checkLine(c evidence.Check, nameWidth, width int) []string {
 
 // checksKeys are the keys of the page of the open session.
 func (m Model) checksKeys() []key.Binding {
-	if m.passed() {
+	var keys []key.Binding
+	switch {
+	case m.passed():
 		if _, more := m.start.steps.next(); more {
-			return []key.Binding{stepKey, toPlanKey, scrollKey}
+			keys = append(keys, stepKey)
 		}
-		return []key.Binding{toPlanKey, scrollKey}
+	case m.start.result == nil:
+		keys = append(keys, answersKey)
+	default:
+		keys = append(keys, againKey)
 	}
-	if m.start.result == nil {
-		return []key.Binding{answersKey, toPlanKey, scrollKey}
-	}
-	return []key.Binding{againKey, toPlanKey, scrollKey}
+	keys = append(keys, m.failureKeys()...)
+	return append(keys, toPlanKey, scrollKey)
 }

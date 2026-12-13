@@ -184,7 +184,7 @@ func (s *RequestSession) runRequest(ctx context.Context, st *stepState, review *
 		return nil, err
 	}
 	res := &Result{}
-	if err := s.at(pointRun); err != nil {
+	if err := s.at(PointRun); err != nil {
 		return res, s.fail(st, res, err)
 	}
 	from := len(s.guard.created())
@@ -235,7 +235,7 @@ func (s *RequestSession) runRoot(ctx context.Context, st *stepState, review *Rev
 		return nil, err
 	}
 	res := &Result{}
-	if err := s.at(pointRun); err != nil {
+	if err := s.at(PointRun); err != nil {
 		return res, s.fail(st, res, err)
 	}
 	from := len(s.guard.created())

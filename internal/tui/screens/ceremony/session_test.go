@@ -164,7 +164,7 @@ func TestSessionRequest(t *testing.T) {
 	assert.Contains(t, view, "FAIL  clock")
 	assert.Contains(t, view, "not passed: the session runs no step")
 	f.golden("preflight_failed", sessionView(w, dir))
-	assert.Equal(t, []string{"enter", "esc", "up/down"}, helps(w.Keys()))
+	assert.Equal(t, []string{"enter", "a", "esc", "up/down"}, helps(w.Keys()))
 
 	// at 80x24 the page scrolls to what enter does
 	narrow, _ := screentest.Drive(t, w, small)
@@ -185,7 +185,7 @@ func TestSessionRequest(t *testing.T) {
 	m = w.(Model)
 	require.True(t, m.passed())
 	f.golden("preflight_passed", sessionView(w, dir))
-	assert.Equal(t, []string{"enter", "esc", "up/down"}, helps(w.Keys()))
+	assert.Equal(t, []string{"enter", "a", "esc", "up/down"}, helps(w.Keys()))
 
 	// the transcript has both runs, with the people present
 	transcript, err := os.ReadFile(filepath.Join(dir, "transcript.jsonl"))

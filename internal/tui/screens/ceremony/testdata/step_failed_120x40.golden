@@ -16,7 +16,7 @@
  Files
    out/test-ca_root.key
 
- enter reviews the step again: a new run needs a new approval. esc goes back to the session.
+ enter reviews the step again: a new run needs a new approval. a aborts the session. esc goes back to the session.
 
  The log  (in the session folder; all of it in Logs)
  No line yet.

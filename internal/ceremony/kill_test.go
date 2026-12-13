@@ -89,7 +89,7 @@ func stopInStep(planFile, sessions string) error {
 		return errors.Errorf("the preflight failed: %v", res.Checks)
 	}
 	s.fault = func(point string) error {
-		if point == pointChecks && s.running == "l1" {
+		if point == PointChecks && s.running == "l1" {
 			fmt.Println(stoppedLine + s.Dir())
 			select {}
 		}

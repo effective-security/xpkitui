@@ -21,4 +21,4 @@
    request  l2_ca      not started
 
  The checks are recorded in the transcript of the session. enter reviews the next step: what it makes and with which
- key, and, when a key signs, the word that approves it.
+ key, and, when a key signs, the word that approves it. a aborts the session: it is sealed as aborted, with a reason.

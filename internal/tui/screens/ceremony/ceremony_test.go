@@ -599,7 +599,7 @@ func TestPlan(t *testing.T) {
 	f := newFixture(t)
 	w := f.made()
 	m := w.(Model)
-	assert.Equal(t, []string{"enter", "h", "s", "up/down", "c", "r", "esc"}, helps(m.Keys()))
+	assert.Equal(t, []string{"enter", "h", "s", "l", "up/down", "c", "r", "esc"}, helps(m.Keys()))
 	assert.False(t, m.Modal())
 	f.golden("plan", w)
 

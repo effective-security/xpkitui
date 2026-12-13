@@ -104,7 +104,7 @@ func TestStepsRequest(t *testing.T) {
 	f := newFixture(t)
 	w := f.passedSession(false)
 	m := w.(Model)
-	assert.Equal(t, []string{"enter", "esc", "up/down"}, helps(w.Keys()))
+	assert.Equal(t, []string{"enter", "a", "esc", "up/down"}, helps(w.Keys()))
 	assert.Contains(t, f.view(w), "> root")
 	ids := []string{}
 	for _, st := range m.start.steps.list {
@@ -167,7 +167,7 @@ func TestStepsRequest(t *testing.T) {
 	require.NotNil(t, m.start.steps.result)
 	assert.Equal(t, evidence.StepDone, m.start.steps.result.Step.State)
 	assert.False(t, m.Typing())
-	assert.Equal(t, []string{"enter", "esc", "ctrl+l", "up/down"}, helps(w.Keys()))
+	assert.Equal(t, []string{"enter", "a", "esc", "ctrl+l", "up/down"}, helps(w.Keys()))
 	view = f.view(w)
 	assert.Contains(t, view, "Step 1 of 3: root root  done")
 	assert.Contains(t, view, "pass  self-signed")
@@ -201,13 +201,13 @@ func TestStepsRequest(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 3, strings.Count(transcript(t, w), `"type":"approval"`))
-	assert.Equal(t, []string{"esc", "ctrl+l", "up/down"}, helps(w.Keys()))
+	assert.Equal(t, []string{"a", "esc", "ctrl+l", "up/down"}, helps(w.Keys()))
 	assert.Contains(t, f.view(w), "Every step is done.")
 
 	// the page of the session has every step done
 	w, _ = f.press(w, "esc")
 	require.Equal(t, stageChecks, w.(Model).stage)
-	assert.Equal(t, []string{"esc", "up/down"}, helps(w.Keys()))
+	assert.Equal(t, []string{"a", "esc", "up/down"}, helps(w.Keys()))
 	assert.Contains(t, f.view(w), allDoneText)
 	_, texts = f.press(w, "enter")
 	assert.Equal(t, []string{allDoneText}, texts)
@@ -344,7 +344,7 @@ func TestStepFails(t *testing.T) {
 	assert.Equal(t, []string{"the step failed: " + plan.ErrCheck.Error()}, texts)
 	m = w.(Model)
 	require.Equal(t, stageResult, m.stage)
-	assert.Equal(t, []string{"enter", "esc", "ctrl+l", "up/down"}, helps(w.Keys()))
+	assert.Equal(t, []string{"enter", "a", "esc", "ctrl+l", "up/down"}, helps(w.Keys()))
 	view := f.view(w)
 	assert.Contains(t, view, "Step 1 of 3: root root  FAILED")
 	assert.Contains(t, view, "FAIL  certificate signature the signature does not verify\\x1b[2J")
