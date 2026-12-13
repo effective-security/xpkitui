@@ -66,8 +66,14 @@ reference is the Linux console, the row above.
 
 What the rewrite does not do:
 
-- A sequence that a read cuts in two is not rewritten. A terminal writes
-  the sequence of a key at once, and the console of Linux does.
+- A read leaves room for what the rewrites add, so it may stop before
+  all that is waiting. When it stops in a sequence, the start of the
+  sequence is held for the next read, which has the rest
+  (`TestRewriteKeysSplit`, at every place a sequence can be cut). A read
+  that got all that was waiting holds nothing: an escape typed alone is
+  not held. A sequence the terminal itself writes in two parts, with time
+  between them, is not rewritten; a terminal writes the sequence of a key
+  at once, and the console of Linux does.
 - It rewrites a pasted text too: a backspace in it is a delete, and an
   `ESC` and a `tab` in it are `ESC [ Z`. A field drops the control
   characters of a paste, so the first is gone and the second leaves

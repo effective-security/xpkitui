@@ -12,6 +12,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/cockroachdb/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -70,17 +71,66 @@ func TestRewriteKeys(t *testing.T) {
 		"\x1b[[E": "\x1b[15~",
 	} {
 		in := strings.Repeat(from, 100)
-		n, err := keyReader{Reader: strings.NewReader(in)}.Read(p)
+		n, err := (&keyReader{Reader: strings.NewReader(in)}).Read(p)
 		require.NoError(t, err)
-		// what was read, rewritten, all of it: a sequence cut at the end
-		// of the read is passed as it is
-		assert.Equal(t, string(rewriteKeys([]byte(in[:66]))), string(p[:n]), "%q", from)
-		assert.True(t, strings.HasPrefix(string(p[:n]), strings.Repeat(to, 66/len(from))), "%q", from)
+		// what was read, rewritten; a sequence the end of the read cuts
+		// is held for the next
+		whole := 66 / len(from)
+		assert.Equal(t, strings.Repeat(to, whole), string(p[:n]), "%q", from)
 	}
 	// a buffer too short for the longest sequence is read as it is
-	n, err := keyReader{Reader: strings.NewReader("\x1b[[A")}.Read(p[:5])
+	n, err := (&keyReader{Reader: strings.NewReader("\x1b[[A")}).Read(p[:5])
 	require.NoError(t, err)
 	assert.Equal(t, "\x1b[[A", string(p[:n]))
+}
+
+// readAll reads r with reads of p bytes until its end.
+func readAll(t *testing.T, r io.Reader, size int) string {
+	t.Helper()
+	var out strings.Builder
+	p := make([]byte, size)
+	for range 100 {
+		n, err := r.Read(p)
+		out.Write(p[:n])
+		if errors.Is(err, io.EOF) {
+			return out.String()
+		}
+		require.NoError(t, err)
+	}
+	require.Fail(t, "the reader did not end")
+	return ""
+}
+
+// TestRewriteKeysSplit: a read that fills its room and cuts a sequence
+// holds its start for the next read, at every place a sequence can be cut;
+// a read that does not fill it holds nothing.
+func TestRewriteKeysSplit(t *testing.T) {
+	t.Parallel()
+	const room = 66 // of a read of 99 bytes
+	for _, r := range keyRewrites {
+		for cut := 1; cut < len(r.from); cut++ {
+			text := strings.Repeat("x", room-cut)
+			in := text + r.from + "y"
+			assert.Equal(t, text+r.to+"y", readAll(t, &keyReader{Reader: strings.NewReader(in)}, 99), "%q cut after %d", r.from, cut)
+		}
+	}
+
+	// an escape typed alone, at the end of a read that is not full, is
+	// not held
+	k := &keyReader{Reader: strings.NewReader("ab\x1b")}
+	p := make([]byte, 99)
+	n, err := k.Read(p)
+	require.NoError(t, err)
+	assert.Equal(t, "ab\x1b", string(p[:n]))
+	assert.Empty(t, k.keys.held)
+
+	// what ends a full read and starts no sequence is not held
+	assert.Equal(t, 66, cutSequence([]byte(strings.Repeat("x", 66))))
+	assert.Equal(t, 3, cutSequence([]byte("abc\x1b")))
+	assert.Equal(t, 3, cutSequence([]byte("abc\x1b[")))
+	assert.Equal(t, 3, cutSequence([]byte("abc\x1b[[")))
+	assert.Equal(t, 7, cutSequence([]byte("abc\x1b[[A")), "a whole sequence")
+	assert.Equal(t, 6, cutSequence([]byte("abc\x1b[A")), "not a sequence of the rewrites")
 }
 
 // keyRecorder keeps the keys a program reads, and quits at q.
@@ -191,7 +241,7 @@ func TestTerminalKeys(t *testing.T) {
 			require.NoError(t, err)
 			defer r.Close()
 			in := keyInput(r)
-			require.IsType(t, keyFile{}, in, "a file stays a file")
+			require.IsType(t, &keyFile{}, in, "a file stays a file")
 			// Bubble Tea can cancel a read of it: it does to give the
 			// terminal to the editor, and when it quits
 			cancel, err := uv.NewCancelReader(in)

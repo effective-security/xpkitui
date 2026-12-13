@@ -5,7 +5,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
+	"sync"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -90,23 +92,24 @@ type ttyFile interface {
 // file is the same, only what is read differs.
 type keyFile struct {
 	ttyFile
+	keys keyRewriter
 }
 
-// Read reads what the terminal sent and rewrites its keys. It reads no more
-// than the rewrites leave room for in p.
-func (f keyFile) Read(p []byte) (int, error) {
-	return readKeys(f.ttyFile, p)
+// Read reads what the terminal sent and rewrites its keys.
+func (f *keyFile) Read(p []byte) (int, error) {
+	return f.keys.read(f.ttyFile, p)
 }
 
 // keyReader is a reader that is not a terminal, with the keys of
 // keyRewrites rewritten: the input of a test.
 type keyReader struct {
 	io.Reader
+	keys keyRewriter
 }
 
 // Read reads and rewrites the keys.
-func (r keyReader) Read(p []byte) (int, error) {
-	return readKeys(r.Reader, p)
+func (r *keyReader) Read(p []byte) (int, error) {
+	return r.keys.read(r.Reader, p)
 }
 
 // keyGrowth is how much longer a rewrite makes what it replaces at most,
@@ -119,26 +122,63 @@ const (
 // keyLongest is the longest sequence of keyRewrites.
 const keyLongest = 4
 
-// readKeys reads from r into p and rewrites the keys. It reads what leaves
-// room in p for the rewrites; a p too short for the longest sequence is
-// read as it is.
-func readKeys(r io.Reader, p []byte) (int, error) {
+// keyRewriter rewrites the keys of what is read, read after read.
+type keyRewriter struct {
+	// mu makes one read at a time: Bubble Tea may start a reader of the
+	// terminal while the one it cancelled ends.
+	mu sync.Mutex
+	// held is the start of a sequence of keyRewrites that ended a read
+	// that filled its room: the rest of it is waiting to be read.
+	held []byte
+}
+
+// read reads from r into p and rewrites the keys. It reads what leaves room
+// in p for the rewrites. A read that fills that room may cut a sequence the
+// terminal wrote at once: the start of it is held for the next read, which
+// has the rest without waiting. A read that does not fill it had all that
+// was there, and holds nothing back: an escape typed alone is not held. A
+// p too short for the longest sequence is read as it is.
+func (k *keyRewriter) read(r io.Reader, p []byte) (int, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
 	size := len(p) * keyGrowthDen / keyGrowthNum
 	if size < keyLongest {
 		return r.Read(p)
 	}
 	buf := make([]byte, size)
-	n, err := r.Read(buf)
-	return copy(p, rewriteKeys(buf[:n])), err
+	held := copy(buf, k.held)
+	k.held = nil
+	n, err := r.Read(buf[held:])
+	data := buf[:held+n]
+	if n == size-held && err == nil {
+		cut := cutSequence(data)
+		k.held = slices.Clone(data[cut:])
+		data = data[:cut]
+	}
+	return copy(p, rewriteKeys(data)), err
+}
+
+// cutSequence returns where a sequence of keyRewrites starts that the end
+// of data cuts, or len(data) when it ends with none.
+func cutSequence(data []byte) int {
+	for start := max(len(data)-keyLongest+1, 0); start < len(data); start++ {
+		tail := data[start:]
+		for _, r := range keyRewrites {
+			if len(tail) < len(r.from) && bytes.HasPrefix([]byte(r.from), tail) {
+				return start
+			}
+		}
+	}
+	return len(data)
 }
 
 // keyInput returns the input of the screen with the keys of keyRewrites
 // rewritten, a terminal as a terminal.
 func keyInput(in io.Reader) io.Reader {
 	if f, ok := in.(ttyFile); ok {
-		return keyFile{ttyFile: f}
+		return &keyFile{ttyFile: f}
 	}
-	return keyReader{Reader: in}
+	return &keyReader{Reader: in}
 }
 
 // ttyExec runs a program of a workspace in the terminal: the editor of CSR
