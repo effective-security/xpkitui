@@ -240,9 +240,9 @@ func (m Model) certLines(c ops.CertInfo, file string, width int) []string {
 	if len(c.Names) > 0 {
 		lines = append(lines, value("Names", strings.Join(c.Names, ", "))...)
 	}
-	lines = append(lines, value("Key ID", c.SKID)...)
+	lines = append(lines, value("SKID", c.SKID)...)
 	if c.IKID != "" {
-		lines = append(lines, value("CA key ID", c.IKID)...)
+		lines = append(lines, value("IKID", c.IKID)...)
 	}
 	if file != "" {
 		lines = append(lines, value("Written", file)...)

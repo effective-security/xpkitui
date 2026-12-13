@@ -9,7 +9,7 @@
    Serial       <serial>
    Validity     <time> to <time>
    CA           yes, with 1 CA below it
-   Key ID       <hex>
+   SKID         <hex>
    Written      <dir>/root.pem
 
  The key

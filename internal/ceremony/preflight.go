@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -31,6 +32,15 @@ const (
 	RoleOperator = "operator"
 	RoleWitness  = "witness"
 )
+
+// tokenCount says how many tokens a provider has, as the check of the
+// providers writes it: "1 token", "2 tokens".
+func tokenCount(n int) string {
+	if n == 1 {
+		return "1 token"
+	}
+	return strconv.Itoa(n) + " tokens"
+}
 
 // ClockSkew is how far the time the operator confirmed may be from the
 // clock of the session when the preflight runs: the time it takes to read
@@ -523,7 +533,7 @@ func (c *core) providersCheck(ctx context.Context, _ Answers) (evidence.Check, e
 		if err := c.ev.Record("", opened); err != nil {
 			return evidence.Check{}, err
 		}
-		details = append(details, fmt.Sprintf("%s: %d tokens", providerName(ref), len(opened.Tokens)))
+		details = append(details, providerName(ref)+": "+tokenCount(len(opened.Tokens)))
 	}
 	if len(refs) == 0 && len(problems) == 0 {
 		details = append(details, "no step needs a provider")

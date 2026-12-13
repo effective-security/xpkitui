@@ -43,7 +43,7 @@ func TestRehearsal(t *testing.T) {
 	assert.Equal(t, []string{noRehearsal}, texts)
 
 	w, texts = f.rehearsed(w)
-	assert.Equal(t, []string{"Rehearsed the plan: its certificates are in " + f.rehearsalDir() + "."}, texts)
+	assert.Equal(t, []string{"Rehearsed the plan: its certificates are in the folder rehearsal next to it."}, texts)
 	m := w.(Model)
 	assert.True(t, m.rehearsal.ran)
 	assert.Nil(t, m.rehearsal.earlier)

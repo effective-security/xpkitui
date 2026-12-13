@@ -580,7 +580,7 @@ func (m Model) written(msg writtenMsg) (Model, tea.Cmd) {
 	// the plan is read as one that was opened: from the start page
 	m.stage = stageStart
 	m, cmd := m.lint(msg.path)
-	return m, tea.Batch(cmd, kit.Notify("Saved the plan in "+kit.SanitizeLine(dir)+". It is the plan in use."))
+	return m, tea.Batch(cmd, kit.Notify("Saved the plan "+kit.SanitizeLine(filepath.Base(dir))+": it is the plan in use."))
 }
 
 // templateLines is the list of the templates.

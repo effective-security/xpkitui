@@ -240,7 +240,7 @@ func Sign(theme kit.Theme, r *ops.SignReview, width int) []string {
 	}
 	lines = append(lines, p.value("Key file", r.Key.File)...)
 	lines = append(lines, p.value("CA", r.Issuer.Subject)...)
-	lines = append(lines, p.value("CA key ID", r.Issuer.SKID)...)
+	lines = append(lines, p.value("CA SKID", r.Issuer.SKID)...)
 	lines = append(lines, p.value("CA valid", Stamp(r.Issuer.NotBefore)+" to "+Stamp(r.Issuer.NotAfter))...)
 	lines = append(lines, p.files(r.Writes)...)
 	return append(lines, p.preview(r.Preview, signPreviewText)...)

@@ -317,7 +317,7 @@ func (m Model) sealedSession(msg sealedMsg) (Model, tea.Cmd) {
 	m.stage = stageSealed
 	m, mark := m.marked()
 	return m, tea.Batch(mark,
-		kit.Notify(fmt.Sprintf("The session was %s and sealed: %s", end.outcome, msg.dir)))
+		kit.Notify(fmt.Sprintf("The session %s was %s and sealed.", filepath.Base(msg.dir), end.outcome)))
 }
 
 // keptLines are what the program prints of a session it sealed after the
@@ -340,6 +340,8 @@ func (m Model) sealedLines(width int) []string {
 	}
 	lines := []string{"", " " + m.theme.Title.Render("The session is sealed: "+string(s.outcome)), ""}
 	lines = append(lines, value("Session", filepath.Base(s.dir))...)
+	// the folder the witnesses copy and verify: the notice names it only
+	lines = append(lines, value("Folder", s.dir)...)
 	if s.reason != "" {
 		lines = append(lines, value("Reason", s.reason)...)
 	}
@@ -353,7 +355,7 @@ func (m Model) sealedLines(width int) []string {
 
 // sealedKeys are the keys of the page of a sealed session.
 func (m Model) sealedKeys() []key.Binding {
-	return []key.Binding{verifyKey, planKey}
+	return []key.Binding{verifyKey, planKey, scrollKey}
 }
 
 // sealedKey handles a key of the page of a sealed session.
@@ -363,8 +365,30 @@ func (m Model) sealedKey(press tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m.verify(append([]string{m.start.sealed.dir}, m.start.inputs...))
 	case key.Matches(press, planKey):
 		m.stage = stagePlan
+	default:
+		// a long folder can push the values the witnesses keep below the
+		// body: the page scrolls
+		m.start.scroll = scrolled(m.start.scroll, press.String(), len(m.sealedLines(m.width))-m.height)
 	}
 	return m, nil
+}
+
+// scrolled returns the first line of a page after a key that scrolls it:
+// up, down, pgup or pgdown. over is the number of its lines below the
+// body when it is at its top.
+func scrolled(top int, press string, over int) int {
+	bottom := max(over, 0)
+	switch press {
+	case "up":
+		top--
+	case "down":
+		top++
+	case "pgup":
+		top -= draftPage
+	case "pgdown":
+		top += draftPage
+	}
+	return max(min(top, bottom), 0)
 }
 
 // verify verifies sealed sessions in an operation, without a provider:

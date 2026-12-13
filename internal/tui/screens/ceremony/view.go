@@ -162,8 +162,7 @@ func (m Model) View(width, height int) string {
 		// the prompt is the last element: it stays on the screen
 		lines = all[max(len(all)-max(room, 1), 0):]
 	case stageSealed:
-		all := m.sealedLines(width)
-		lines = all[:min(len(all), height)]
+		lines, _ = kit.Scroll(m.sealedLines(width), m.start.scroll, height)
 	case stageClose:
 		lines, _ = kit.Scroll(m.closeLines(width), m.start.scroll, m.closeRoom(height))
 	case stageVerified:

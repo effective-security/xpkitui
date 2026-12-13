@@ -127,6 +127,8 @@ func TestPreflightRequest(t *testing.T) {
 		checkModules, checkProviders, checkLabels, checkNetwork,
 	}, checkNames(res.Checks))
 	assert.Contains(t, checkOfName(t, res, checkNetwork).Details, "off")
+	assert.Contains(t, checkOfName(t, res, checkProviders).Details, ": 1 token")
+	assert.NotContains(t, checkOfName(t, res, checkProviders).Details, "1 tokens")
 	_, err = s.Preflight(e.ctx, good)
 	require.ErrorIs(t, err, ErrStepOrder, "a preflight passes once")
 
@@ -498,4 +500,11 @@ func TestPreflightPlainIssuer(t *testing.T) {
 	require.NoError(t, os.WriteFile(rootKey, data, 0o600))
 	_, err = s.Abort("the test is over")
 	require.NoError(t, err)
+}
+
+func TestTokenCount(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "0 tokens", tokenCount(0))
+	assert.Equal(t, "1 token", tokenCount(1))
+	assert.Equal(t, "2 tokens", tokenCount(2))
 }

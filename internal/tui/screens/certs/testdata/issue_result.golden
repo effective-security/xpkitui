@@ -8,8 +8,8 @@
    Validity     <time> to <time>
    CA           no
    Names        localhost, 127.0.0.1
-   Key ID       <hex>
-   CA key ID    <hex>
+   SKID         <hex>
+   IKID         <hex>
    Written      <dir>/server.pem
 
  The key

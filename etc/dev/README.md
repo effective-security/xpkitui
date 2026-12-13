@@ -61,15 +61,15 @@ bin/xpkitui etc/dev
 `SOFTHSM2_CONF` points SoftHSM at the token of the fixture, and not at the
 tokens of a SoftHSM the system has. Then:
 
-- **Providers** (`2`): `o` and pick `crypto/crypto.yaml`, confirm the
+- **Providers** (`3`): `o` and pick `crypto/crypto.yaml`, confirm the
   module with `y`. The token and both emulators open; the PIN is read from
   its file. `m` opens the provider in memory instead, whose keys are
   written in plain to their files: for a try, never for a real CA.
-- **Keys** (`3`): the keys of the open providers; `s` goes to the next
+- **Keys** (`4`): the keys of the open providers; `s` goes to the next
   provider, `g` generates a key.
-- **CSR Profiles** (`5`): open a file of `certs/` to see its findings and
+- **CSR Profiles** (`6`): open a file of `certs/` to see its findings and
   its fields, and `p` to preview the certificate it makes.
-- **Sign** (`6`): Issue with `certs/csr_profile/root.yaml` and the profile
+- **Sign** (`7`): Issue with `certs/csr_profile/root.yaml` and the profile
   `ROOT` makes a root; New request with `l1_ca.yaml`, then Sign a request
   with the root and `L1_CA`, makes the first CA; and so on down to a
   server. Sign opens no action until a provider is open.
@@ -84,10 +84,43 @@ its names, its profiles and its providers. Every file it names is in the
 folder, the configuration of the token too, since a session copies the
 folder into its evidence.
 
-The Ceremony workspace, which checks, rehearses and runs a plan on the
-screen, is not built yet (`PLAN.md`, M6). Until then the plan is run by the
-tests above, and a session they make is checked with:
+The Ceremony workspace (`2`) checks, rehearses and runs a plan. A
+rehearsal is written next to the plan, and a session in the folder above
+it by default, so copy the plan out of the checkout first, with the
+configuration of the token that `make hsmconfig` put in it:
+
+```sh
+cp -r etc/dev/ceremony /tmp/dev-ca
+bin/xpkitui /tmp
+```
+
+With the variables of "In the program" above, and the fixtures started:
+
+- **Ceremony** (`2`): `o` and pick `dev-ca/ceremony.yaml`. The page shows
+  the plan, its entries and its findings; `enter` on an entry opens its
+  CSR profile in CSR Profiles.
+- `h` rehearses the whole plan in memory; `enter` on a step opens its
+  certificate in Inspect, `esc` goes back.
+- `s` starts a request session: `enter`, confirm the module, then the
+  preflight (the operator, the witnesses, the time). `enter` reviews each
+  step, and the word `approve` runs it. When every step is done, `enter`
+  shows what the close checks and `enter` again closes and seals the
+  session; the page shows its folder, the head of its transcript and the
+  digest of its manifest, which the witnesses keep.
+- On the page of the sealed session, `v` verifies it and `esc` goes back to
+  the plan. There `s` again, `t` for a signing session, and `a` to pick the
+  sealed request session as its input; then as before. The bundle needs no
+  word.
+- `l` on the plan lists its sessions; `v` there verifies the one under the
+  cursor.
+
+A session is checked again later, with its keys read back from their
+providers, with:
 
 ```sh
 bin/xpkitui ceremony verify <request session> <signing session> --crypto <plan>/crypto.yaml
 ```
+
+The tests above run the same plan without the screen. The walk-through of
+`PLAN.md`, M6.9, ran a plan of the hierarchy template on the token this
+way.

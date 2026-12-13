@@ -19,7 +19,7 @@
    Label        root
    Key file     <dir>/root.key
    CA           C=US, O=example.org, CN=Test Root CA
-   CA key ID    <hex>
+   CA SKID      <hex>
    CA valid     <time> to <time>
 
  Files that are written
