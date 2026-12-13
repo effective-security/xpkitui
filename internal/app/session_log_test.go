@@ -69,4 +69,12 @@ func TestAttachSessions(t *testing.T) {
 	assert.Equal(t, "a\n", first.String())
 	assert.Equal(t, "a\nb\nc\nd\ne\n", run.String())
 	s.close()
+
+	// an operation that ends after the program attaches nothing
+	detach, err := s.attach(&second, nil, nil)
+	require.Error(t, err)
+	write("f")
+	detach()
+	assert.Equal(t, "b\nc\n", second.String())
+	assert.Nil(t, s.detach)
 }

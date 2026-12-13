@@ -324,3 +324,14 @@ func TestReadMachine(t *testing.T) {
 	assert.Contains(t, tool.Providers, "inmem")
 	assert.NotEmpty(t, host.Hostname)
 }
+
+// TestPrintKept prints the lines a workspace kept after the screen, after
+// an empty line, each sanitized; nothing when there is none.
+func TestPrintKept(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	printKept(&out, nil)
+	assert.Empty(t, out.String())
+	printKept(&out, []string{"The session was closed: /tmp/a\x1b[2Jb", "  Transcript head: 00ff"})
+	assert.Equal(t, "\nThe session was closed: /tmp/a\\x1b[2Jb\n  Transcript head: 00ff\n", out.String())
+}

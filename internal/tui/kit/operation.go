@@ -125,6 +125,21 @@ type SessionMsg struct {
 	Seq int
 }
 
+// KeepMsg asks the root model to keep lines that the program prints to
+// the terminal after the screen ends, so that they stay in its scrollback:
+// the head of the transcript and the digest of the manifest of a session
+// that was sealed (ceremony.md, "Close"). The lines are sanitized when they
+// are printed.
+type KeepMsg struct {
+	Lines []string
+}
+
+// Keep returns the command that keeps lines to print after the screen
+// ends.
+func Keep(lines ...string) tea.Cmd {
+	return func() tea.Msg { return KeepMsg{Lines: lines} }
+}
+
 // SetSession returns the command that tells the header about a ceremony.
 func SetSession(msg SessionMsg) tea.Cmd {
 	return func() tea.Msg { return msg }

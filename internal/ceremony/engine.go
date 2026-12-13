@@ -716,6 +716,24 @@ func (c *core) seal(list []evidence.Check) (evidence.Seal, error) {
 	return seal, err
 }
 
+// closedAgain seals again, for Close, a session whose last record is
+// written and whose seal failed after it: true when it ended. A session
+// that was aborted so is ErrEnded; Abort seals it again.
+func (c *core) closedAgain() (evidence.Seal, bool, error) {
+	switch end := c.ev.Ended(); end {
+	case "":
+		return evidence.Seal{}, false, nil
+	case evidence.OutcomeClosed:
+	default:
+		return evidence.Seal{}, true, errors.Wrapf(ErrEnded, "the session was %s", end)
+	}
+	seal, err := c.ev.Close()
+	if err == nil {
+		c.ended = true
+	}
+	return seal, true, err
+}
+
 // planFile returns the copy in the session of a file the plan names.
 func (c *core) planFile(name string) (string, error) {
 	rel := filepath.FromSlash(name)

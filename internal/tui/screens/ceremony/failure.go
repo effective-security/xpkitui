@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"charm.land/bubbles/v2/key"
@@ -40,7 +39,6 @@ const (
 	noReasonText    = "A session is aborted with a reason: type it, or esc to go back."
 	destroyAsk      = "Type the label of the key to destroy it"
 	notLabelText    = "That is not the label of the key: nothing was destroyed. Type it, or esc to go back."
-	abortingText    = "Aborting and sealing the session."
 	destroyingText  = "Destroying the key. esc cancels it."
 	noDestroyText   = "The session has no key left over that it can destroy."
 	noIDText        = "The provider gave no ID for this key: it is destroyed outside the session."
@@ -50,8 +48,7 @@ const (
 	noSessionsText  = "No session of this plan is in this folder."
 	leftOverText    = "A key the session left over has the label of the new key: d destroys it first, " +
 		"or, when its provider gave no ID for it, it is destroyed outside the session and the session is aborted."
-	sealFailedText = "The abort is recorded, and the seal of the session failed: the session runs no step. a seals it again."
-	resumingText   = "Reading the providers of the plan. esc cancels it."
+	resumingText = "Reading the providers of the plan. esc cancels it."
 )
 
 var (
@@ -95,23 +92,6 @@ type sessionList struct {
 	read bool
 }
 
-// abortedMsg is the result of an abort: the seal, or why the session is
-// still open, with the function that points the log back at the files of
-// the run when it was pointed at the session again.
-type abortedMsg struct {
-	seq       int
-	dir       string
-	reason    string
-	seal      evidence.Seal
-	err       error
-	shown     bool
-	detach    func()
-	attachErr error
-	// recorded says that the session ended, and only its seal failed: it
-	// is sealed again, with the reason it recorded.
-	recorded bool
-}
-
 // destroyedMsg is the result of the destroy of a key left over.
 type destroyedMsg struct {
 	seq      int
@@ -131,12 +111,6 @@ type sessionsMsg struct {
 	err    error
 }
 
-// ender is a session that says how it ended: once its last record is
-// written, also when its seal failed after it.
-type ender interface {
-	Ended() evidence.Outcome
-}
-
 // sessionsFolder is the folder sessions are made in and listed from: the
 // one of the last session, or the one the folder of the plan is in.
 func (m Model) sessionsFolder() string {
@@ -147,10 +121,6 @@ func (m Model) sessionsFolder() string {
 func (m Model) askAbort() (Model, tea.Cmd) {
 	if m.start.session == nil {
 		return m, nil
-	}
-	if m.start.abortedAs != "" {
-		// the abort is recorded: only the seal is tried again
-		return m.abort(m.start.abortedAs)
 	}
 	m.seq++
 	m.start.back = m.stage
@@ -236,119 +206,13 @@ func (m Model) answered(text string) (Model, tea.Cmd) {
 			m.start.ask = m.start.ask.Refuse(noReasonText)
 			return m, nil
 		}
-		return m.abort(reason)
+		return m.sealSession(ending{outcome: evidence.OutcomeAborted, reason: reason})
 	}
 	if text != m.start.target.Label {
 		m.start.ask = m.start.ask.Refuse(notLabelText)
 		return m, nil
 	}
 	return m.destroy(text)
-}
-
-// abort points the log back at the files of the run and seals the session
-// as aborted, with its reason. A session that is not sealed stays open,
-// with its log pointed at it again.
-func (m Model) abort(reason string) (Model, tea.Cmd) {
-	s, ok := m.start.session.(session)
-	if !ok {
-		return m, nil
-	}
-	m.seq++
-	m.busy = abortingText
-	seq := m.seq
-	detach, attach := m.start.detach, m.attach
-	// the job detaches: the model does not call it again
-	m.start.detach = nil
-	// undo is the detach of a log the job attached again after a panic:
-	// Failed gives it to the model in the place of the one that ran
-	var undo atomic.Pointer[func()]
-	again := func() (func(), error) {
-		if attach == nil {
-			return nil, nil
-		}
-		stdout, stderr := s.Streams()
-		return attach(s.Log(), stdout, stderr)
-	}
-	run := func(context.Context) (msg tea.Msg) {
-		out := abortedMsg{seq: seq, dir: s.Dir(), reason: reason}
-		if detach != nil {
-			detach()
-		}
-		defer func() {
-			if r := recover(); r != nil {
-				// the session is still open: its log is pointed at it
-				// again before the root model reports the panic
-				if d, err := again(); err == nil && d != nil {
-					undo.Store(&d)
-				}
-				panic(r)
-			}
-		}()
-		out.seal, out.err = s.Abort(reason)
-		if out.err == nil {
-			return out
-		}
-		if e, ok := s.(ender); ok && e.Ended() != "" {
-			// the abort is recorded and the files of the session are
-			// closed: nothing is pointed at them again
-			out.recorded = true
-			return out
-		}
-		out.detach, out.attachErr = again()
-		return out
-	}
-	return m, kit.StartOperation(kit.Operation{
-		Title: "Abort the session",
-		Run:   run,
-		Failed: func(err error) tea.Msg {
-			// the job did not run, and the log is still pointed at the
-			// session; or it panicked, and pointed the log at the session
-			// again: the model keeps the detach of that
-			if d := undo.Load(); d != nil {
-				return abortedMsg{seq: seq, err: err, shown: true, detach: *d}
-			}
-			return abortedMsg{seq: seq, err: err, shown: true, detach: detach}
-		},
-	})
-}
-
-// aborted takes the result of an abort: the page of the seal, or the
-// session that is still open.
-func (m Model) aborted(msg abortedMsg) (Model, tea.Cmd) {
-	if msg.seq != m.seq {
-		return m, nil
-	}
-	m.busy = ""
-	if msg.err != nil && msg.recorded {
-		// the session ended: a sealed it again, with the reason recorded
-		if m.start.abortedAs == "" {
-			m.start.abortedAs = msg.reason
-		}
-		m.stage = m.start.back
-		return m, notifyUnlessShown(errors.WithMessage(msg.err, sealFailedText), msg.shown)
-	}
-	if msg.err != nil {
-		m.start.detach = msg.detach
-		m.stage = m.start.back
-		err := errors.WithMessage(msg.err, "the session was not aborted")
-		if msg.attachErr != nil {
-			err = errors.Join(err, msg.attachErr)
-		}
-		return m, notifyUnlessShown(err, msg.shown)
-	}
-	m.start.sealed = &sealed{
-		dir:     msg.dir,
-		outcome: evidence.OutcomeAborted,
-		reason:  cmp.Or(m.start.abortedAs, msg.reason),
-		seal:    msg.seal,
-	}
-	m.start.session, m.start.stepper = nil, nil
-	// the lines of the log of the session are not waited for any more
-	m.logGens++
-	m.start.scroll = 0
-	m.stage = stageSealed
-	m, mark := m.marked()
-	return m, tea.Batch(mark, kit.Notify("The session was aborted and sealed: "+msg.dir))
 }
 
 // destroy destroys the key the prompt asked for, in the session, which
@@ -438,24 +302,6 @@ func (m Model) leftOverLines(k evidence.Key, width int) []string {
 		return append(lines, value("Key ID", noIDText)...)
 	}
 	return append(lines, value("Key ID", k.KeyID)...)
-}
-
-// sealedLines are the page of a session that was sealed here.
-func (m Model) sealedLines(width int) []string {
-	s := m.start.sealed
-	value := func(name, text string) []string {
-		return m.theme.ValueLines(name, text, review.NameWidth, width)
-	}
-	lines := []string{"", " " + m.theme.Title.Render("The session is sealed: "+string(s.outcome)), ""}
-	lines = append(lines, value("Session", filepath.Base(s.dir))...)
-	if s.reason != "" {
-		lines = append(lines, value("Reason", s.reason)...)
-	}
-	lines = append(lines, value("Transcript", s.seal.TranscriptHead)...)
-	lines = append(lines, value("Manifest", s.seal.ManifestDigest)...)
-	lines = append(lines, "")
-	return append(lines, m.theme.HintLines("The witnesses keep the head of the transcript and the digest of the manifest: "+
-		"xpkitui ceremony verify with the folder of the session checks it against them. esc goes back to the plan.", width)...)
 }
 
 // listSessions reads the sessions of the open plan in a folder.
@@ -640,8 +486,18 @@ func (m Model) sessionsKey(press tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m, m.browser.Init()
 	case key.Matches(press, resumeKey) && m.resumable():
 		return m.resume(l.items[l.cursor])
+	case key.Matches(press, verifyKey) && m.verifiable():
+		g := l.items[l.cursor]
+		return m.verify(append([]string{g.Dir}, l.inputs[g.Dir]...))
 	}
 	return m, nil
+}
+
+// verifiable reports whether v verifies the session under the cursor: one
+// that is sealed.
+func (m Model) verifiable() bool {
+	l := m.list
+	return l.read && len(l.items) > 0 && l.items[l.cursor].Sealed
 }
 
 // resume shows the start of a session that goes on: a signing session
@@ -749,6 +605,9 @@ func (m Model) sessionsKeys() []key.Binding {
 	if m.resumable() {
 		keys = append(keys, resumeKey)
 	}
+	if m.verifiable() {
+		keys = append(keys, verifyKey)
+	}
 	if len(l.items) > 1 {
 		keys = append(keys, moveKey)
 	}
@@ -758,7 +617,7 @@ func (m Model) sessionsKeys() []key.Binding {
 // failureKeys are the keys of an open session that a failure needs: the
 // abort, and the destroy of a key left over.
 func (m Model) failureKeys() []key.Binding {
-	if m.start.session == nil {
+	if m.start.session == nil || m.start.ending != nil {
 		return nil
 	}
 	keys := []key.Binding{abortKey}
@@ -771,7 +630,8 @@ func (m Model) failureKeys() []key.Binding {
 // failureKey handles the keys of failureKeys; false for another key.
 func (m Model) failureKey(press tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 	switch {
-	case m.start.session == nil:
+	case m.start.session == nil, m.start.ending != nil:
+		// no session, or one that runs nothing more
 		return m, nil, false
 	case key.Matches(press, abortKey):
 		m, cmd := m.askAbort()

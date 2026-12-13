@@ -86,6 +86,7 @@ type session interface {
 	Streams() (stdout, stderr *os.File)
 	LeftOver() []evidence.Key
 	Abort(reason string) (evidence.Seal, error)
+	Close(ctx context.Context) (evidence.Seal, error)
 }
 
 // start is a session: what the operator chose for it, and the session once
@@ -143,9 +144,10 @@ type start struct {
 	target   evidence.Key
 	targetAt int
 	back     stage
-	// abortedAs is the reason of an abort that is recorded and whose seal
-	// failed: a seals the session again, with it.
-	abortedAs string
+	// ending is the end of a session that is recorded and whose seal
+	// failed: the session runs no step, and enter seals it again as it
+	// ended.
+	ending *ending
 	// sealed is the session once it was sealed here.
 	sealed *sealed
 }
@@ -235,7 +237,8 @@ func (m Model) setup() (Model, tea.Cmd) {
 	switch {
 	case m.start.session != nil:
 		m.stage = stageChecks
-		if m.start.result == nil {
+		if m.start.result == nil && m.start.ending == nil {
+			// a session whose end is recorded runs nothing more
 			return m.preflightForm()
 		}
 		return m, nil

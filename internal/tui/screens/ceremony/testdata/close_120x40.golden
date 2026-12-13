@@ -1,0 +1,14 @@
+
+ Close the request session of test-ca
+
+ Steps
+   root     root       done
+   request  l1_ca      done
+   request  l2_ca      done
+
+ Each key a step made is read back from its provider and compared with its request, and with its certificate for a
+ root. The checks are recorded; when one fails, the session stays open. Then the report and the manifest are written
+ and the session is sealed: it runs no step after. The head of the transcript and the digest of the manifest are shown,
+ and printed again when the program ends.
+
+ enter closes and seals the session. esc goes back.

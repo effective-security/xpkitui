@@ -573,3 +573,30 @@ func TestOptionsFault(t *testing.T) {
 	_, err = s.Abort("the test is over")
 	require.NoError(t, err)
 }
+
+// TestCloseSealedAgain fails the seal of a close after its last record:
+// the session runs no step and is not aborted, and Close seals it again.
+func TestCloseSealedAgain(t *testing.T) {
+	t.Parallel()
+	e := newEngine(t, false)
+	s := e.request()
+	all(t, s)
+	require.NoError(t, os.Chmod(s.Dir(), 0o500))
+	_, err := s.Close(e.ctx)
+	require.NoError(t, os.Chmod(s.Dir(), 0o700))
+	require.Error(t, err)
+	assert.Equal(t, evidence.OutcomeClosed, s.Ended())
+	assert.NoFileExists(t, filepath.Join(s.Dir(), evidence.ManifestFile))
+	_, err = s.Abort("too late")
+	require.Error(t, err, "a closed session is not aborted")
+
+	seal, err := s.Close(e.ctx)
+	require.NoError(t, err)
+	assert.NotEmpty(t, seal.ManifestDigest)
+	g, err := evidence.Look(s.Dir())
+	require.NoError(t, err)
+	assert.True(t, g.Sealed)
+	assert.Equal(t, evidence.OutcomeClosed, g.Ended)
+	_, err = s.Close(e.ctx)
+	require.ErrorIs(t, err, ErrEnded)
+}

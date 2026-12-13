@@ -81,6 +81,10 @@ const (
 	stageSealed
 	// stageSessions is the list of the sessions of the plan in a folder.
 	stageSessions
+	// stageClose shows what the close of a session does, before it is
+	// closed, and stageVerified what a verification found.
+	stageClose
+	stageVerified
 )
 
 var (
@@ -215,6 +219,8 @@ type Model struct {
 	start start
 	// list is the list of the sessions of the plan in a folder.
 	list sessionList
+	// verification is what the last verification of a session found.
+	verification verification
 	// fault fails a step of a session in a test (Options.fault).
 	fault func(point string) error
 
@@ -398,8 +404,10 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 	case logMsg:
 		return m.logged(msg)
 
-	case abortedMsg:
-		return m.aborted(msg)
+	case sealedMsg:
+		return m.sealedSession(msg)
+	case verifiedMsg:
+		return m.verified(msg)
 
 	case destroyedMsg:
 		return m.destroyed(msg)
@@ -596,10 +604,11 @@ func (m Model) typed(msg tea.Msg) (Model, tea.Cmd) {
 		m.start.ask, cmd = m.start.ask.Update(press)
 		return m, cmd
 	case stageSealed:
-		if key.Matches(press, planKey) {
-			m.stage = stagePlan
-		}
-		return m, nil
+		return m.sealedKey(press)
+	case stageClose:
+		return m.closeKeyPressed(press)
+	case stageVerified:
+		return m.verifiedKey(press)
 	case stageSessions:
 		return m.sessionsKey(press)
 	case stageSetup:
@@ -808,7 +817,11 @@ func (m Model) Keys() []key.Binding {
 	case stageAbort, stageDestroy:
 		return m.start.ask.Keys()
 	case stageSealed:
-		return []key.Binding{planKey}
+		return m.sealedKeys()
+	case stageClose:
+		return m.closeKeys()
+	case stageVerified:
+		return []key.Binding{backKeyEsc, scrollKey}
 	case stageSessions:
 		return m.sessionsKeys()
 	case stageRehearsal:

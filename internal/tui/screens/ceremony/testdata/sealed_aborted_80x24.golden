@@ -9,5 +9,6 @@
                 <hex>
 
  The witnesses keep the head of the transcript and the digest of the manifest:
- xpkitui ceremony verify with the folder of the session checks it against them.
- esc goes back to the plan.
+ they are printed again when the program ends, and xpkitui ceremony verify with
+ the folder of the session checks it against them. v verifies it now. esc goes
+ back to the plan.
