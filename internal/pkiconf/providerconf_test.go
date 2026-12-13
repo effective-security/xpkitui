@@ -447,8 +447,11 @@ func TestNoPINInAFinding(t *testing.T) {
 		report, err := LintToken(write(t, dir, name, content, 0o600), Options{})
 		require.NoError(t, err, name)
 		require.NotEmpty(t, report.Findings, name)
-		assert.NotContains(t, text(report.Findings), literalPIN, name)
-		assert.NotContains(t, text(report.Findings), "4711", name)
+		// the folder of the test is random, and can have the digits of
+		// the PIN in its name
+		said := strings.ReplaceAll(text(report.Findings), dir, "<dir>")
+		assert.NotContains(t, said, literalPIN, name)
+		assert.NotContains(t, said, "4711", name)
 		for _, token := range report.Tokens {
 			assert.NotContains(t, token.PINFile, literalPIN, name)
 			for _, value := range token.Attributes {

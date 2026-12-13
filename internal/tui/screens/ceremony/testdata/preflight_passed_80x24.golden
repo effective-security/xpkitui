@@ -1,0 +1,24 @@
+
+ The request session of test-ca
+
+   Folder     <dir>/sessions/<session>
+   Preflight  passed
+
+ Checks
+   pass  tool         v0.0.0-test, go1.test, sha256
+                       abababababababababababababababababababababababababababab
+                       abababab
+   pass  clock        confirmed 2026-12-12T12:00:00Z
+   pass  plan         3 warnings acknowledged; not rehearsed, acknowledged
+   pass  session      request-20261212T120000Z-test-ca, mode -rwx------,
+                       writable
+   pass  participants operator Ann Operator; witness Bob Witness; witness
+                       Carol Witness
+   pass  modules      no PKCS#11 module
+   pass  providers    inmem: 0 tokens
+   pass  labels       no key has a planned label
+   pass  network      off: no operation of the session fetches; a KMS is
+                       reached for its keys only
+
+ Steps
+   root     root       not started

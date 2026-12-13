@@ -29,4 +29,4 @@
             a provider with a token or a KMS for a ceremony that is not a test
 
  enter opens the CSR profile of root in CSR Profiles, checked as the profile of a root; c opens the CA configuration.
- The plan is checked again when you come back to this workspace, and with r.
+ The plan is checked again when you come back to this workspace, and with r. s starts a request or a signing session.

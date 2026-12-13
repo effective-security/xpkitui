@@ -10,9 +10,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	plan "github.com/effective-security/xpkitui/internal/ceremony"
+	"github.com/effective-security/xpkitui/internal/evidence"
 	"github.com/effective-security/xpkitui/internal/filekind"
 	"github.com/effective-security/xpkitui/internal/logcapture"
 	"github.com/effective-security/xpkitui/internal/pkiconf"
+	"github.com/effective-security/xpkitui/internal/provider"
 	"github.com/effective-security/xpkitui/internal/state"
 	"github.com/effective-security/xpkitui/internal/tui/form"
 	"github.com/effective-security/xpkitui/internal/tui/kit"
@@ -56,6 +58,12 @@ const (
 	// stageRehearsal is the rehearsal of the open plan: the preview of
 	// each step, and what differs from the rehearsal before.
 	stageRehearsal
+	// stageSetup is the start of a session: its type, the entries it
+	// runs, its inputs and its folder.
+	stageSetup
+	// stageChecks is the open session: the checks of its preflight and
+	// its steps.
+	stageChecks
 )
 
 var (
@@ -95,6 +103,14 @@ type Options struct {
 	// Scratch is the folder the sessions of a rehearsal are made in and
 	// removed from: the folder of temporary files when empty.
 	Scratch string
+	// Manager has the providers of the program. A session loads the
+	// providers of its plan with it, in the place of the ones that are
+	// open; without it no session is opened.
+	Manager *provider.Manager
+	// Machine returns what the program is and the machine it runs on, for
+	// the evidence of a session (evidence.ReadTool, evidence.ReadHost).
+	// Without it, a session records neither, and its preflight fails.
+	Machine func() (evidence.Tool, evidence.Host, error)
 }
 
 // lintedMsg is the check of a plan, and its rehearsal as it was found:
@@ -121,6 +137,8 @@ type Model struct {
 	now      func() time.Time
 	redactor *logcapture.Redactor
 	scratch  string
+	manager  *provider.Manager
+	machine  func() (evidence.Tool, evidence.Host, error)
 	width    int
 	height   int
 	// base is the folder the run works in.
@@ -135,10 +153,11 @@ type Model struct {
 
 	// seq is the number of the last thing the workspace started; the
 	// result of another one is late. reading is set while a plan is read
-	// or written, and busy while it is rehearsed.
+	// or written, and busy says what operation of the workspace runs: a
+	// rehearsal, or the start of a session.
 	seq     int
 	reading bool
-	busy    bool
+	busy    string
 
 	// report is the check of the open plan, rows its entries and cursor
 	// the item the keys act on: an entry, then a finding.
@@ -152,9 +171,13 @@ type Model struct {
 	// rehearsal is what the page of the rehearsal shows.
 	rehearsal rehearsal
 
+	// start is the session that is started, and then open.
+	start start
+
 	// wizard is the state of the new plan.
 	wizard wizard
-	// form is the form of the wizard while it is shown.
+	// form is the form that is shown: of the wizard, of the providers of
+	// a session, or of its preflight.
 	form form.Model
 
 	// warned is set when the operator was told that the state is not
@@ -172,6 +195,12 @@ func New(theme kit.Theme, opts Options) Model {
 	if redactor == nil {
 		redactor = &logcapture.Redactor{}
 	}
+	machine := opts.Machine
+	if machine == nil {
+		machine = func() (evidence.Tool, evidence.Host, error) {
+			return evidence.Tool{}, evidence.Host{}, nil
+		}
+	}
 	return Model{
 		theme:    theme,
 		store:    opts.Store,
@@ -179,6 +208,8 @@ func New(theme kit.Theme, opts Options) Model {
 		now:      now,
 		redactor: redactor,
 		scratch:  opts.Scratch,
+		manager:  opts.Manager,
+		machine:  machine,
 		base:     opts.Dir,
 	}
 }
@@ -281,7 +312,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 
 	case kit.ShownMsg:
 		m.inUse = m.store.Selected(state.KindPlan)
-		if (m.stage == stagePlan || m.stage == stageRehearsal) && !m.reading && !m.busy && m.report != nil {
+		if (m.stage == stagePlan || m.stage == stageRehearsal) && !m.reading && m.busy == "" && m.report != nil {
 			// a file of the plan may have been changed in another
 			// workspace: the plan is checked again each time it is shown
 			return m.lint(m.report.Path)
@@ -301,6 +332,15 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 	case rehearsedMsg:
 		return m.rehearsed(msg)
 
+	case inspectedMsg:
+		return m.inspectedProviders(msg)
+
+	case openedMsg:
+		return m.openedSession(msg)
+
+	case checkedMsg:
+		return m.checked(msg)
+
 	case draftMsg:
 		return m.drafted(msg)
 
@@ -308,25 +348,51 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		return m.written(msg)
 
 	case kit.PickedMsg:
-		if msg.ID == browseID && m.stage == stageBrowse {
+		if m.stage != stageBrowse || msg.ID != m.browser.ID() {
+			return m, nil
+		}
+		if msg.ID == browseID {
 			return m.lint(msg.Path)
 		}
+		return m.pickedSession(msg)
 
 	case kit.BrowserClosedMsg:
-		if msg.ID == browseID && m.stage == stageBrowse {
-			m.stage = stageStart
+		if m.stage != stageBrowse || msg.ID != m.browser.ID() {
+			return m, nil
+		}
+		m.stage = stageStart
+		if msg.ID != browseID {
+			m.stage = stageSetup
 		}
 		return m, nil
 
 	case form.SubmittedMsg:
-		if msg.ID == wizardID && m.stage == stageForm {
+		if m.stage != stageForm || msg.ID != m.form.ID() {
+			return m, nil
+		}
+		switch msg.ID {
+		case wizardID:
 			return m.submitted(msg.Values)
+		case providerID:
+			return m.submittedProviders(msg.Values)
+		case preflightID:
+			return m.submittedPreflight(msg.Values)
 		}
 		return m, nil
 
 	case form.CancelledMsg:
-		if msg.ID == wizardID && m.stage == stageForm {
-			m.stage, m.form = stageTemplate, form.Model{}
+		if m.stage != stageForm || msg.ID != m.form.ID() {
+			return m, nil
+		}
+		// a PIN that was typed and not used goes with the form
+		m.form = form.Model{}
+		switch msg.ID {
+		case wizardID:
+			m.stage = stageTemplate
+		case providerID:
+			m.stage = stageSetup
+		case preflightID:
+			m.stage = stageChecks
 		}
 		return m, nil
 	}
@@ -412,14 +478,19 @@ func (m Model) typed(msg tea.Msg) (Model, tea.Cmd) {
 	if !ok || m.reading {
 		return m, nil
 	}
-	if m.busy {
-		// the plan is rehearsed: esc cancels it, and nothing else is done
+	if m.busy != "" {
+		// the plan is rehearsed, or a session is started: esc cancels
+		// it, and nothing else is done
 		if key.Matches(press, cancelKey) {
 			return m, kit.CancelOperation()
 		}
 		return m, nil
 	}
 	switch m.stage {
+	case stageSetup:
+		return m.setupKey(press)
+	case stageChecks:
+		return m.checksKey(press)
 	case stageRehearsal:
 		return m.rehearsalKey(press)
 	case stageTemplate:
@@ -468,6 +539,8 @@ func (m Model) planKey(press tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m.rehearse()
 	case key.Matches(press, viewKey):
 		return m.showRehearsal()
+	case key.Matches(press, sessionKey):
+		return m.setup()
 	case key.Matches(press, caKey):
 		if m.report.Plan == nil {
 			return m, kit.Notify(notReadText)
@@ -572,7 +645,7 @@ func (m Model) Keys() []key.Binding {
 		return m.form.Keys()
 	case m.reading:
 		return nil
-	case m.busy:
+	case m.busy != "":
 		return []key.Binding{cancelKey}
 	}
 	switch m.stage {
@@ -593,7 +666,14 @@ func (m Model) Keys() []key.Binding {
 		if m.found != nil {
 			keys = append(keys, viewKey)
 		}
+		if m.start.session != nil || (m.report.Plan != nil && !m.report.BlocksSession()) {
+			keys = append(keys, sessionKey)
+		}
 		return append(keys, moveKey, caKey, reloadKey, backKey)
+	case stageSetup:
+		return m.setupKeys()
+	case stageChecks:
+		return m.checksKeys()
 	case stageRehearsal:
 		var keys []key.Binding
 		if steps := m.steps(); m.rehearsal.cursor < len(steps) && steps[m.rehearsal.cursor].file != "" {

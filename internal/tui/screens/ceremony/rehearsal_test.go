@@ -38,7 +38,7 @@ func TestRehearsal(t *testing.T) {
 	f := newFixture(t)
 	w := f.made()
 	assert.Contains(t, f.view(w), "Rehearsal  none")
-	assert.Equal(t, []string{"enter", "h", "up/down", "c", "r", "esc"}, helps(w.Keys()))
+	assert.Equal(t, []string{"enter", "h", "s", "up/down", "c", "r", "esc"}, helps(w.Keys()))
 	_, texts := f.press(w, "v")
 	assert.Equal(t, []string{noRehearsal}, texts)
 
@@ -48,7 +48,7 @@ func TestRehearsal(t *testing.T) {
 	assert.True(t, m.rehearsal.ran)
 	assert.Nil(t, m.rehearsal.earlier)
 	assert.Nil(t, m.rehearsal.err)
-	assert.False(t, m.busy)
+	assert.Empty(t, m.busy)
 	assert.FileExists(t, filepath.Join(f.rehearsalDir(), plan.ExpectFile))
 	list, err := os.ReadDir(f.scratch)
 	require.NoError(t, err)
@@ -84,7 +84,7 @@ func TestRehearsal(t *testing.T) {
 	w, _ = f.press(w, "esc")
 	assert.Equal(t, stagePlan, w.(Model).stage)
 	assert.Contains(t, f.view(w), "Rehearsal  of this plan")
-	assert.Equal(t, []string{"enter", "h", "v", "up/down", "c", "r", "esc"}, helps(w.Keys()))
+	assert.Equal(t, []string{"enter", "h", "v", "s", "up/down", "c", "r", "esc"}, helps(w.Keys()))
 
 	// v shows the rehearsal that is there, without a comparison
 	w, _ = f.press(w, "v")
@@ -169,7 +169,7 @@ func TestRehearsalFails(t *testing.T) {
 	// a run that fails: another operation runs
 	w, cmd := w.Update(tuitest.Key("h"))
 	m := w.(Model)
-	assert.True(t, m.busy)
+	assert.NotEmpty(t, m.busy)
 	assert.Equal(t, []string{"esc"}, helps(m.Keys()))
 	assert.Contains(t, f.view(w), rehearsingTxt)
 	msgs := tuitest.Run(cmd)
@@ -187,7 +187,7 @@ func TestRehearsalFails(t *testing.T) {
 
 	// a late result changes nothing
 	late, _ := w.Update(rehearsedMsg{seq: m.seq - 1, err: kit.ErrBusy})
-	assert.True(t, late.(Model).busy)
+	assert.NotEmpty(t, late.(Model).busy)
 
 	w, msgs = screentest.Drive(t, w, start.Operation.Failed(kit.ErrBusy))
 	texts, failed := screentest.Notices(msgs)
@@ -210,7 +210,7 @@ func TestRehearsalFails(t *testing.T) {
 	w, texts = f.press(w, "h")
 	assert.Equal(t, []string{blockedText}, texts)
 	assert.Equal(t, stagePlan, w.(Model).stage)
-	assert.False(t, w.(Model).busy)
+	assert.Empty(t, w.(Model).busy)
 }
 
 // The plan is checked again when it is rehearsed: a file that was broken

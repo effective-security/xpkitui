@@ -132,6 +132,9 @@ type session struct {
 	open   bool
 	config string
 	infos  []provider.Info
+	// generation is the one of the manager when it was read
+	// (provider.Manager.Current).
+	generation int
 	// tokens has the tokens of every provider that lists them, and
 	// problems the reason a list is missing.
 	tokens   [][]cryptoprov.TokenInfo
@@ -211,9 +214,11 @@ type Model struct {
 	form form.Model
 
 	// session is what is open, and cursor the provider whose details are
-	// shown.
+	// shown. stale says that another workspace changed what is open since
+	// it was read.
 	session session
 	cursor  int
+	stale   bool
 
 	// wizard is the configuration wizard, in stageKind, stageWizard,
 	// stageModule, stageTokens and stagePlan.
@@ -261,14 +266,15 @@ func (m Model) save() tea.Msg {
 // look reads what is open, and the tokens of every provider that lists
 // them. It may wait for a device: it is called in an operation.
 func look(ctx context.Context, manager *provider.Manager) session {
-	s := manager.Session()
+	s, generation := manager.Current()
 	if s == nil {
-		return session{}
+		return session{generation: generation}
 	}
 	out := session{
-		open:   true,
-		config: s.Config(),
-		infos:  s.Providers(),
+		open:       true,
+		config:     s.Config(),
+		infos:      s.Providers(),
+		generation: generation,
 	}
 	out.tokens = make([][]cryptoprov.TokenInfo, len(out.infos))
 	out.problems = make([]string, len(out.infos))
@@ -292,8 +298,16 @@ func headerText(s session) string {
 	if !s.open {
 		return ""
 	}
+	return Header(s.infos)
+}
+
+// Header names the default provider of the providers that are open for the
+// header of the program, "SoftHSM/ceremony (pkcs11, local) +1", with the
+// number of the others. Another workspace that opens the providers of the
+// program gives it to kit.SetProvider, with the generation of the manager.
+func Header(infos []provider.Info) string {
 	var text string
-	for _, info := range s.infos {
+	for _, info := range infos {
 		if info.Default {
 			text = providerName(info.Ref.Manufacturer, info.Ref.Model) + " (" + string(info.Type)
 			if info.Region != "" {
@@ -302,7 +316,7 @@ func headerText(s session) string {
 			text += ")"
 		}
 	}
-	if more := len(s.infos) - 1; more > 0 {
+	if more := len(infos) - 1; more > 0 {
 		text += " +" + strconv.Itoa(more)
 	}
 	return text
@@ -436,6 +450,20 @@ func (m Model) Update(msg tea.Msg) (kit.Workspace, tea.Cmd) {
 		}
 		m.warned = true
 		return m, kit.NotifyError(msg.err)
+
+	case kit.ProviderMsg:
+		// another workspace opened or closed the providers: what is shown
+		// is read again when this workspace is shown
+		if msg.Seq > m.session.generation {
+			m.stale = true
+		}
+		return m, nil
+
+	case kit.ShownMsg:
+		if m.stale && m.busy == "" && m.stage == stageList {
+			m.stale = false
+			return m.run(opTokens, nil)
+		}
 
 	case inspectedMsg:
 		return m.inspected(msg)
@@ -593,7 +621,9 @@ func (m Model) changed(msg sessionMsg) (kit.Workspace, tea.Cmd) {
 	}
 	m.session = msg.state
 	m.cursor = max(min(m.cursor, len(m.session.infos)-1), 0)
-	provider := kit.SetProvider(headerText(m.session), m.seq)
+	// the generation of the manager orders the changes of every
+	// workspace that opens the providers of the program
+	provider := kit.SetProvider(headerText(m.session), m.session.generation)
 	if msg.err != nil {
 		return m, tea.Batch(provider, kit.NotifyError(msg.err))
 	}

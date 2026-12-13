@@ -8,8 +8,10 @@ M5.3), the engine of the two sessions (M5.4), the rehearsal (section 5;
 M5.5), the preflight (M5.6) and the resume (M5.7). On 2026-12-12: the
 verification (section 7, "Verify"; M5.8), and in the Ceremony workspace
 the plans: the wizard of a new plan, an open plan with its findings
-(M6.1), and the screen of the rehearsal (section 5, "The screen"; M6.2).
-The screens of the sessions are not built yet (PLAN.md, M6). Part of [DESIGN.md](DESIGN.md), which has the
+(M6.1), the screen of the rehearsal (section 5, "The screen"; M6.2), and
+the start of a session with its preflight (section 6, "The screen";
+M6.3). The screens of the steps, the failures and the close of a session
+are not built yet (PLAN.md, M6.4 to M6.6). Part of [DESIGN.md](DESIGN.md), which has the
 architecture this document builds on.
 
 ## 1. What a ceremony is here
@@ -666,6 +668,53 @@ What the implementation adds to the preflight:
   `FetchCRL`, `FetchOCSP`, and `ValidateCert` with AIA or revocation are
   refused (`ops.ErrOffline`). A KMS is still reached for its keys.
 - **A rehearsal** has no operator: its sessions run without a preflight.
+
+### The screen
+
+Built in M6.3 (`internal/tui/screens/ceremony`, `session.go`,
+`preflight.go`):
+
+- **`s` on a plan starts a session**, unless the plan has an error that
+  stops one. The page has the type of the session, request or signing,
+  only when the plan has entries of it, and lists the entries of that type
+  only, each ticked; `space` leaves one out. A signing session lists the
+  sealed sessions it takes from, picked one by one in a browser that
+  takes a folder with a manifest or a transcript. The session is made in
+  the folder of the last session, or the one the folder of the plan is
+  in; `f` picks another. Nothing opens without an entry, or a signing
+  session without an input.
+- **The providers of the plan** are read before anything is loaded: each
+  PKCS#11 module is shown with its path, owner, mode and SHA-256 and
+  confirmed with yes, and the PIN of a token whose configuration has none
+  is typed, known to the redactor first. They are loaded in the place of
+  the providers the program has open: there is one provider session in
+  the program (DESIGN.md, section 3.3), so the header and the Providers
+  workspace show the providers of the session after it. The changes of
+  the providers are numbered by the provider manager, so the header keeps
+  the newer of two workspaces.
+- **The plan and the providers are of the same files.** The plan is
+  checked again after its providers are read and again before they are
+  loaded, and both checks must have the plan digest of the check before:
+  the digest covers the crypto configuration and every token
+  configuration, and a module is loaded only with the digest that was
+  confirmed. A plan that changed meanwhile loads nothing, and the
+  providers are read and confirmed again. The session records the check
+  the providers were loaded with.
+- **The session opens** with that check of the plan and with its rehearsal
+  when the rehearsal is of the plan as it is; the tool and the machine are
+  read for its evidence. Then the form of the preflight asks for the
+  operator and the witnesses, the confirmation of the time shown in UTC,
+  the acknowledgments the session needs (warnings, no rehearsal, keys
+  with a planned label), and the digest of each request from outside the
+  plan.
+- **The result** lists every check with pass or FAIL and what it found,
+  and the steps. A failed check blocks the session: no step runs until a
+  preflight passes. The operator answers again with what was typed kept,
+  except the time, which is shown again and confirmed again; each run is
+  recorded. `s` on the plan goes back to the open session.
+- What this screen does not do yet: run the steps (M6.4), abort or resume
+  a session (M6.5), and the log of the program goes to the log of the run,
+  not to the session folder, until the steps are run from the screen.
 
 ### A step
 

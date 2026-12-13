@@ -127,7 +127,7 @@ func (m Model) rehearse() (Model, tea.Cmd) {
 		return m, kit.Notify(blockedText)
 	}
 	m.seq++
-	m.busy = true
+	m.busy = rehearsingTxt
 	seq := m.seq
 	job := rehearsalJob{
 		path:     m.report.Path,
@@ -151,7 +151,7 @@ func (m Model) rehearsed(msg rehearsedMsg) (Model, tea.Cmd) {
 	if msg.seq != m.seq {
 		return m, nil
 	}
-	m.busy = false
+	m.busy = ""
 	if msg.report != nil {
 		m.report, m.rows = msg.report, rowsOf(msg.report)
 		m.cursor = max(min(m.cursor, m.items()-1), 0)

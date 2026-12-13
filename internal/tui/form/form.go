@@ -422,6 +422,12 @@ func (m Model) browse(name string) (Model, tea.Cmd) {
 	return m, nil
 }
 
+// ID returns the ID of the form: a workspace with more than one tells by
+// it which one a message is for.
+func (m Model) ID() string {
+	return m.spec.ID
+}
+
 // Typing reports whether keys are text now: a field that takes a line has
 // the focus, or a location is typed in the browser.
 func (m Model) Typing() bool {

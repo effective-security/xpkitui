@@ -231,6 +231,13 @@ const (
 	pointFinish   = "finish"
 )
 
+// KindsOf returns the kinds of the entries a session of a type runs: the
+// roots and the requests in a request session, the signings and the
+// bundles in a signing session. A screen offers these only.
+func KindsOf(typ evidence.SessionType) []string {
+	return kindsOf(typ)
+}
+
 // kindsOf returns the kinds of the steps of a session type.
 func kindsOf(typ evidence.SessionType) []string {
 	if typ == evidence.SessionRequest {

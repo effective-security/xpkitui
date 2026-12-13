@@ -1,0 +1,22 @@
+
+ A session of test-ca
+
+   Session    signing: signs the requests, and makes the bundles
+   Folder     <dir>
+   Providers  inmem
+   Rehearsal  none
+
+ Entries
+   Run   Kind      ID          Where
+   yes   signing   l1_ca       by root
+   yes   signing   l2_ca       by l1_ca
+   yes   bundle    cabundle    l2_ca, l1_ca
+
+ Input sessions
+ > <dir>/<request>
+
+ space says whether an entry runs; a session offers only the entries of its
+ type. t switches between a request session and a signing session. a adds an
+ input session, d removes the one under the cursor. f picks the folder the
+ session is made in. enter loads the providers of the plan, in the place of the
+ ones the program has open, and opens the session: its preflight is next.

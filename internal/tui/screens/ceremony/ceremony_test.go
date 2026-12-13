@@ -23,10 +23,16 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/effective-security/xpki/v2/cryptoprov"
+	"github.com/effective-security/xpki/v2/cryptoprov/inmemcrypto"
+
 	plan "github.com/effective-security/xpkitui/internal/ceremony"
+	"github.com/effective-security/xpkitui/internal/evidence"
 	"github.com/effective-security/xpkitui/internal/filekind"
 	"github.com/effective-security/xpkitui/internal/ops"
 	"github.com/effective-security/xpkitui/internal/pkiconf"
+	"github.com/effective-security/xpkitui/internal/provider"
+	"github.com/effective-security/xpkitui/internal/provider/providertest"
 	"github.com/effective-security/xpkitui/internal/state"
 	"github.com/effective-security/xpkitui/internal/tui/form"
 	"github.com/effective-security/xpkitui/internal/tui/kit"
@@ -57,9 +63,15 @@ type fixture struct {
 	size  tea.WindowSizeMsg
 	// scratch is where the sessions of a rehearsal are made.
 	scratch string
+	// manager has the providers of a session: the one in memory, and an
+	// HSM of the tests in the place of a PKCS#11 module.
+	manager *provider.Manager
+	hsm     *providertest.HSM
 
 	mu       sync.Mutex
 	redacted []string
+	// early are the PINs a token got before the redactor had them.
+	early []string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -77,22 +89,59 @@ func newFixture(t *testing.T) *fixture {
 	}
 	require.NoError(t, os.Mkdir(f.dir, 0o700))
 	require.NoError(t, os.Mkdir(f.scratch, 0o700))
+	f.hsm = &providertest.HSM{PIN: hsmPIN}
+	f.manager = provider.New(provider.Options{
+		Redact: f.redact,
+		Loaders: map[cryptoprov.ProviderType]cryptoprov.ProviderLoader{
+			cryptoprov.ProviderTypePKCS11:   f.load,
+			cryptoprov.ProviderTypeInMemory: inmemcrypto.Loader,
+		},
+	})
+	t.Cleanup(func() { _ = f.manager.Close() })
 	return f
+}
+
+// hsmPIN is the PIN of the token of the HSM of the tests.
+const hsmPIN = "2468-token-pin"
+
+// testTool is what the program is in the evidence of a session of a test.
+var testTool = evidence.Tool{
+	Version: "v0.0.0-test",
+	Go:      "go1.test",
+	SHA256:  strings.Repeat("ab", 32),
+}
+
+// redact takes a secret for the redactor of the log.
+func (f *fixture) redact(secret string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.redacted = append(f.redacted, secret)
+}
+
+// load is the loader of the token of the HSM: it notes a PIN the redactor
+// does not know yet.
+func (f *fixture) load(cfg cryptoprov.TokenConfig) (cryptoprov.Provider, error) {
+	f.mu.Lock()
+	if p := cfg.Pin(); p != "" && !slices.Contains(f.redacted, p) {
+		f.early = append(f.early, p)
+	}
+	f.mu.Unlock()
+	return f.hsm.Load(cfg)
 }
 
 // options are the options of the workspace of the fixture: the time the
 // plans are checked for is fixed.
 func (f *fixture) options() Options {
 	return Options{
-		Store: f.store,
-		Dir:   f.dir,
-		Redact: func(secret string) {
-			f.mu.Lock()
-			defer f.mu.Unlock()
-			f.redacted = append(f.redacted, secret)
-		},
+		Store:   f.store,
+		Dir:     f.dir,
+		Redact:  f.redact,
 		Now:     func() time.Time { return testNow },
 		Scratch: f.scratch,
+		Manager: f.manager,
+		Machine: func() (evidence.Tool, evidence.Host, error) {
+			return testTool, evidence.Host{Hostname: "test", OS: "test/test"}, nil
+		},
 	}
 }
 
@@ -543,7 +592,7 @@ func TestPlan(t *testing.T) {
 	f := newFixture(t)
 	w := f.made()
 	m := w.(Model)
-	assert.Equal(t, []string{"enter", "h", "up/down", "c", "r", "esc"}, helps(m.Keys()))
+	assert.Equal(t, []string{"enter", "h", "s", "up/down", "c", "r", "esc"}, helps(m.Keys()))
 	assert.False(t, m.Modal())
 	f.golden("plan", w)
 

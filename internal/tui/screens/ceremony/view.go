@@ -145,14 +145,21 @@ func (m Model) View(width, height int) string {
 	case stageRehearsal:
 		all, at, end := m.rehearsalLines(width)
 		lines = previewWindow(all, at, end, height)
+	case stageSetup:
+		all, at := m.setupLines(width)
+		lines = window(all, at, height)
+	case stageChecks:
+		all := m.checkLines(width)
+		top := max(min(m.start.scroll, len(all)-height), 0)
+		lines = all[top:min(len(all), top+height)]
 	default:
 		lines = m.startLines(width)
 	}
 	if m.reading && m.stage != stageBrowse {
 		lines = append(lines, "", " "+m.theme.Muted.Render("Reading..."))
 	}
-	if m.busy {
-		lines = append(lines, "", " "+m.theme.Warn.Render(rehearsingTxt))
+	if m.busy != "" {
+		lines = append(lines, "", " "+m.theme.Warn.Render(m.busy))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -317,7 +324,13 @@ func (m Model) planLines(width int) (lines []string, at int) {
 		lines = append(lines, block...)
 	}
 	lines = append(lines, "")
-	return append(lines, m.theme.HintLines(m.planHint(), width)...), at
+	hint := m.planHint()
+	if m.start.session != nil {
+		hint += " s goes back to the session that is open."
+	} else if m.report.Plan != nil && !m.report.BlocksSession() {
+		hint += " s starts a request or a signing session."
+	}
+	return append(lines, m.theme.HintLines(hint, width)...), at
 }
 
 // planHint says what the keys of an open plan do with the item under the
