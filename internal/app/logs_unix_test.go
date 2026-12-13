@@ -27,8 +27,16 @@ const (
 	childEnv        = "XPKITUI_APP_CHILD"
 	childPanicEnv   = "XPKITUI_APP_CHILD_PANIC"
 	childSessionEnv = "XPKITUI_APP_CHILD_SESSION"
-	screenFile      = "screen.out"
+	// childCeremonyEnv names the run of a ceremony the child makes, with
+	// ceremonyChild
+	childCeremonyEnv = "XPKITUI_APP_CHILD_CEREMONY"
+	screenFile       = "screen.out"
 )
+
+// ceremonyChild runs a step of a ceremony on a provider of a fixture as
+// the child: it is set by the file of the build that has the provider,
+// and nil in a build without it.
+var ceremonyChild func(dir, stage string) int
 
 func TestMain(m *testing.M) {
 	if dir := os.Getenv(childEnv); dir != "" {
@@ -37,6 +45,9 @@ func TestMain(m *testing.M) {
 		}
 		if os.Getenv(childSessionEnv) != "" {
 			os.Exit(sessionChild(dir))
+		}
+		if stage := os.Getenv(childCeremonyEnv); stage != "" && ceremonyChild != nil {
+			os.Exit(ceremonyChild(dir, stage))
 		}
 		os.Exit(child(dir))
 	}

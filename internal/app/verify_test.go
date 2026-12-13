@@ -225,6 +225,42 @@ func TestVerifyCommand(t *testing.T) {
 	assert.Contains(t, res.errOut, "xpkitui: no terminal")
 }
 
+// TestVerifyHardens: core files are disabled before the PIN of a token is
+// asked, and a limit that cannot be set is reported and does not stop the
+// verification.
+func TestVerifyHardens(t *testing.T) {
+	t.Parallel()
+	hsm := &providertest.HSM{PIN: testPIN}
+	loaders := keptLoaders(hsm)
+	dir, tokenConfig := tokenSession(t, loaders)
+
+	ask := &fakeAsker{answer: "yes", pin: testPIN}
+	var asked []int
+	var out, errOut bytes.Buffer
+	code := run(config{
+		args:   []string{"xpkitui", "ceremony", "verify", "--crypto", tokenConfig, dir},
+		out:    &out,
+		errOut: &errOut,
+		open: func() (terminal, error) {
+			return terminal{}, errors.New("no terminal")
+		},
+		harden: func() error {
+			// the questions asked by then
+			asked = append(asked, len(ask.questions))
+			return errors.New("not permitted")
+		},
+		logBase: t.TempDir(),
+		ask: func() (asker, error) {
+			return ask, nil
+		},
+		loaders: loaders,
+	})
+	assert.Equal(t, exitOK, code, out.String()+errOut.String())
+	assert.Equal(t, []int{0}, asked, "once, before any question")
+	assert.Len(t, ask.questions, 2, "the module and the PIN")
+	assert.Equal(t, "xpkitui: core files are not disabled: not permitted\n", errOut.String())
+}
+
 // assertNoPIN checks that the PIN is in no output and no log of a run.
 func assertNoPIN(t *testing.T, res result) {
 	t.Helper()

@@ -84,6 +84,10 @@ type config struct {
 	open func() (terminal, error)
 	// harden protects the memory of the process before the screen starts.
 	harden func() error
+	// untraced is the notice of the variables of the environment that
+	// would make a library write what is typed to a file, which Main
+	// removed (traceNotice): empty when none was set.
+	untraced string
 	// statePath is the location of the state file; when it is empty, the
 	// default location is used.
 	statePath string
@@ -125,12 +129,15 @@ const (
 // on the controlling terminal, whatever the standard streams are: out and
 // errOut get only what the program prints without a screen.
 func Main(args []string, out, errOut io.Writer) int {
+	// before the program of the screen is made, which reads them
+	untraced := untraced()
 	return run(config{
 		args:     args,
 		out:      out,
 		errOut:   errOut,
 		open:     controllingTerminal,
 		harden:   disableCoreDumps,
+		untraced: untraced,
 		redirect: true,
 		editor:   cmp.Or(os.Getenv(envVisual), os.Getenv(envEditor)),
 		ask:      openAsker,
@@ -183,7 +190,13 @@ func run(cfg config) int {
 	if exited {
 		return code
 	}
+	// core files are disabled before a PIN is read: in a form of the
+	// screen, or by ceremony verify --crypto
+	hardened := cfg.harden()
 	if parsed.Command() == commandVerify {
+		if hardened != nil {
+			_, _ = fmt.Fprintln(cfg.errOut, "xpkitui: core files are not disabled:", hardened)
+		}
 		return runVerify(cfg, flags.Ceremony.Verify)
 	}
 
@@ -197,8 +210,11 @@ func run(cfg config) int {
 
 	// what went wrong before the screen: shown on it, in one line
 	var notices []string
-	if err := cfg.harden(); err != nil {
-		notices = append(notices, "Core files are not disabled: "+err.Error())
+	if hardened != nil {
+		notices = append(notices, "Core files are not disabled: "+hardened.Error())
+	}
+	if cfg.untraced != "" {
+		notices = append(notices, cfg.untraced)
 	}
 	store, notice := openState(cfg.statePath)
 	if notice != "" {
