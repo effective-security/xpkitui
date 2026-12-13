@@ -58,6 +58,8 @@ type sessionLog struct {
 	// that undoes it; nil when no session is attached.
 	gen    int
 	detach func()
+	// closed says that the program ends: no session is attached after it.
+	closed bool
 }
 
 // streams are the file descriptors that are pointed at the files of a
@@ -71,6 +73,11 @@ var streams = []int{stdoutFD, stderrFD}
 func (s *sessionLog) attach(log io.Writer, stdout, stderr *os.File) (func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.closed {
+		// an operation that ends after the program: the streams stay the
+		// ones of the start
+		return func() {}, errors.New("the program ends: the log is not pointed at the session")
+	}
 	if s.detach != nil {
 		s.detach()
 	}
@@ -118,6 +125,7 @@ func (s *sessionLog) attach(log io.Writer, stdout, stderr *os.File) (func(), err
 func (s *sessionLog) close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.closed = true
 	if s.detach != nil {
 		s.detach()
 		s.detach = nil

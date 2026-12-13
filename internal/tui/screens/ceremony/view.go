@@ -164,6 +164,10 @@ func (m Model) View(width, height int) string {
 	case stageSealed:
 		all := m.sealedLines(width)
 		lines = all[:min(len(all), height)]
+	case stageClose:
+		lines, _ = kit.Scroll(m.closeLines(width), m.start.scroll, m.closeRoom(height))
+	case stageVerified:
+		lines, _ = kit.Scroll(m.verifiedLines(width), m.verification.scroll, height)
 	case stageSessions:
 		all, at := m.sessionLines(width)
 		lines = window(all, at, height)

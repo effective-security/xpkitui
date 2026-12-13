@@ -249,7 +249,7 @@ func TestAbort(t *testing.T) {
 	assert.Equal(t, stageSealed, m.stage)
 	assert.Nil(t, m.start.session)
 	assert.Equal(t, 1, detached)
-	assert.Equal(t, []string{"esc"}, helps(w.Keys()))
+	assert.Equal(t, []string{"v", "esc"}, helps(w.Keys()))
 	view := f.view(w)
 	assert.Contains(t, view, "The session is sealed: aborted")
 	assert.Contains(t, view, "the HSM does not answer")
@@ -396,8 +396,8 @@ func TestSessionsList(t *testing.T) {
 }
 
 // TestAbortSealFails aborts a session whose folder cannot be written: the
-// abort is recorded and its seal fails, the session runs no step, and a
-// seals it again with the reason it recorded, without asking.
+// abort is recorded and its seal fails, the session runs no step, and
+// enter seals it again with the reason it recorded, without asking.
 func TestAbortSealFails(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -419,14 +419,19 @@ func TestAbortSealFails(t *testing.T) {
 	notices, failed := screentest.Notices(msgs)
 	require.True(t, failed)
 	require.Len(t, notices, 1)
-	assert.Contains(t, notices[0], sealFailedText)
+	assert.Contains(t, notices[0], "The session is aborted, and its seal failed")
 	m := w.(Model)
 	assert.Equal(t, stageChecks, m.stage)
-	assert.Equal(t, "the first reason", m.start.abortedAs)
+	require.NotNil(t, m.start.ending)
+	assert.Equal(t, ending{outcome: evidence.OutcomeAborted, reason: "the first reason"}, *m.start.ending)
 	assert.Equal(t, 1, attached, "the closed files of the session are not attached again")
+	assert.Equal(t, []string{"enter", "esc", "up/down"}, helps(w.Keys()), "no step, no abort")
+	assert.Contains(t, f.view(w), "enter seals it again")
+	_, texts := f.press(w, "a")
+	assert.Empty(t, texts)
 
 	require.NoError(t, os.Chmod(dir, 0o700))
-	w, msgs = f.pressed(w, "a")
+	w, msgs = f.pressed(w, "enter")
 	notices, failed = screentest.Notices(msgs)
 	require.False(t, failed, notices)
 	m = w.(Model)

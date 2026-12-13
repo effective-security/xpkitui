@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -228,6 +230,8 @@ func run(cfg config) int {
 		Redact: func(secret string) { log.redactor.Add(secret) },
 	})
 	// one runner for the workspaces: its operations share the session
+	// the lines the screen asks to print after it ends
+	afterExit := &kept{}
 	runner := ops.New(manager, ops.Options{})
 	model := tui.New(tui.Options{
 		Version:  current.Build,
@@ -236,6 +240,9 @@ func run(cfg config) int {
 		Context:  ctx,
 		LogLevel: log.level,
 		Clock:    time.Now,
+		// what is printed after the screen, kept outside the model: a
+		// panic of the screen loses the model, not the values
+		Keep: afterExit.add,
 		Workspaces: []kit.Workspace{
 			homeScreen,
 			// the plans and the sessions of a ceremony, next to Home
@@ -328,6 +335,9 @@ func run(cfg config) int {
 	}
 	disconnect(manager.Close, closeTimeout)
 	stop()
+	// after the streams are the ones of the start again: the values the
+	// witnesses keep stay in the scrollback of the terminal
+	printKept(cfg.out, afterExit.lines())
 	if err != nil {
 		_, _ = fmt.Fprintln(cfg.errOut, "xpkitui:", err)
 		if log.dir != "" {
@@ -337,6 +347,38 @@ func run(cfg config) int {
 		return exitError
 	}
 	return exitOK
+}
+
+// kept is the lines the screen asks to print after it ends.
+type kept struct {
+	mu  sync.Mutex
+	all []string
+}
+
+// add keeps lines, in the order they come.
+func (k *kept) add(lines []string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.all = append(k.all, lines...)
+}
+
+// lines returns the lines that were kept.
+func (k *kept) lines() []string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return slices.Clone(k.all)
+}
+
+// printKept prints the lines a workspace kept for after the screen
+// (kit.KeepMsg), each sanitized.
+func printKept(w io.Writer, lines []string) {
+	if len(lines) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(w)
+	for _, line := range lines {
+		_, _ = fmt.Fprintln(w, kit.SanitizeLine(line))
+	}
 }
 
 // builtProviders says for About which kinds of providers the build has.

@@ -201,16 +201,17 @@ func TestStepsRequest(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 3, strings.Count(transcript(t, w), `"type":"approval"`))
-	assert.Equal(t, []string{"a", "esc", "ctrl+l", "up/down"}, helps(w.Keys()))
-	assert.Contains(t, f.view(w), "Every step is done.")
+	assert.Equal(t, []string{"enter", "a", "esc", "ctrl+l", "up/down"}, helps(w.Keys()))
+	assert.Contains(t, f.view(w), "Every step is done. enter closes the session")
 
-	// the page of the session has every step done
+	// the page of the session has every step done: enter closes it
 	w, _ = f.press(w, "esc")
 	require.Equal(t, stageChecks, w.(Model).stage)
-	assert.Equal(t, []string{"a", "esc", "up/down"}, helps(w.Keys()))
+	assert.Equal(t, []string{"enter", "a", "esc", "up/down"}, helps(w.Keys()))
 	assert.Contains(t, f.view(w), allDoneText)
-	_, texts = f.press(w, "enter")
-	assert.Equal(t, []string{allDoneText}, texts)
+	w, texts = f.press(w, "enter")
+	assert.Empty(t, texts)
+	assert.Equal(t, stageClose, w.(Model).stage)
 }
 
 // TestStepsSigning runs a signing session from the screen: the signature

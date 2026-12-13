@@ -1,0 +1,13 @@
+
+ The session is sealed: closed
+
+   Session      request-20261212T120000Z-test-ca
+   Transcript   <hex>
+                <hex>
+   Manifest     <hex>
+                <hex>
+
+ The witnesses keep the head of the transcript and the digest of the manifest:
+ they are printed again when the program ends, and xpkitui ceremony verify with
+ the folder of the session checks it against them. v verifies it now. esc goes
+ back to the plan.

@@ -10,8 +10,8 @@ verification (section 7, "Verify"; M5.8), and in the Ceremony workspace
 the plans: the wizard of a new plan, an open plan with its findings
 (M6.1), the screen of the rehearsal (section 5, "The screen"; M6.2), and
 the start of a session with its preflight (section 6, "The screen";
-M6.3). The screens of the steps, the failures and the close of a session
-are not built yet (PLAN.md, M6.4 to M6.6). Part of [DESIGN.md](DESIGN.md), which has the
+M6.3), its steps (M6.4), its failures and resume (M6.5), and its close
+with the verification of a sealed session (M6.6). Part of [DESIGN.md](DESIGN.md), which has the
 architecture this document builds on.
 
 ## 1. What a ceremony is here
@@ -715,16 +715,15 @@ Built in M6.3 (`internal/tui/screens/ceremony`, `session.go`,
 - **The log of the program** goes to the session folder from its open:
   every line of `xlog` to `xpki.log` of the session as well as to the log
   of the run, and file descriptors 1 and 2 to `stdout.log` and
-  `stderr.log` of the session. One session at a time has them; until the
-  abort and the close are on this screen (M6.5, M6.6) the session keeps
-  them until the program ends.
+  `stderr.log` of the session. One session at a time has them; an abort
+  and a close point them back at the files of the run before the seal,
+  and a session that stays open keeps them until the program ends.
 - **The steps** (M6.4): when the preflight passed, `>` marks the next
   step and `enter` reviews it (section "A step"). The header has the
   marker of the session (`REQUEST` or `SIGNING`), the plan and the step,
   and `REHEARSAL` while a rehearsal runs.
-- What this screen does not do yet: close and seal a session whose steps
-  are done (M6.6), and record the confirmation of a result as a decision
-  (M6.7).
+- What this screen does not do yet: record the confirmation of a result
+  as a decision (M6.7).
 
 ### A step
 
@@ -868,8 +867,8 @@ Built in M6.5 (`internal/tui/screens/ceremony/failure.go`):
   the program is pointed back at the files of the run, the session is
   sealed as aborted, and the page shows the head of the transcript and
   the digest of the manifest that the witnesses keep. When the abort is
-  recorded and only the seal fails, the session runs no step, and `a`
-  seals it again with the reason it recorded.
+  recorded and only the seal fails, the session runs no step, and
+  `enter` seals it again with the reason it recorded.
 - **The sessions of a plan** (`l` on the plan) are listed from a folder,
   the one of the sessions by default: each with its type, the steps that
   are done and whether it can go on, is sealed, ended without its seal,
@@ -933,6 +932,29 @@ When every chosen step is done:
 
 The request session directory is what the signing session needs. It is
 carried to the signing site as it is; it has no private key.
+
+Built in M6.6 (`internal/tui/screens/ceremony/close.go`):
+
+- When every step is done, `enter` shows what the close checks before it
+  runs: the steps, the read-back or the chains, and the keys left over,
+  which stay in their providers and are listed in the report. `enter`
+  there closes. A failed check is recorded and the session stays open: it
+  can be aborted. `esc` while the checks run cancels them, and they are
+  recorded as failed.
+- The log of the program is pointed back at the files of the run before
+  the seal. When the last record is written and the seal fails, the
+  session runs no step, and `enter` seals it again as it ended; an abort
+  whose seal fails is sealed again the same way, with the reason it
+  recorded.
+- The page of a sealed session, closed or aborted, shows the head of the
+  transcript and the digest of the manifest. The program prints them to
+  the terminal when it ends, after the screen, in the form of
+  `ceremony verify`:
+  `The request session of <plan> was closed and sealed: <folder>`,
+  `  Transcript head: <hex>`, `  Manifest digest: <hex>`.
+- `v` on that page, or on a sealed session of the list of the sessions,
+  verifies it on the screen as `ceremony verify` does without `--crypto`,
+  with the sessions a signing session took from that are next to it.
 
 #### What the engine adds
 

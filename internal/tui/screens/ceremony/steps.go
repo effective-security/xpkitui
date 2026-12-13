@@ -32,7 +32,6 @@ const (
 	reviewingText = "Reviewing the next step: its files are read, and nothing is made. esc cancels it."
 	runningText   = "The step runs. esc cancels it: the step is then recorded as failed."
 	refusedText   = "That is not the word: nothing ran. Type " + ops.ApprovalWord + ", or esc to go back to the session."
-	allDoneText   = "Every step of the session is done. Its close is not on this screen yet."
 	notPassedText = "The preflight has not passed: the session runs no step until it does."
 	// printTitle heads what Inspect prints of the file a step made.
 	printTitle = "As Inspect prints it"
@@ -176,7 +175,7 @@ func (m Model) reviewStep() (Model, tea.Cmd) {
 		return m, nil
 	}
 	if _, ok := m.start.steps.next(); !ok {
-		return m, kit.Notify(allDoneText)
+		return m.askClose()
 	}
 	s := m.start.stepper
 	m.seq++
@@ -691,8 +690,8 @@ func (m Model) resultHint() string {
 			hint += " d destroys a key the session left over."
 		}
 		return hint + " esc goes back to the session."
-	case !slices.ContainsFunc(s.list, func(st plan.Step) bool { return st.State != evidence.StepDone }):
-		return "Every step is done. esc goes back to the session."
+	case m.allDone():
+		return "Every step is done. enter closes the session: its results are checked, and it is sealed. esc goes back to the session."
 	}
 	return "enter reviews the next step. esc goes back to the session. ctrl+l shows or hides the log."
 }
@@ -736,6 +735,8 @@ func (m Model) resultKeys() []key.Binding {
 	switch {
 	case s.failure != "":
 		keys = append(keys, retryKey)
+	case m.allDone():
+		keys = append(keys, closeKey)
 	case slices.ContainsFunc(s.list, func(st plan.Step) bool { return st.State != evidence.StepDone }):
 		keys = append(keys, stepKey)
 	}

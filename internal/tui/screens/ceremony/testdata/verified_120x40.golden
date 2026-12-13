@@ -1,0 +1,10 @@
+
+ request-20261212T120000Z-test-ca: verified
+   Session      request session of test-ca, closed
+   Transcript   <hex>
+   Manifest     <hex>
+   Not checked  the keys were not read back from their providers
+
+ Compare the head of the transcript and the digest of the manifest with the values the witnesses kept: without them a
+ session that verifies only agrees with itself. xpkitui ceremony verify --crypto also reads the keys back from their
+ providers. esc goes back.

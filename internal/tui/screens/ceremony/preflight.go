@@ -278,6 +278,10 @@ func (m Model) checksKey(press tea.KeyPressMsg) (Model, tea.Cmd) {
 			m.stage = stageStart
 		}
 		return m, nil
+	case key.Matches(press, sealAgainKey) && m.start.ending != nil:
+		return m.sealAgain()
+	case m.start.ending != nil:
+		// the session runs nothing more: it is sealed again
 	case key.Matches(press, againKey) && !m.passed():
 		return m.preflightForm()
 	case key.Matches(press, stepKey) && m.passed():
@@ -350,6 +354,8 @@ func (m Model) checkLines(width int) []string {
 	lines = append(lines, "")
 	var hint string
 	switch {
+	case m.start.ending != nil:
+		return append(lines, m.theme.HintLines(m.endingText(), width)...)
 	case m.passed() && more:
 		hint = "The checks are recorded in the transcript of the session. enter reviews the next step: " +
 			"what it makes and with which key, and, when a key signs, the word that approves it."
@@ -407,8 +413,13 @@ func (m Model) checkLine(c evidence.Check, nameWidth, width int) []string {
 
 // checksKeys are the keys of the page of the open session.
 func (m Model) checksKeys() []key.Binding {
+	if m.start.ending != nil {
+		return m.sealedAgainKeys()
+	}
 	var keys []key.Binding
 	switch {
+	case m.allDone():
+		keys = append(keys, closeKey)
 	case m.passed():
 		if _, more := m.start.steps.next(); more {
 			keys = append(keys, stepKey)

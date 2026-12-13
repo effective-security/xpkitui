@@ -553,6 +553,9 @@ func (s *RequestSession) Close(ctx context.Context) (evidence.Seal, error) {
 	if s.ended {
 		return evidence.Seal{}, errors.WithStack(ErrEnded)
 	}
+	if seal, ok, err := s.closedAgain(); ok {
+		return seal, err
+	}
 	if st := s.current(); st != nil {
 		return evidence.Seal{}, errors.Wrapf(ErrStepOrder, "the step %q is not done", st.ID)
 	}
