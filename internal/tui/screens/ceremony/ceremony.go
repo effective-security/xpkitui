@@ -2,6 +2,9 @@ package ceremony
 
 import (
 	"cmp"
+	"context"
+	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -64,6 +67,12 @@ const (
 	// stageChecks is the open session: the checks of its preflight and
 	// its steps.
 	stageChecks
+	// stageStep is the review of a step, with the prompt of its approval,
+	// and the step while it runs, with its log.
+	stageStep
+	// stageResult is the result of the last run of a step: its checks,
+	// what it made, or why it failed.
+	stageResult
 )
 
 var (
@@ -111,6 +120,16 @@ type Options struct {
 	// the evidence of a session (evidence.ReadTool, evidence.ReadHost).
 	// Without it, a session records neither, and its preflight fails.
 	Machine func() (evidence.Tool, evidence.Host, error)
+	// Attach points the log of the program at the log of a session, and
+	// the standard streams at its files, from its opening on; the function
+	// it returns points them back. Without it the session log has what the
+	// session writes itself only.
+	Attach func(log io.Writer, stdout, stderr *os.File) (detach func(), err error)
+	// Log has the lines of the log of the program, for the log pane of a
+	// step; Context ends when the program does, and nothing waits for a
+	// line then. Without both the pane has no line.
+	Log     LogSource
+	Context context.Context
 }
 
 // lintedMsg is the check of a plan, and its rehearsal as it was found:
@@ -139,8 +158,12 @@ type Model struct {
 	scratch  string
 	manager  *provider.Manager
 	machine  func() (evidence.Tool, evidence.Host, error)
-	width    int
-	height   int
+	attach   func(log io.Writer, stdout, stderr *os.File) (func(), error)
+	// logSource has the lines of the log, and ctx ends with the program.
+	logSource LogSource
+	ctx       context.Context
+	width     int
+	height    int
 	// base is the folder the run works in.
 	base string
 
@@ -158,6 +181,11 @@ type Model struct {
 	seq     int
 	reading bool
 	busy    string
+	// marks is the number of the last change of the header the workspace
+	// gave, and logGens the number of the last session whose log it waits
+	// for.
+	marks   int
+	logGens int
 
 	// report is the check of the open plan, rows its entries and cursor
 	// the item the keys act on: an entry, then a finding.
@@ -202,15 +230,18 @@ func New(theme kit.Theme, opts Options) Model {
 		}
 	}
 	return Model{
-		theme:    theme,
-		store:    opts.Store,
-		redact:   opts.Redact,
-		now:      now,
-		redactor: redactor,
-		scratch:  opts.Scratch,
-		manager:  opts.Manager,
-		machine:  machine,
-		base:     opts.Dir,
+		theme:     theme,
+		store:     opts.Store,
+		redact:    opts.Redact,
+		now:       now,
+		redactor:  redactor,
+		scratch:   opts.Scratch,
+		manager:   opts.Manager,
+		machine:   machine,
+		attach:    opts.Attach,
+		logSource: opts.Log,
+		ctx:       opts.Context,
+		base:      opts.Dir,
 	}
 }
 
@@ -340,6 +371,31 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 
 	case checkedMsg:
 		return m.checked(msg)
+
+	case reviewedStepMsg:
+		return m.reviewedStep(msg)
+
+	case ranStepMsg:
+		return m.ranStep(msg)
+
+	case logMsg:
+		return m.logged(msg)
+
+	case kit.PromptMsg:
+		if !m.waiting(msg.ID) {
+			// the word of another review, or one that came late
+			return m, nil
+		}
+		return m.approveStep(msg.Text)
+
+	case kit.PromptCancelledMsg:
+		if !m.waiting(msg.ID) {
+			return m, nil
+		}
+		m.start.steps.review = nil
+		m.start.scroll = 0
+		m.stage = stageChecks
+		return m, nil
 
 	case draftMsg:
 		return m.drafted(msg)
@@ -487,6 +543,10 @@ func (m Model) typed(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	switch m.stage {
+	case stageStep:
+		return m.stepKeyPressed(press)
+	case stageResult:
+		return m.resultKey(press)
 	case stageSetup:
 		return m.setupKey(press)
 	case stageChecks:
@@ -626,6 +686,10 @@ func (m Model) Typing() bool {
 		return m.form.Typing()
 	case stageBrowse:
 		return m.browser.Typing()
+	case stageStep:
+		// the word of an approval is typed
+		r := m.start.steps.review
+		return m.busy == "" && r != nil && r.Request() != nil
 	}
 	return false
 }
@@ -674,6 +738,10 @@ func (m Model) Keys() []key.Binding {
 		return m.setupKeys()
 	case stageChecks:
 		return m.checksKeys()
+	case stageStep:
+		return m.stepKeys()
+	case stageResult:
+		return m.resultKeys()
 	case stageRehearsal:
 		var keys []key.Binding
 		if steps := m.steps(); m.rehearsal.cursor < len(steps) && steps[m.rehearsal.cursor].file != "" {

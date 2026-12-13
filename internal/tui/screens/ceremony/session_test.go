@@ -185,7 +185,7 @@ func TestSessionRequest(t *testing.T) {
 	m = w.(Model)
 	require.True(t, m.passed())
 	f.golden("preflight_passed", sessionView(w, dir))
-	assert.Equal(t, []string{"esc", "up/down"}, helps(w.Keys()))
+	assert.Equal(t, []string{"enter", "esc", "up/down"}, helps(w.Keys()))
 
 	// the transcript has both runs, with the people present
 	transcript, err := os.ReadFile(filepath.Join(dir, "transcript.jsonl"))

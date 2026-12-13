@@ -1,0 +1,10 @@
+
+ Step 1 of 3: root root
+ Creates the key of a root, and the root certificate that key signs itself.
+
+ The log  (in the session folder; all of it in Logs)
+   12:00:00 I ceremony     line\x1b[2J
+   12:00:01 I ceremony     line\x1b[2J
+   12:00:02 I ceremony     line\x1b[2J
+
+ The step runs. esc cancels it: the step is then recorded as failed.

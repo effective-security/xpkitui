@@ -326,9 +326,15 @@ func (m Model) status() string {
 	return status
 }
 
-// row draws a line of the log on one line of the screen: the time of day,
-// the level, the package, the message and the fields.
+// row draws a line of the log on one line of the screen.
 func (m Model) row(e logcapture.Entry, selected bool, width int) string {
+	return Row(m.theme, e, selected, width)
+}
+
+// Row draws a line of the log on one line of the screen: the time of day,
+// the level, the package, the message and the fields, each sanitized, cut
+// at the width. The Ceremony workspace draws the log of a step with it.
+func Row(theme kit.Theme, e logcapture.Entry, selected bool, width int) string {
 	cursor := " "
 	if selected {
 		cursor = ">"
@@ -354,11 +360,11 @@ func (m Model) row(e logcapture.Entry, selected bool, width int) string {
 	text := ansi.Truncate(" "+cursor+" "+clock(e.Time)+" "+level+" "+pkg+" "+strings.Join(parts, " "), width, "~")
 	switch {
 	case selected:
-		return m.theme.Title.Render(text)
+		return theme.Title.Render(text)
 	case strings.Contains("CE", level):
-		return m.theme.Error.Render(text)
+		return theme.Error.Render(text)
 	case level == "W":
-		return m.theme.Warn.Render(text)
+		return theme.Warn.Render(text)
 	}
 	return text
 }

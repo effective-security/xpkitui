@@ -201,6 +201,8 @@ func run(cfg config) int {
 	ctx, cancel := context.WithCancel(context.Background())
 	stop := func() {
 		cancel()
+		// the end of the run is not in the log of a session
+		log.sessions.close()
 		logger.KV(xlog.NOTICE, "status", "stopped")
 		log.stop()
 	}
@@ -249,6 +251,11 @@ func run(cfg config) int {
 				// the ones the Providers workspace opened
 				Manager: manager,
 				Machine: readMachine,
+				// the log of the program, and the output of the libraries,
+				// go to the files of a session while it is open
+				Attach:  log.sessions.attach,
+				Log:     log.capture,
+				Context: ctx,
 			}),
 			providers.New(theme, providers.Options{
 				Store:    store,

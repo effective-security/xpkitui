@@ -16,8 +16,9 @@
    pass  network      off: no operation of the session fetches; a KMS is reached for its keys only
 
  Steps
-   root     root       not started
+ > root     root       not started
    request  l1_ca      not started
    request  l2_ca      not started
 
- The checks are recorded in the transcript of the session. This screen does not run the steps yet.
+ The checks are recorded in the transcript of the session. enter reviews the next step: what it makes and with which
+ key, and, when a key signs, the word that approves it.

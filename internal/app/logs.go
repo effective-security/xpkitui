@@ -34,8 +34,11 @@ type runLog struct {
 	dir string
 	// level is the name of the level of the log at the start.
 	level string
-	// stop ends the capture: xlog and the standard streams are what they
-	// were before, and the files are closed.
+	// sessions points the log and the standard streams at the files of a
+	// ceremony session while it is open.
+	sessions *sessionLog
+	// stop ends the capture: a session is detached, xlog and the standard
+	// streams are what they were before, and the files are closed.
 	stop func()
 }
 
@@ -81,13 +84,21 @@ func startLog(cfg config, level string) (runLog, []string) {
 		}
 	}
 
-	log.capture = logcapture.NewCapture(out, log.redactor, logcapture.DefaultLines)
+	// the capture writes to the file of the run, and to the log of a
+	// session while one is open
+	log.sessions = &sessionLog{
+		tee:      &tee{run: out},
+		redirect: cfg.redirect && len(restores) > 0,
+	}
+	log.capture = logcapture.NewCapture(log.sessions.tee, log.redactor, logcapture.DefaultLines)
 	formatter := xlog.NewJSONFormatter(log.capture)
 	remove := xlog.InstallFormatter(formatter)
 	log.level = levelName(parseLevel(level))
 	setLevel(log.level)
 
 	log.stop = func() {
+		// what follows is not in the evidence of a session
+		log.sessions.close()
 		// no call of xlog is in the formatter after this
 		remove()
 		formatter.Flush()

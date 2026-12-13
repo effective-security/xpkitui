@@ -15,6 +15,7 @@ import (
 	"github.com/effective-security/xpkitui/internal/state"
 	"github.com/effective-security/xpkitui/internal/tui/form"
 	"github.com/effective-security/xpkitui/internal/tui/kit"
+	"github.com/effective-security/xpkitui/internal/tui/review"
 )
 
 // The keys of the fields of the forms.
@@ -83,19 +84,10 @@ func describer(wanted ...filekind.Kind) func(path string) kit.FileInfo {
 	}
 }
 
-// providerName is the name of a provider on the screen: its manufacturer
-// and, when it has one, its model.
-func providerName(ref provider.Ref) string {
-	if ref.Model == "" {
-		return ref.Manufacturer
-	}
-	return ref.Manufacturer + "/" + ref.Model
-}
-
 // storeName is the name of a provider with its type, when the name does
 // not say it already.
 func storeName(info provider.Info) string {
-	name := providerName(info.Ref)
+	name := review.ProviderName(info.Ref)
 	if kind := string(info.Type); kind != "" && kind != info.Ref.Manufacturer {
 		name += " (" + kind + ")"
 	}

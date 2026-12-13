@@ -173,9 +173,11 @@ func TestRehearsalFails(t *testing.T) {
 	assert.Equal(t, []string{"esc"}, helps(m.Keys()))
 	assert.Contains(t, f.view(w), rehearsingTxt)
 	msgs := tuitest.Run(cmd)
-	require.Len(t, msgs, 1)
-	start, ok := msgs[0].(kit.StartOperationMsg)
-	require.True(t, ok, "%T", msgs[0])
+	require.Len(t, msgs, 2)
+	// the header says that a rehearsal runs, and the operation starts
+	assert.Equal(t, kit.SessionMsg{Marker: kit.MarkerRehearsal, Name: planName, Seq: 1}, msgs[0])
+	start, ok := msgs[1].(kit.StartOperationMsg)
+	require.True(t, ok, "%T", msgs[1])
 	assert.Equal(t, "Rehearse the plan "+planName, start.Operation.Title)
 
 	// keys wait, and esc cancels the operation
@@ -192,6 +194,7 @@ func TestRehearsalFails(t *testing.T) {
 	w, msgs = screentest.Drive(t, w, start.Operation.Failed(kit.ErrBusy))
 	texts, failed := screentest.Notices(msgs)
 	assert.True(t, failed, texts)
+	assert.Contains(t, msgs, tea.Msg(kit.SessionMsg{Seq: 2}), "no rehearsal runs: the header has no marker")
 	assert.Equal(t, stageRehearsal, w.(Model).stage)
 	view := f.view(w)
 	assert.Contains(t, view, "The rehearsal failed.")

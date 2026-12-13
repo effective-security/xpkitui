@@ -64,6 +64,8 @@ type Model struct {
 	// and the provider of the header came with: an older one is late.
 	levelSeq    int
 	providerSeq int
+	// session is what the header says about a ceremony.
+	session kit.SessionMsg
 	// workDirSeq is the number of the working folder the workspaces
 	// were told last.
 	workDirSeq int
@@ -170,6 +172,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// a workspace reads what is open now, whatever the message says
 		return m.broadcast(msg)
+
+	case kit.SessionMsg:
+		if msg.Seq >= m.session.Seq {
+			m.session = msg
+		}
+		return m, nil
 
 	case kit.WorkDirMsg:
 		// The message is the folder: a workspace has nowhere else to
@@ -476,12 +484,21 @@ func (m Model) content() string {
 	return frame.View()
 }
 
-// context is the middle of the header: the provider in use, and the
-// operation that runs. Its state is a word, not a color.
+// context is the middle of the header: the ceremony that runs, the
+// provider in use, and the operation that runs. Its state is a word, not a
+// color.
 func (m Model) context() string {
 	provider := noProvider
 	if m.provider != "" {
 		provider = kit.SanitizeLine(m.provider)
+	}
+	if s := m.session; s.Marker != "" {
+		// a ceremony comes first: it is what cannot be missed
+		mark := m.theme.Marker.Render(" "+kit.SanitizeLine(s.Marker)+" ") + " " + kit.SanitizeLine(s.Name)
+		if s.Step != "" {
+			mark += "  " + kit.SanitizeLine(s.Step)
+		}
+		provider = mark + "   " + provider
 	}
 	if m.op.seq == 0 {
 		return provider

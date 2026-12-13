@@ -24,15 +24,19 @@ import (
 // runs as the child of a test, and childPanicEnv says that the child is
 // the one whose screen panics.
 const (
-	childEnv      = "XPKITUI_APP_CHILD"
-	childPanicEnv = "XPKITUI_APP_CHILD_PANIC"
-	screenFile    = "screen.out"
+	childEnv        = "XPKITUI_APP_CHILD"
+	childPanicEnv   = "XPKITUI_APP_CHILD_PANIC"
+	childSessionEnv = "XPKITUI_APP_CHILD_SESSION"
+	screenFile      = "screen.out"
 )
 
 func TestMain(m *testing.M) {
 	if dir := os.Getenv(childEnv); dir != "" {
 		if os.Getenv(childPanicEnv) != "" {
 			os.Exit(panicChild(dir))
+		}
+		if os.Getenv(childSessionEnv) != "" {
+			os.Exit(sessionChild(dir))
 		}
 		os.Exit(child(dir))
 	}

@@ -35,7 +35,7 @@ func Drive(t testing.TB, w kit.Workspace, msgs ...tea.Msg) (kit.Workspace, []tea
 			msg := queue[0]
 			queue = queue[1:]
 			switch msg := msg.(type) {
-			case kit.NoticeMsg, kit.LogLevelMsg, kit.CancelOperationMsg, kit.ShowMsg:
+			case kit.NoticeMsg, kit.LogLevelMsg, kit.CancelOperationMsg, kit.ShowMsg, kit.SessionMsg:
 				out = append(out, msg)
 				continue
 			case kit.ProviderMsg, kit.WorkDirMsg:
@@ -86,4 +86,18 @@ func Provider(msgs []tea.Msg) (string, bool) {
 		}
 	}
 	return text, found
+}
+
+// Session returns the kit.SessionMsg with the highest number among the
+// messages for the root model, as the header keeps it, and whether there
+// was one.
+func Session(msgs []tea.Msg) (kit.SessionMsg, bool) {
+	var last kit.SessionMsg
+	var found bool
+	for _, msg := range msgs {
+		if s, ok := msg.(kit.SessionMsg); ok && (!found || s.Seq >= last.Seq) {
+			last, found = s, true
+		}
+	}
+	return last, found
 }

@@ -577,8 +577,10 @@ nothing else.
 
 - **Header:** version, the default provider (manufacturer, model, type,
   region) or `no provider`, the log level, the time in UTC. During a
-  ceremony the header carries the session name and a marker that cannot be
-  missed (`CEREMONY` or `REHEARSAL`).
+  ceremony the header carries, after the version and before the provider,
+  a marker that cannot be missed (`REQUEST` or `SIGNING` for a session,
+  `REHEARSAL` while a rehearsal runs), in reverse, the name of the plan
+  and the step of the session (`step 2 of 3`).
 - **Workspace bar:** the names of the workspaces, each with the digit that
   opens it (section 5.3) and the open one in brackets. A bar that is wider
   than the screen shows a part of itself: the open workspace, then the next

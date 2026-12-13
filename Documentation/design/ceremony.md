@@ -712,9 +712,19 @@ Built in M6.3 (`internal/tui/screens/ceremony`, `session.go`,
   preflight passes. The operator answers again with what was typed kept,
   except the time, which is shown again and confirmed again; each run is
   recorded. `s` on the plan goes back to the open session.
-- What this screen does not do yet: run the steps (M6.4), abort or resume
-  a session (M6.5), and the log of the program goes to the log of the run,
-  not to the session folder, until the steps are run from the screen.
+- **The log of the program** goes to the session folder from its open:
+  every line of `xlog` to `xpki.log` of the session as well as to the log
+  of the run, and file descriptors 1 and 2 to `stdout.log` and
+  `stderr.log` of the session. One session at a time has them; until the
+  abort and the close are on this screen (M6.5, M6.6) the session keeps
+  them until the program ends.
+- **The steps** (M6.4): when the preflight passed, `>` marks the next
+  step and `enter` reviews it (section "A step"). The header has the
+  marker of the session (`REQUEST` or `SIGNING`), the plan and the step,
+  and `REHEARSAL` while a rehearsal runs.
+- What this screen does not do yet: abort or resume a session, destroy a
+  key left over (M6.5), close and seal it (M6.6), and record the
+  confirmation of a result as a decision (M6.7).
 
 ### A step
 
@@ -795,6 +805,26 @@ A signing step:
 
 There is no "run all". A bundle step is reviewed and needs no approval: no
 key signs.
+
+Built in M6.4 (`internal/tui/screens/ceremony/steps.go`, the review
+drawn by `internal/tui/review`, which the Sign workspace draws too):
+
+- The review is the page of the Sign workspace for the same operation:
+  what is signed, the key and where it is kept, the files with their
+  paths, and the certificate of a root in full as the library signs it
+  now; a step that failed before says so. The question names what the
+  word does. A word that is not `approve` runs nothing, and `esc` goes
+  back to the session.
+- The run is an operation: `esc` cancels it, and the step is then
+  recorded as failed. The page shows the last lines of the log of the
+  session while it runs.
+- The result says done, FAILED or did not run, with the reason; the keys
+  a failed step left; each check with pass or FAIL; what the step made
+  (subject, serial, validity, CA, SHA-256, the key and its ID); the files,
+  relative to the session folder; the certificate or request as Inspect
+  prints it; and the log, which `ctrl+l` hides. `enter` reviews the next
+  step, or the same step again after a failure: a new run needs a new
+  approval. The confirmation of the result is not recorded yet (M6.7).
 
 ### Failure and resume
 

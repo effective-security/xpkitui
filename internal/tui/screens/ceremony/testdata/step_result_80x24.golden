@@ -1,0 +1,18 @@
+
+ Step 1 of 3: root root  done
+
+ Checks
+   pass  request         sha256
+                         <hex>
+                         <hex>
+   pass  request key     the request is for the new key
+   pass  key info        test-ca_root_20261212120000_<random>, ML-DSA 65, the
+                         provider reports no protection attribute
+   pass  key reference   the key is in plain in its file, as the plan asks
+   pass  certificate     sha256
+                         <hex>
+                         <hex>
+   pass  self-signed     the certificate is signed by its own key
+
+ The log  (in the session folder; all of it in Logs)
+ No line yet.

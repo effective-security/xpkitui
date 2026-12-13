@@ -68,6 +68,9 @@ type fixture struct {
 	manager *provider.Manager
 	hsm     *providertest.HSM
 
+	// tweak changes the options of the workspace of a test.
+	tweak func(*Options)
+
 	mu       sync.Mutex
 	redacted []string
 	// early are the PINs a token got before the redactor had them.
@@ -132,7 +135,7 @@ func (f *fixture) load(cfg cryptoprov.TokenConfig) (cryptoprov.Provider, error) 
 // options are the options of the workspace of the fixture: the time the
 // plans are checked for is fixed.
 func (f *fixture) options() Options {
-	return Options{
+	opts := Options{
 		Store:   f.store,
 		Dir:     f.dir,
 		Redact:  f.redact,
@@ -143,6 +146,10 @@ func (f *fixture) options() Options {
 			return testTool, evidence.Host{Hostname: "test", OS: "test/test"}, nil
 		},
 	}
+	if f.tweak != nil {
+		f.tweak(&opts)
+	}
+	return opts
 }
 
 // workspace returns the workspace at the size of the fixture, shown.

@@ -30,6 +30,9 @@ type Theme struct {
 	TabActive lipgloss.Style
 	// Key is the name of a key in the footer.
 	Key lipgloss.Style
+	// Marker is the mark of a ceremony in the header: drawn reversed, so
+	// that it is seen without color as well.
+	Marker lipgloss.Style
 }
 
 // NewTheme returns the theme. With ascii, borders are drawn with ASCII
@@ -52,5 +55,6 @@ func NewTheme(ascii bool) Theme {
 		Tab:       lipgloss.NewStyle(),
 		TabActive: lipgloss.NewStyle().Bold(true).Reverse(true),
 		Key:       lipgloss.NewStyle().Bold(true),
+		Marker:    lipgloss.NewStyle().Bold(true).Reverse(true),
 	}
 }

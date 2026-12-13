@@ -24,6 +24,7 @@ import (
 	"github.com/effective-security/xpkitui/internal/provider/providertest"
 	"github.com/effective-security/xpkitui/internal/state"
 	"github.com/effective-security/xpkitui/internal/tui/kit"
+	"github.com/effective-security/xpkitui/internal/tui/review"
 	"github.com/effective-security/xpkitui/internal/tui/screentest"
 	"github.com/effective-security/xpkitui/internal/tuitest"
 )
@@ -1243,7 +1244,7 @@ func TestReviewShowsTheWholeCertificate(t *testing.T) {
 	assert.Contains(t, drawn, "\n   SKID: 0102\n   Subject:\n   Extensions:\n     - id: 1.2.3.5\n       critical: true\n       content: "+octet)
 	assert.Contains(t, strings.Join(strings.Fields(drawn), ""), "content:"+long,
 		"a long line of the certificate is shown whole, on several lines")
-	assert.Contains(t, drawn, "Subject      "+noSubject)
+	assert.Contains(t, drawn, "Subject      "+review.NoSubject)
 	for _, line := range strings.Split(drawn, "\n") {
 		assert.LessOrEqual(t, len(line), viewWidth, line)
 	}
