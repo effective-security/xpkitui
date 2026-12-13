@@ -107,9 +107,12 @@ With the variables of "In the program" above, and the fixtures started:
   shows what the close checks and `enter` again closes and seals the
   session; the page shows its folder, the head of its transcript and the
   digest of its manifest, which the witnesses keep.
-- `s` again, `t` for a signing session, and `a` to pick the sealed request
-  session as its input; then as before. The bundle needs no word.
-- `v` verifies a sealed session, and `l` lists the sessions of the plan.
+- On the page of the sealed session, `v` verifies it and `esc` goes back to
+  the plan. There `s` again, `t` for a signing session, and `a` to pick the
+  sealed request session as its input; then as before. The bundle needs no
+  word.
+- `l` on the plan lists its sessions; `v` there verifies the one under the
+  cursor.
 
 A session is checked again later, with its keys read back from their
 providers, with:
