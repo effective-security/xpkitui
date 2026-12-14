@@ -888,7 +888,16 @@ func TestCertificatesInAProvider(t *testing.T) {
 	assert.Equal(t, profileL1, signed.Profile.Name)
 	assert.Equal(t, 1, signed.Preview.Certificate.MaxPathLen)
 	assert.WithinDuration(t, time.Now().Add(-30*time.Minute), signed.Preview.Certificate.NotBefore, 2*time.Minute)
-	assert.Equal(t, signed.Preview.Certificate.NotBefore.Add(43800*time.Hour), signed.Preview.Certificate.NotAfter)
+	// The root has the same lifetime, and the library ends a certificate
+	// no later than its issuer: when the review is dated in a later minute
+	// than the root (the library rounds the time to the minute), the end is
+	// the one of the root, a minute earlier.
+	notAfter := signed.Preview.Certificate.NotBefore.Add(43800 * time.Hour)
+	assert.WithinDuration(t, notAfter, signed.Preview.Certificate.NotAfter, time.Minute, "the expiry of the profile")
+	if signed.Issuer.NotAfter.Before(notAfter) {
+		notAfter = signed.Issuer.NotAfter
+	}
+	assert.Equal(t, notAfter, signed.Preview.Certificate.NotAfter)
 	assert.Equal(t, []string{filepath.Join(dir, "l1_ca.pem")}, signed.Writes)
 	assert.Nil(t, signReq.Inputs)
 
