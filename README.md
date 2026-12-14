@@ -145,7 +145,9 @@ Sign, Logs and About.
   streams while the screen was on. The files of the last ten runs are kept.
 - About shows the version, which kinds of providers the build has, and the
   settings: the level of the log, the borders, and the timeout and the
-  proxy of a request to the network.
+  proxy of a request to the network. `u` asks GitHub for the latest
+  release, as `xpkitui version --check` does; nothing is asked unless you
+  ask.
 
 ## Documentation
 
@@ -205,6 +207,7 @@ bin/xpkitui            # needs a terminal of 80x24 or larger
 bin/xpkitui <path>     # start in this folder: every file is picked from it
 bin/xpkitui --ascii    # borders of +, - and |
 bin/xpkitui --version
+bin/xpkitui version --check   # the latest release on GitHub, next to this build
 bin/xpkitui ceremony verify <session>... [--crypto <configuration>]
 ```
 
@@ -269,6 +272,7 @@ is opened by several keys. `?` lists the keys of the screen.
 | Logs       | `end`                             | Follow the newest line                                                                                      |
 | Logs       | `l`                               | Level: all, info and above, warnings and errors, errors                                                     |
 | Logs       | `enter`                           | The whole record of the line                                                                                |
+| About      | `u`                               | Check for updates: the latest release on GitHub, next to this build                                         |
 | About      | `l`                               | The level of the log: error, warning, info, debug. It is remembered                                         |
 | About      | `b`                               | Borders: box drawing or ASCII, from the next start                                                          |
 | About      | `f`                               | Forget: delete the remembered state                                                                         |

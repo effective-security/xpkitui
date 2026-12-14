@@ -2,7 +2,8 @@
 
 **Status:** Accepted, 2026-12-08. Built for release 1 (v0.1, M0 to M7 of
 [PLAN.md](../../PLAN.md)), and the sections describe the program as it
-is. Not built: release 2 (section 13, M8), certificate profiles in a
+is. Not built: the upgrade of release 2 (section 13, M8.2 to M8.4; the
+check is built), certificate profiles in a
 workspace of their own (section 7, F7 of PLAN.md), the search of Logs and
 the log pane under other workspaces (section 5), and the decisions D3 and
 D6 (section 15). The operator's view of a ceremony is the
@@ -143,7 +144,7 @@ parsing is `kong` with `effective-security/x/ctl`, as in the `xpki` CLIs.
 | `internal/filekind`              | What a file is, by its content: the kind and the one-line summary the browser shows. It recognizes and does not validate           | no                 |
 | `internal/version`               | Build version (exists)                                                                                                             | no                 |
 | `internal/testenv`               | Fixture gating for integration tests (exists, from `xpki`)                                                                         | no                 |
-| `internal/upgrade`               | Release 2: version check and upgrade                                                                                               | no                 |
+| `internal/upgrade`               | Release 2: version check (exists) and upgrade                                                                                      | no                 |
 
 Dependency direction is one way: `tui` → `ceremony`, `ops`, `pkiconf` →
 `provider` → `xpki`. Packages that do not import Bubble Tea never do; a
@@ -621,7 +622,7 @@ nothing else.
 | CSR Profiles | CSR profiles and CA configurations (section 7), until certificate profiles have a workspace of their own: the folder browser; a file with the findings of its lint over its text; the form of its fields, its text in a text area or in `$EDITOR`; the preview of its certificate; the difference before a save                                                                                                                                                                                                                                                                                                  |
 | Sign         | New request, Sign a request, and Issue, which runs both in a row or creates a root. Each is a form, a review page with the approval of section 5.6, and a result page. It is after the workspaces of the files it takes. Without an open provider, as in Keys, it says so and opens no action: a key in a file in plain needs the provider in memory, opened in Providers (`m`)                                                                                                                                                                                                                                                                                                                                                                                  |
 | Logs         | The `xpki` log of this run: level filter, follow, the whole record of a line; search                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| About        | Version, build information, compiled providers, settings (log level, ASCII borders from the next start; the timeout and the proxy of the requests of Inspect), Forget (delete the remembered state); in release 2 the update check                                                                                                                                                                                                                                                                                                                     |
+| About        | Version, build information, compiled providers, settings (log level, ASCII borders from the next start; the timeout and the proxy of the requests of Inspect and of the check for updates), Forget (delete the remembered state); the check for updates (`u`)                                                                                                                                                                                                                                                                                                                    |
 
 ### 5.3 Keys
 
@@ -774,8 +775,8 @@ Rules:
 The command line is `xpkitui [path]`, with a file or folder to open in the
 browser. The flags are `--version`, `--help` and `--ascii`, which is needed
 when the screen is unreadable before About can be reached. `xpkitui ceremony
-verify <directory>... [--crypto <configuration>]`, and in release 2
-`version --check` and `upgrade`, are commands without the UI. The
+verify <directory>... [--crypto <configuration>]`, `version [--check]`
+and, in release 2, `upgrade`, are commands without the UI. The
 directories of a verification are what is checked, not inputs of an
 operation, and nothing is written to them; `--crypto` asks for the
 confirmation of a module and a PIN on the controlling terminal
@@ -1309,9 +1310,19 @@ and contains nothing but the call into `internal/app`.
 ## 13. Release 2: version check and upgrade
 
 - **Check.** `xpkitui version --check`, and "Check for updates" on the About
-  screen. It asks the GitHub releases API of `effective-security/xpkitui`
+  screen (`u`). It asks the GitHub releases API of `effective-security/xpkitui`
   for the latest release and compares it with `internal/version`. It runs
-  only when asked.
+  only when asked. Built in M8.1 (`internal/upgrade`): the proxy and the
+  timeout are the settings of About, and the command line reads them from
+  the state file. The latest release is the one GitHub marks so, never a
+  draft or a pre-release, and its tag must be `v<major>.<minor>.<patch>`.
+  The versions are compared as semantic versions: a build of a commit
+  after a tag (`v0.1.34-dirty`) is a pre-release of the next version, and
+  a build without a version (`devel`) is said to be no release. The
+  answer is one sentence: a newer release is out, this is the latest,
+  this build is newer, or it is no release; the command line adds the
+  page of the release when there is one to take. In About the check is an
+  operation that `esc` stops.
 - **Upgrade.** `xpkitui upgrade` downloads the archive for the platform and
   the checksum file, verifies the signature of the checksum file with a
   public key compiled into the running binary (`release.Verify`), checks

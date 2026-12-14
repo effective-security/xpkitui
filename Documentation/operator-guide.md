@@ -102,7 +102,9 @@ resumed by the same executable.
 3. Unpack it, and note the SHA-256 of the binary (`sha256sum xpkitui`).
    The preflight shows it again on the day (check "tool").
 4. `xpkitui --version` prints the version. About (`9`) shows it with the
-   ID of the key of the releases, `8E4F6926B668F77C`.
+   ID of the key of the releases, `8E4F6926B668F77C`. On a machine with a
+   network, `xpkitui version --check` (or `u` in About) says whether a
+   newer release is out.
 
 The Linux binaries need glibc 2.35 or newer.
 
