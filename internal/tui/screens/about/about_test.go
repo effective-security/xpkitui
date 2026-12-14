@@ -17,9 +17,10 @@ import (
 )
 
 var info = Info{
-	Version:  "v0.1.2",
-	Runtime:  "go1.27.4",
-	Platform: "linux/amd64",
+	Version:    "v0.1.2",
+	Runtime:    "go1.27.4",
+	Platform:   "linux/amd64",
+	ReleaseKey: "0123456789ABCDEF",
 	Providers: []Provider{
 		{Name: "PKCS#11"},
 		{Name: "AWS KMS"},
@@ -126,6 +127,29 @@ func TestView(t *testing.T) {
 	m, cmd := m.Update(tea.WindowSizeMsg{Width: 78, Height: 19})
 	assert.Nil(t, cmd)
 	assert.Contains(t, m.View(78, 19), "Delete the remembered state?")
+}
+
+// TestReleaseKeyWhereItFits checks that the ID of the key of the releases
+// is on the row of the version only where the row has room for it, and
+// that it is sanitized.
+func TestReleaseKeyWhereItFits(t *testing.T) {
+	t.Parallel()
+	withKey := info
+	withKey.ReleaseKey = "0123\x1b[2J4567\U0000202e89ABCDEF"
+	m := New(kit.NewTheme(false), Options{
+		Info:  withKey,
+		Store: state.New(filepath.Join(t.TempDir(), state.FileName)),
+	})
+	raw := m.View(78, 19)
+	assert.NotContains(t, raw, "\x1b[2J")
+	assert.NotContains(t, raw, "\U0000202e")
+	wide := tuitest.Plain(raw)
+	assert.Contains(t, wide, releaseKeyPrefix)
+	assert.Contains(t, wide, "89ABCDEF")
+
+	narrow := tuitest.Plain(m.View(40, 19))
+	assert.NotContains(t, narrow, releaseKeyPrefix)
+	assert.Contains(t, narrow, withKey.Version)
 }
 
 // TestProviders checks what About says about the providers of the build.

@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# sign-release.sh signs a release of xpkitui on the machine of a maintainer,
+# away from CI (Documentation/release.md, DESIGN.md decision D4):
+#
+#   scripts/sign-release.sh <tag> <secret key>
+#   scripts/sign-release.sh --candidate <version> <folder>
+#
+# A release: run it in a clean checkout of the tag. It downloads the
+# archives and checksums.txt of the draft release of the tag with gh,
+# checks the digests of the archives, signs checksums.txt with minisign and
+# the secret key, with the trusted comment "xpkitui <tag>", and checks the
+# signature twice: with minisign and the public key of the checkout, and as
+# the program does, with the key compiled into it (TestReleaseDir, which
+# also checks that the archives are the three of the tag). Then it uploads
+# checksums.txt.minisig to the draft and prints the command that publishes
+# it.
+#
+# A release candidate: a folder with the archives and checksums.txt (the
+# artifact "release" of a run of the workflow for a pull request). It is
+# signed with a key pair that the script makes for it and throws away, never
+# with the key of the releases, and checked the same way with that key. It
+# shows that a candidate is built so that it can be signed and verified,
+# and it signs nothing that can pass for a release.
+#
+# It needs minisign, go, sha256sum or shasum, and gh for a release.
+set -euo pipefail
+
+repo=effective-security/xpkitui
+pub=internal/release/minisign.pub
+
+usage() {
+	echo "usage: $0 <tag> <secret key>" >&2
+	echo "       $0 --candidate <version> <folder>" >&2
+	exit 2
+}
+
+[ -f "${pub}" ] || { echo "run it in the root of a checkout of xpkitui" >&2; exit 2; }
+if command -v sha256sum >/dev/null 2>&1; then
+	sha256=(sha256sum)
+else
+	sha256=(shasum -a 256)
+fi
+
+# check_archives checks the archives of a folder against its checksums.txt.
+check_archives() {
+	echo "Checking the archives against checksums.txt"
+	(cd "$1" && "${sha256[@]}" -c checksums.txt)
+}
+
+# check_as_program checks a signed folder as the program does: the
+# signature, its trusted comment and the archives of the version.
+check_as_program() {
+	local folder=$1 version=$2 comment=$3 key=${4:-}
+	echo "Checking the release as the program does"
+	XPKITUI_RELEASE_DIR="${folder}" XPKITUI_RELEASE_VERSION="${version}" \
+		XPKITUI_RELEASE_SIGNED="${comment}" XPKITUI_RELEASE_KEY="${key}" \
+		go test -count=1 -run TestReleaseDir -v ./internal/release
+}
+
+if [ "${1:-}" = "--candidate" ]; then
+	[ $# -eq 3 ] || usage
+	version=$2
+	folder=$3
+	comment="xpkitui ${version} candidate, not a release"
+	keys=$(mktemp -d)
+	trap 'rm -rf "${keys}"' EXIT
+	check_archives "${folder}"
+	echo "Signing checksums.txt with a key pair made for the candidate"
+	minisign -G -W -p "${keys}/candidate.pub" -s "${keys}/candidate.key" >/dev/null
+	rm -f "${folder}/checksums.txt.minisig"
+	minisign -S -m "${folder}/checksums.txt" -s "${keys}/candidate.key" -t "${comment}"
+	echo "Checking the signature with minisign"
+	minisign -V -m "${folder}/checksums.txt" -p "${keys}/candidate.pub"
+	check_as_program "${folder}" "${version}" "${comment}" "${keys}/candidate.pub"
+	echo "Signed with a key that is thrown away: ${folder}/checksums.txt.minisig"
+	exit 0
+fi
+
+[ $# -eq 2 ] || usage
+tag=$1
+key=$2
+comment="xpkitui ${tag}"
+[ -f "${key}" ] || { echo "no secret key at ${key}" >&2; exit 2; }
+
+# the key of the checkout checks the signature: it must be the one of the tag
+head=$(git rev-parse HEAD)
+tagged=$(git rev-parse --verify --quiet "refs/tags/${tag}^{commit}") ||
+	{ echo "no tag ${tag} in this checkout: git fetch --tags" >&2; exit 1; }
+[ "${head}" = "${tagged}" ] || { echo "the checkout is not at ${tag}: git checkout ${tag}" >&2; exit 1; }
+[ -z "$(git status --porcelain)" ] || { echo "the checkout has changes" >&2; exit 1; }
+# the draft is of the tag on GitHub, which a stale local tag may not be:
+# the commit of an annotated tag is on its line ^{}, of a lightweight one
+# on the line of the tag
+remote=$(git ls-remote --tags "https://github.com/${repo}" "refs/tags/${tag}")
+remote=$(printf '%s\n' "${remote}" | awk -v t="refs/tags/${tag}" '
+	$2 == t "^{}" { peeled = $1 }
+	$2 == t { plain = $1 }
+	END { print (peeled != "" ? peeled : plain) }')
+[ "${remote}" = "${head}" ] || { echo "${tag} on GitHub is not the commit of the checkout" >&2; exit 1; }
+# a failure of gh stops the script with its own error
+draft=$(gh release view "${tag}" -R "${repo}" --json isDraft -q .isDraft)
+[ "${draft}" = "true" ] || { echo "${tag} is not a draft release" >&2; exit 1; }
+
+folder=$(mktemp -d)
+echo "Downloading the draft release ${tag} to ${folder}"
+gh release download "${tag}" -R "${repo}" --dir "${folder}" --pattern '*.tar.gz' --pattern checksums.txt
+check_archives "${folder}"
+
+echo "Signing checksums.txt with the key of ${pub}"
+minisign -S -m "${folder}/checksums.txt" -s "${key}" -t "${comment}"
+echo "Checking the signature with minisign"
+minisign -V -m "${folder}/checksums.txt" -p "${pub}"
+check_as_program "${folder}" "${tag}" "${comment}"
+
+gh release upload "${tag}" -R "${repo}" --clobber "${folder}/checksums.txt.minisig"
+echo "Signed. To publish the release:"
+echo "  gh release edit ${tag} -R ${repo} --draft=false"

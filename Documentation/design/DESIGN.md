@@ -1284,7 +1284,19 @@ and contains nothing but the call into `internal/app`.
   `main` moves from `cmd/` to `cmd/xpkitui/`.
 - Release builds use `-trimpath` and the version from `.VERSION` and the
   commit count through `internal/version`, publish SHA-256 checksums, and
-  sign them. The signature scheme is an open decision (section 15, D4).
+  sign them (section 15, D4). The workflow of a release (`release.yml`)
+  builds each archive on its own platform: the Linux ones on Ubuntu 22.04,
+  so that they run with glibc 2.35 and newer, and the macOS one on macOS
+  15, not signed by Apple and not notarized. It writes `checksums.txt` and
+  makes a draft release.
+- The checksum file is signed with minisign (Ed25519) by a maintainer,
+  offline, with a key that never reaches CI. The draft is published once
+  `checksums.txt.minisig` is added. The trusted comment of the signature
+  is `xpkitui <version>`. The public key is compiled into the binary
+  (`internal/release`), and About shows its ID. The key signs releases
+  only: a release candidate, built for a pull request, is signed with a
+  key that is thrown away. The steps and the key are in
+  [release.md](../release.md).
 
 ## 13. Release 2: version check and upgrade
 
@@ -1294,7 +1306,9 @@ and contains nothing but the call into `internal/app`.
   only when asked.
 - **Upgrade.** `xpkitui upgrade` downloads the archive for the platform and
   the checksum file, verifies the signature of the checksum file with a
-  public key compiled into the running binary, verifies the archive digest,
+  public key compiled into the running binary (`release.Verify`), checks
+  that its trusted comment names the release it asked for, so that an
+  older signed checksum file is refused, verifies the archive digest,
   and replaces the executable with a rename, keeping the previous one as
   `xpkitui.old`. It then exits and asks to be started again.
 - **Offline.** `xpkitui upgrade --from <archive> --checksums <file>` does
@@ -1339,7 +1353,7 @@ lowercase.
 | D1  | Framework                                                                                                                  | Bubble Tea v2 ([framework.md](framework.md))                                                                                                                            |
 | D2  | First version number                                                                                                       | Decided 2026-12-08: `.VERSION` is `v0.1`                                                                                                                                |
 | D3  | Sign the manifest of a ceremony, and with which key                                                                        | Not with a CA key created in the ceremony (a CA key signs certificates and CRLs only). Optional detached signature by an operator supplied key, after the first release |
-| D4  | Signature scheme for release checksums                                                                                     | Decide before release 1, since release 2 verifies with a key compiled into release 1                                                                                    |
+| D4  | Signature scheme for release checksums                                                                                     | Decided 2026-12-13: minisign with Ed25519; the secret key is kept offline by a maintainer, who signs each draft release; the public key is compiled in ([release.md](../release.md)) |
 | D5  | Where the plan templates of `trustyca` live                                                                                | Built into `xpkitui` as the first template (done 2026-12-10: `hierarchy`, [ceremony.md](ceremony.md), section 4), and the plan itself in the `trustyca` repository next to `gen_certs.sh` |
 | D6  | CRL signing ceremony for an offline root; key rollover                                                                     | After the first release; not offered by `hsm-tool` today                                                                                                                |
 | D7  | Hardware and environment of the first real ceremony: HSM model, KMS, operating system and terminal of the ceremony machine | Name them before M2. Until then the references are softhsm2pqc, Kryoptic and local-kms, the fixtures of `xpki`, on a Linux console                                      |

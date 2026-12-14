@@ -126,6 +126,36 @@ test-tags:
 version:
 	echo "$(GIT_VERSION)"
 
+# release builds the archive of a release for the platform of the machine,
+# in dist/: the binary, built with cgo (every provider) and -trimpath, with
+# the version of the release, and LICENSE and README.md. RELEASE_VERSION
+# is the version: GIT_VERSION, or the tag that the workflow of a release
+# gives. The binary must report it. Documentation/release.md has the rest
+# of a release.
+RELEASE_VERSION ?= $(GIT_VERSION)
+RELEASE_NAME = xpkitui_$(RELEASE_VERSION)_$(shell go env GOOS)_$(shell go env GOARCH)
+DIST := ${PROJ_ROOT}/dist
+# the archive does not keep the owner of the builder, nor the extended
+# attributes of macOS (bsdtar), which GNU tar warns about
+ifeq ($(shell go env GOOS),darwin)
+RELEASE_TAR := COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs --uid 0 --gid 0 --numeric-owner
+else
+RELEASE_TAR := tar --owner=0 --group=0 --numeric-owner
+endif
+
+release:
+	echo "*** Building ${RELEASE_NAME}"
+	rm -rf "${DIST}/${RELEASE_NAME}" "${DIST}/${RELEASE_NAME}.tar.gz"
+	mkdir -p "${DIST}/${RELEASE_NAME}"
+	CGO_ENABLED=1 go build -trimpath \
+		-ldflags "-X github.com/effective-security/xpkitui/internal/version.build=$(RELEASE_VERSION)" \
+		-o "${DIST}/${RELEASE_NAME}/xpkitui" ./cmd/xpkitui
+	test "$$("${DIST}/${RELEASE_NAME}/xpkitui" --version)" = "$(RELEASE_VERSION)" || \
+		{ echo "the binary does not report $(RELEASE_VERSION)"; exit 1; }
+	cp LICENSE README.md "${DIST}/${RELEASE_NAME}/"
+	${RELEASE_TAR} -C "${DIST}" -czf "${DIST}/${RELEASE_NAME}.tar.gz" "${RELEASE_NAME}"
+	echo "${DIST}/${RELEASE_NAME}.tar.gz"
+
 change_log:
 	echo "Recent changes" > ./change_log.txt
 	echo "Build Version: $(GIT_VERSION)" >> ./change_log.txt

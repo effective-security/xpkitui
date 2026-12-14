@@ -49,7 +49,7 @@ lint of M4.
 | D2: the first version number: `v0.1`, set 2026-12-08    | Nothing                                |
 | D7: hardware and environment of the first ceremony      | The test matrix of M7; wizard defaults |
 | D5: where the `trustyca` plan lives                     | M5.2, M7.5                             |
-| D4: signature scheme of release checksums               | M7.3, M8                               |
+| D4: signature scheme of release checksums: minisign (Ed25519), decided 2026-12-13 | Nothing                                |
 | D3: signature of a ceremony manifest                    | Nothing in release 1                   |
 
 ## Rules for every task
