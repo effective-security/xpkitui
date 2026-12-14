@@ -30,7 +30,12 @@ Once installed, `xpkitui upgrade` installs a newer release in place of
 the executable, with the same checks: the signature of `checksums.txt`
 with the key compiled into the program, the version its trusted comment
 names, and the digest of the archive. The previous executable is kept as
-`xpkitui.old`.
+`xpkitui.old`. On a machine without a network, bring the archive of the
+platform, with the name it was downloaded with, and `checksums.txt` with
+`checksums.txt.minisig` next to it, and run `xpkitui upgrade --from
+<archive> --checksums <checksums.txt>`. It installs the release the
+signed checksum file names when it is newer than the build: check that
+it is the latest release before you bring it.
 
 With Go, at the version of `go.mod`, and a C compiler for the PKCS#11
 provider:
@@ -215,6 +220,7 @@ bin/xpkitui --ascii    # borders of +, - and |
 bin/xpkitui --version
 bin/xpkitui version --check   # the latest release on GitHub, next to this build
 bin/xpkitui upgrade           # install it, verified; the previous one is xpkitui.old
+bin/xpkitui upgrade --from <archive> --checksums <checksums.txt>   # without a network
 bin/xpkitui ceremony verify <session>... [--crypto <configuration>]
 ```
 

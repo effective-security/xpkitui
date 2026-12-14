@@ -11,15 +11,17 @@ import (
 	"github.com/cockroachdb/errors"
 )
 
-// The files of a release besides its archives, and the separators of a
-// line of sha256sum: two spaces, or a space and the mark of binary mode.
+// The files of a release besides its archives, the suffix minisign gives
+// the signature of a file, and the separators of a line of sha256sum: two
+// spaces, or a space and the mark of binary mode.
 const (
-	ChecksumsFile = "checksums.txt"
-	SignatureFile = ChecksumsFile + ".minisig"
-	textSeparator = "  "
-	binSeparator  = " *"
-	hexDigestSize = 2 * sha256.Size
-	separatorSize = len(textSeparator)
+	ChecksumsFile   = "checksums.txt"
+	SignatureSuffix = ".minisig"
+	SignatureFile   = ChecksumsFile + SignatureSuffix
+	textSeparator   = "  "
+	binSeparator    = " *"
+	hexDigestSize   = 2 * sha256.Size
+	separatorSize   = len(textSeparator)
 )
 
 var (

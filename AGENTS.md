@@ -27,8 +27,8 @@ change of the design first.
    `--help`, `--ascii`, and one optional path that says where the browser
    starts. The commands without a screen are `ceremony verify` (the
    folders of sealed sessions, which it only reads, and `--crypto`),
-   `version [--check]` and, in release 2, `upgrade` (DESIGN.md, section
-   5.5).
+   `version [--check]` and, in release 2, `upgrade [--from <archive>
+   --checksums <file>]` (DESIGN.md, sections 5.5 and 13).
 3. **A ceremony is two executions; a root is one step.** A request session
    creates a key and the request the key signs. A signing session, in
    another run, takes a request and signs it with an issuing key. A request

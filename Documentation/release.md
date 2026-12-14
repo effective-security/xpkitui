@@ -75,6 +75,13 @@ executable, with the key compiled into the running program: the
 signature of `checksums.txt`, the trusted comment `xpkitui <tag>` of the
 release it asked for, and the digest of the archive of its platform. It
 keeps the previous executable as `xpkitui.old` (DESIGN.md, section 13).
+Without a network, `xpkitui upgrade --from <archive> --checksums
+<checksums.txt>` makes them on files brought on removable media, with the
+signature next to the checksum file: the release is the one the trusted
+comment names, and the archive must be the one of that release for the
+platform, with its name. Without a network nothing says that it is the
+latest release: an older one, also signed, is installed when it is newer
+than the build.
 
 ## Making a release
 
