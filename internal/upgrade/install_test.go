@@ -380,20 +380,68 @@ func TestReplace(t *testing.T) {
 	require.NoError(t, os.Remove(path+OldSuffix))
 
 	// an earlier previous one that cannot be replaced, a folder with a
-	// file: the upgrade is done, without a previous one
+	// file: the upgrade is done, and the previous one keeps the name of
+	// its link
 	require.NoError(t, os.Mkdir(path+OldSuffix, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(path+OldSuffix, "x"), nil, 0o600))
 	fresh := filepath.Join(dir, "fresh")
 	require.NoError(t, os.WriteFile(fresh, newBinary, 0o755))
 	old, err := replace(path, fresh)
 	require.NoError(t, err)
-	assert.Empty(t, old)
-	got, err := os.ReadFile(path)
+	assert.Equal(t, dir, filepath.Dir(old))
+	assert.Contains(t, filepath.Base(old), ".xpkitui-upgrade-old-")
+	got, err := os.ReadFile(old)
+	require.NoError(t, err)
+	assert.Equal(t, oldBinary, got, "the previous one is still there")
+	got, err = os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, newBinary, got)
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
-	assert.Len(t, entries, 2, "the executable and the folder; no link is left")
+	assert.Len(t, entries, 3, "the executable, the folder and the previous one")
+}
+
+// TestUpgradeReplacedMeanwhile checks that an upgrade does not replace an
+// executable that another upgrade replaced while it ran: it would put
+// its release over a newer one, and its previous one over the other's.
+func TestUpgradeReplacedMeanwhile(t *testing.T) {
+	t.Parallel()
+	s := upgradetest.NewSigner(t)
+	_, c := serve(t, newVersion, upgradetest.Release(t, s, newVersion, newBinary, platform))
+	path := executable(t)
+	other := upgradetest.Binary("v0.1.41")
+	in := installer(path, s)
+	in.Report = func(line string) {
+		if line == "Checking that the new binary runs here." {
+			// the other upgrade renames its binary over the executable
+			fresh := filepath.Join(t.TempDir(), "other")
+			require.NoError(t, os.WriteFile(fresh, other, 0o755))
+			moved := filepath.Join(filepath.Dir(path), "other")
+			require.NoError(t, os.Rename(fresh, moved))
+			require.NoError(t, os.Rename(moved, path))
+		}
+	}
+	_, err := in.Upgrade(context.Background(), c, oldVersion)
+	assert.ErrorIs(t, err, ErrReplaced)
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, other, got, "the other upgrade stays")
+	entries, err := os.ReadDir(filepath.Dir(path))
+	require.NoError(t, err)
+	assert.Len(t, entries, 1, "nothing is left next to it")
+}
+
+// TestRunsStopped checks that a run of the new binary that was stopped is
+// a stop, not a binary that does not run.
+func TestRunsStopped(t *testing.T) {
+	t.Parallel()
+	path := executable(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := runs(ctx, path, oldVersion)
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.NotErrorIs(t, err, ErrDoesNotRun)
+	assert.NoError(t, runs(context.Background(), path, oldVersion))
 }
 
 func TestReplaceWithoutLink(t *testing.T) {

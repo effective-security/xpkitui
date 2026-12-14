@@ -90,6 +90,9 @@ var (
 	// does not report the version of its release: a library it needs is
 	// missing or too old.
 	ErrDoesNotRun = errors.New("the new binary does not run here")
+	// ErrReplaced is an executable that another upgrade replaced while
+	// this one ran.
+	ErrReplaced = errors.New("the executable was replaced while the upgrade ran: run it again")
 	// ErrHalfway is an executable that was moved to its name with
 	// OldSuffix for the rename, and could not be moved back after the
 	// rename failed: the error names where it is.
@@ -132,9 +135,9 @@ type Result struct {
 	// From and To are the versions before and after.
 	From string
 	To   string
-	// Path is the executable, and Old the previous one, kept next to it;
-	// empty in the rare case that it could not be given its name after
-	// the rename.
+	// Path is the executable, and Old the previous one, kept next to it:
+	// path+OldSuffix, or the name of the link of the upgrade in the rare
+	// case that it could not be given that name after the rename.
 	Path string
 	Old  string
 }
@@ -175,6 +178,11 @@ func (in *Installer) report(line string) {
 // without a version ErrNotRelease: nothing is downloaded then.
 func (in *Installer) Upgrade(ctx context.Context, c *Client, build string) (*Result, error) {
 	defer c.http.CloseIdleConnections()
+	// the executable that runs: another upgrade may replace it meanwhile
+	running, err := os.Stat(in.Path)
+	if err != nil {
+		return nil, errors.WithMessage(err, "read the executable")
+	}
 	rel, err := c.Latest(ctx)
 	if err != nil {
 		return nil, err
@@ -221,7 +229,7 @@ func (in *Installer) Upgrade(ctx context.Context, c *Client, build string) (*Res
 	if err := c.download(ctx, assets[2], archive, maxArchive); err != nil {
 		return nil, err
 	}
-	old, err := in.install(ctx, sums, archive, name, rel.Version)
+	old, err := in.install(ctx, sums, archive, name, rel.Version, running)
 	if err != nil {
 		return nil, err
 	}
@@ -269,16 +277,12 @@ func remove(f *os.File) {
 // with the mode of the executable, checks that it runs and reports
 // version, and renames it over the executable. It returns the path of the
 // previous executable.
-func (in *Installer) install(ctx context.Context, sums release.Checksums, archive *os.File, name, version string) (string, error) {
+func (in *Installer) install(ctx context.Context, sums release.Checksums, archive *os.File, name, version string, running fs.FileInfo) (string, error) {
 	if _, err := archive.Seek(0, io.SeekStart); err != nil {
 		return "", errors.WithMessage(err, msgReadArchive)
 	}
 	if err := sums.Check(name, archive); err != nil {
 		return "", err
-	}
-	info, err := os.Stat(in.Path)
-	if err != nil {
-		return "", errors.WithMessage(err, "read the executable")
 	}
 	if _, err := archive.Seek(0, io.SeekStart); err != nil {
 		return "", errors.WithMessage(err, msgReadArchive)
@@ -293,12 +297,27 @@ func (in *Installer) install(ctx context.Context, sums release.Checksums, archiv
 	if err := extract(archive, want, binary); err != nil {
 		return "", errors.WithMessagef(err, "the archive of %s", version)
 	}
-	if err := finish(binary, info.Mode().Perm()); err != nil {
+	if err := finish(binary, running.Mode().Perm()); err != nil {
 		return "", err
 	}
 	in.report("Checking that the new binary runs here.")
 	if err := runs(ctx, binary.Name(), version); err != nil {
 		return "", err
+	}
+	// one upgrade of the folder at a time, and only of the executable
+	// that ran: one that waited does not put an older release, or its
+	// copy of the previous one, over another upgrade
+	unlock, err := lockDir(filepath.Dir(in.Path))
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	now, err := os.Stat(in.Path)
+	if err != nil {
+		return "", errors.WithMessage(err, "read the executable")
+	}
+	if !os.SameFile(running, now) {
+		return "", errors.WithStack(ErrReplaced)
 	}
 	return replace(in.Path, binary.Name())
 }
@@ -334,6 +353,10 @@ func runs(ctx context.Context, path, version string) error {
 		err := cmd.Run()
 		if err == nil {
 			break
+		}
+		if ctx.Err() != nil {
+			// stopped, or the time is up: not a binary that does not run
+			return errors.WithMessage(ctx.Err(), "run the new binary")
 		}
 		if errors.Is(err, syscall.ETXTBSY) && try < busyTries {
 			select {
@@ -428,9 +451,8 @@ func replace(path, fresh string) (string, error) {
 	}
 	defer syncDir(dir)
 	if err := os.Rename(keep, old); err != nil {
-		// the upgrade is done: only the previous one has no name
-		_ = os.Remove(keep)
-		return "", nil
+		// the upgrade is done: the previous one keeps the name of its link
+		return keep, nil
 	}
 	return old, nil
 }

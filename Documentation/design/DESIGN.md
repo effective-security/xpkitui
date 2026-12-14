@@ -1341,7 +1341,9 @@ and contains nothing but the call into `internal/app`.
   than the machine has does not replace the one that runs. The
   executable is linked to a name of its own before the rename, so that
   its name is never missing, and the link becomes `xpkitui.old` after
-  it: a failed upgrade keeps an earlier `xpkitui.old`. A download that is
+  it: a failed upgrade keeps an earlier `xpkitui.old`. Two upgrades of
+  one folder rename one at a time, and an upgrade replaces only the
+  executable that ran when it started. A download that is
   cut, ctrl+c or a closed terminal, a digest or a signature that does not
   verify, leave the executable as it was and nothing next to it. The
   proxy of the settings of About is used, and their timeout ends each
