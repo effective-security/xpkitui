@@ -1,0 +1,179 @@
+name: Release
+
+# A tag v* builds the archives of a release, with the checksum file, and
+# makes a draft release of them. A maintainer signs the checksum file
+# offline and publishes the release (Documentation/release.md). The tag is
+# pushed, or made by settag.yml, which calls this workflow: a tag that a
+# workflow makes with its token starts no workflow. A pull request that
+# changes how a release is built builds the archives and checks them, and
+# publishes nothing.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_call:
+    inputs:
+      tag:
+        description: "The tag of the release"
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The tag of the release"
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - ".github/workflows/settag.yml"
+      - "Makefile"
+      - "internal/release/**"
+      - "scripts/sign-release.sh"
+
+permissions:
+  contents: read
+
+# The tag of the release, or nothing for a pull request: the input of a
+# call, or the tag that was pushed.
+env:
+  TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+
+jobs:
+  build:
+    # Each archive is built on its own platform, with cgo, so that it has
+    # every provider. The oldest runner of a platform: a binary of glibc
+    # 2.35 runs on that and newer.
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: linux_amd64
+            runner: ubuntu-22.04
+          - platform: linux_arm64
+            runner: ubuntu-22.04-arm
+          - platform: darwin_arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # the tag as a tag: checkout takes a bare name for a branch first
+          ref: ${{ env.TAG && format('refs/tags/{0}', env.TAG) || github.sha }}
+          # the version counts the commits
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Version
+        # The tag is data: it reaches the script in the environment, and is
+        # used only when it is the name of a release.
+        run: |
+          if [ -n "${TAG}" ]; then
+            VERSION="${TAG}"
+          else
+            VERSION="$(make version)"
+          fi
+          if ! [[ "${VERSION}" =~ ^v[A-Za-z0-9._+-]+$ ]]; then
+            echo "::error::not the version of a release: ${VERSION}"
+            exit 1
+          fi
+          printf 'RELEASE_VERSION=%s\n' "${VERSION}" >> "${GITHUB_ENV}"
+
+      - name: Build
+        run: make release
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: archive-${{ matrix.platform }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  checksums:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # the tag as a tag: checkout takes a bare name for a branch first
+          ref: ${{ env.TAG && format('refs/tags/{0}', env.TAG) || github.sha }}
+          # the version counts the commits
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Download
+        uses: actions/download-artifact@v8
+        with:
+          pattern: archive-*
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum -- *.tar.gz > checksums.txt
+          cat checksums.txt
+
+      # the checksum file as the program reads it: each archive is named
+      # once, with its digest, and the archives are the three of the
+      # version that the build job gave them
+      - name: Check
+        env:
+          XPKITUI_RELEASE_DIR: ${{ github.workspace }}/dist
+        run: |
+          XPKITUI_RELEASE_VERSION="${TAG:-$(make version)}" \
+            go test -count=1 -run TestReleaseDir -v ./internal/release
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: |
+            dist/*.tar.gz
+            dist/checksums.txt
+          if-no-files-found: error
+
+  draft:
+    if: inputs.tag != '' || github.ref_type == 'tag'
+    needs: checksums
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ format('refs/tags/{0}', env.TAG) }}
+
+      - name: Download
+        uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # the draft is published once checksums.txt.minisig is added
+          {
+            echo "To check a download, with the public key of the releases:"
+            echo
+            echo '```'
+            echo "minisign -Vm checksums.txt -P $(tail -n 1 internal/release/minisign.pub)"
+            echo "sha256sum --ignore-missing -c checksums.txt"
+            echo '```'
+          } > notes.md
+          gh release create "${TAG}" --draft --verify-tag \
+            --title "xpkitui ${TAG}" --notes-file notes.md \
+            dist/*.tar.gz dist/checksums.txt

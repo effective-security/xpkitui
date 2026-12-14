@@ -49,9 +49,11 @@ packages.
 | `internal/pkitest/`                                                         | Test helper: a root, a CA and a certificate, with a server on the loopback that answers for the CA (CRL, OCSP, the certificate of the CA)                                                                                                                                                                                                                                                                                                                                                               | no                 |
 | `internal/ops/`                                                             | One typed operation for each command of `hsm-tool hsm key`, `hsm-tool csr` and `xpki-tool`; the approval of a signature; the one HTTP client; where every flag of the tools is in the program                                                                                                                                                                                                                                                                                                           | no                 |
 | `internal/logcapture/`                                                      | The capture of the `xlog` log, redaction, the log files of a run, redirection of the standard streams                                                                                                                                                                                                                                                                                                                                                                                                   | no                 |
+| `internal/release/`                                                         | The files of a release: the minisign signature of the checksum file, with the key compiled in, and the digests of the archives                                                                                                                                                                                                                                                                                                                                                                          | no                 |
 | `internal/version/`                                                         | Build version                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | no                 |
 | `internal/testenv/`                                                         | Gate for tests that need an external fixture                                                                                                                                                                                                                                                                                                                                                                                                                                                            | no                 |
 | `scripts/check-imports.sh`                                                  | The import rules, run by `make lint`                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |                    |
+| `scripts/sign-release.sh`, `.github/workflows/release.yml`                  | The archives of a release, built by CI, and their signature, made by a maintainer offline (`Documentation/release.md`)                                                                                                                                                                                                                                                                                                                                                                                  |                    |
 | `scripts/config-softhsm.sh`, `scripts/fixture-lib.sh`, `docker-compose.yml` | The fixtures of the gated tests: SoftHSM with a token, two local-kms containers, apart from those of `xpki`                                                                                                                                                                                                                                                                                                                                                                                                                         |                    |
 | `etc/dev/` | The examples of the development PKI, which the end-to-end tests run: provider configurations of the fixtures (`crypto/`), a CA configuration and CSR profiles (`certs/`), a ceremony plan with a comment on each field (`ceremony/`); how to test locally (`README.md`) | |
 
@@ -72,9 +74,9 @@ others); `screens/certs`, `screens/ceremony` → `review` → `kit`, `ops`, `pro
 `pkiconf` → `provider`, `filekind`, `xpki`; `screens/providers`,
 `screens/profiles` → `findings` → `kit`; `pkiconf` does not import
 `ops`, which signs the certificate of a review with its `Preview`; `app`, `screens/*` →
-`state`; `screens/home` → `filekind`; `app`, `screens/logs` → `logcapture`. `kit` imports no package
+`state`; `screens/home` → `filekind`; `app`, `screens/logs` → `logcapture`; `app` → `release`, for the ID of the key on About. `kit` imports no package
 of the module: what it shows about a file is given to it by the screen.
-`state`, `filekind`, `logcapture`, `provider`, `pkiconf`, `ops`, `ceremony`, `evidence`, `version`
+`state`, `filekind`, `logcapture`, `provider`, `pkiconf`, `ops`, `ceremony`, `evidence`, `release`, `version`
 and `testenv` import no screen package. `app`, `tui` and `logcapture` import
 `xlog`. `provider`, `pkiconf`, `ops`, `ceremony`, `providertest`, `pkitest` and the workspaces
 Providers and Keys, which draw their results, import `xpki`; Sign
@@ -156,6 +158,9 @@ the parity test of `ops`, a `_test.go` file.
 | Showing that a model does not keep a secret                                                                                                                 | `internal/tui/screentest/holds.go`                                                                         | `Holds`                                                                                                                                                                                                                                          |
 | Golden files                                                                                                                                                | `internal/tuitest/tuitest.go`                                                                              | `Golden`, `Plain`, the `-update` flag                                                                                                                                                                                                            |
 | Build version                                                                                                                                               | `internal/version/current.go`                                                                              | `Current`; set by `LDFLAGS` in the `Makefile`                                                                                                                                                                                                    |
+| The signature of a release and the key of the releases                                                                                                      | `internal/release/minisign.go`, `key.go`, `minisign.pub`                                                   | `ParsePublicKey`, `ParseSignature`, `PublicKey.Verify`; `Key`, `Verify`                                                                                                                                                                          |
+| The checksum file of a release                                                                                                                              | `internal/release/checksums.go`                                                                            | `ParseChecksums`, `Checksums.Check`, `ChecksumsFile`, `SignatureFile`                                                                                                                                                                            |
+| Release builds                                                                                                                                              | `Makefile`, `.github/workflows/release.yml`, `scripts/sign-release.sh`                                     | `make release`, `RELEASE_VERSION`; `TestReleaseDir`                                                                                                                                                                                              |
 | Import rules                                                                                                                                                | `scripts/check-imports.sh`                                                                                 | `make check-imports`, a part of `make lint`                                                                                                                                                                                                      |
 | Reading a configuration before anything is loaded                                                                                                           | `internal/provider/plan.go`                                                                                | `Manager.Inspect`, `Source`, `Plan`, `Token`, `Plan.Modules`                                                                                                                                                                                     |
 | The file of a PKCS#11 module: owner, mode, digest                                                                                                           | `internal/provider/module.go`                                                                              | `Module`, `describeModule`, `Module.OthersCanWrite`; owner in `module_unix.go`                                                                                                                                                                   |
@@ -731,6 +736,10 @@ the store and does no file access.
 
 Version, Go version and platform, the providers of the build, the settings,
 the path of the state file.
+
+- `Info.ReleaseKey` is the ID of the key of the releases compiled into
+  the binary (`release.Key`, through `releaseKeyID` of `internal/app`). It
+  is on the line of the version, because the page has no line to spare.
 
 - `Info.Providers` are the kinds of providers the program knows. The ones
   the build has are on one line; the ones it left out are on a line in the
@@ -2742,6 +2751,45 @@ Imported by tests of workspaces only.
   has captured; `skip` are the pointers it does not follow, such as the
   manager, whose token has to know its PIN.
 
+### `internal/release`
+
+The files of a release (`Documentation/release.md`): the archives,
+`checksums.txt` in the format of `sha256sum`, and `checksums.txt.minisig`,
+the signature of minisign (decision D4). Nothing here reads a file or
+imports Bubble Tea: the caller gives the bytes. Release 2 checks an
+upgrade with it (DESIGN.md, section 13).
+
+- `minisign.pub` is the public key of the releases, compiled in with
+  `go:embed`; `Key` parses it once. Its ID is pinned in the tests
+  (`releaseKeyID`), so a new key is a change of the tests and of
+  `release.md`. The secret key is not in the repository.
+- `PublicKey.Verify` checks a signature of minisign in both formats: the
+  default one, which signs the BLAKE2b-512 of the file (`ED`), and the
+  legacy one (`Ed`). It refuses a signature of another key
+  (`ErrOtherKey`) before anything else. It checks the global signature,
+  so that the trusted comment, which names the version, is the one that
+  was signed.
+- `Verify` checks the signature of a checksum file with the compiled key
+  (`verifyWith`, which the tests give another key), then parses the file,
+  and returns the trusted comment: the caller compares it with the version
+  it asked for. It refuses a signature in the legacy format
+  (`ErrLegacy`), as `minisign -H` does: a release is prehashed.
+- `ParseChecksums` reads the digest by its length, so a name may hold the
+  separators, and accepts the name of a file alone: valid UTF-8, not a
+  folder, not `.` or `..`, no separator and no control or invisible
+  character, each name once (`ErrNotChecksums`). A hostile name is refused
+  and quoted in the error, so it comes out escaped.
+- `TestReleaseDir` checks a folder of a release, and is skipped without
+  `XPKITUI_RELEASE_DIR`. With `XPKITUI_RELEASE_VERSION` the archives must
+  be the three of the version, with `XPKITUI_RELEASE_SIGNED` the
+  signature must verify with that trusted comment, and with
+  `XPKITUI_RELEASE_KEY` it verifies with that public key in place of the
+  compiled one (a candidate). The workflow of a release runs it on the
+  checksum file it writes, and `scripts/sign-release.sh` on what it signs.
+- `testdata/` was made with minisign 0.12 (`testdata/README.md`): a key
+  of the tests with signatures in both formats, and a signature made with
+  the key of the releases.
+
 ### `internal/version`, `internal/testenv`
 
 Taken from `xpki`. `version.Current()` returns the version linked in by
@@ -2809,12 +2857,13 @@ destroys them at its end.
 | The log of a session             | `internal/app/session_log_test.go`, `session_log_unix_test.go` | The tee with and without a session; one session at a time, a late detach that changes nothing, `close`; a child whose streams are redirected writes while a session is attached and after: the files of the session have what came while it was, the files of the run what came after, and the log of the run all of it |
 | Streams of the program           | `internal/app/logs_unix_test.go`                                                                 | The test binary runs again as a child with `redirect`; the parent reads its streams and files. One child panics in the screen: the terminal is restored and the trace is in `stderr.log`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | The built binary and `--version` | `internal/version/cli_test.go`                                                                   | Builds `cmd/xpkitui`; skipped with `-short`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Releases                         | `internal/release/*_test.go`                                                                     | Fixtures made with minisign: both formats, a key of the tests and the key of the releases; a changed file, trusted comment or signature, another key, malformed keys and signatures; hostile names in a checksum file                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 ## Build and CI
 
 `Makefile` includes `.project/gomod-project.mk`, which has `test`, `lint`,
 `covtest`, `fmt`. The `Makefile` adds `tools`, `build`, `version`,
-`check-imports`, `hsmconfig`, `start-local-kms` and `test-tags`. A plain
+`release`, `check-imports`, `hsmconfig`, `start-local-kms` and `test-tags`. A plain
 `make` prints the help.
 
 - `make hsmconfig` copies SoftHSM with the post-quantum algorithms out of
@@ -2833,6 +2882,11 @@ destroys them at its end.
   the three together, and with `CGO_ENABLED=0`. It clears
   `XPKI_INTEGRATION` and needs no fixture.
 - `make build` writes the SHA-256 of the binary to `build_log.txt`.
+- `make release` builds the archive of the platform of the machine in
+  `dist/` (ignored by git): the binary with cgo and `-trimpath`, with
+  `RELEASE_VERSION` (by default `GIT_VERSION`) as its version, which it
+  must report, and `LICENSE` and `README.md`, without the owner of the
+  builder or the extended attributes of macOS.
 
 CI is `.github/workflows/unittest.yml`: `make lint`,
 `make vars generate build hsmconfig start-local-kms`, `make covtest` with
@@ -2840,4 +2894,14 @@ CI is `.github/workflows/unittest.yml`: `make lint`,
 a total coverage above `MIN_TESTCOV` (50). `cmd/xpkitui/main.go` is left out
 of the coverage total (`COVERAGE_EXCLUSIONS`). `settag.yml` tags a version
 that is given by hand: the tag is checked as a name before it is used and
-reaches the shell only through the environment.
+reaches the shell only through the environment. It then calls
+`release.yml`, since a tag that a workflow makes starts no workflow.
+`release.yml` runs for a tag `v*` (pushed, or the input of a call): it
+builds the archives of linux/amd64 and linux/arm64 on Ubuntu 22.04 and
+of darwin/arm64 on macOS 15, writes `checksums.txt`, runs
+`TestReleaseDir` on them and makes a draft release. A maintainer signs it
+with `scripts/sign-release.sh` and publishes it. A pull request that
+changes how a release is built runs it without a tag: it builds a release
+candidate into the artifact `release` and publishes nothing; `sign-release.sh
+--candidate` signs it with a key it makes and throws away, never with the
+key of the releases.

@@ -17,12 +17,15 @@ env:
 jobs:
   goreleaser:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.set-tag.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
       - name: Fetch History
         run: git fetch --prune --unshallow
 
       - name: set-tag
+        id: set-tag
         # The tag is data: it reaches the script in the environment and is
         # never part of the text of the script. It is written to GITHUB_ENV
         # only when it is the name of a tag, so it cannot hold a line feed
@@ -42,16 +45,32 @@ jobs:
             exit 1
           fi
           echo "VERSION: ${VERSION}"
+          if [[ "${VERSION}" != v* ]]; then
+            echo "::warning::${VERSION} does not start with v: it is tagged, and no release is built"
+          fi
           printf 'DIST_VERSION=%s\n' "${VERSION}" >> "${GITHUB_ENV}"
+          printf 'tag=%s\n' "${VERSION}" >> "${GITHUB_OUTPUT}"
 
       - name: Create Tag
         uses: actions/github-script@v9
         with:
           script: |
             const {DIST_VERSION} = process.env          
-            github.rest.git.createRef({
+            await github.rest.git.createRef({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 ref: `refs/tags/${DIST_VERSION}`,
                 sha: context.sha
             })
+
+  # A tag made with the token of a workflow starts no workflow, so the
+  # release of the tag is called here (release.yml): it builds the
+  # archives and makes a draft release, which a maintainer signs.
+  release:
+    needs: goreleaser
+    if: startsWith(needs.goreleaser.outputs.tag, 'v')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.goreleaser.outputs.tag }}

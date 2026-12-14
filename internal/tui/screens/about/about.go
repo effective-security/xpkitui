@@ -8,6 +8,7 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/effective-security/xpkitui/internal/state"
 	"github.com/effective-security/xpkitui/internal/tui/kit"
 )
@@ -20,6 +21,10 @@ type Info struct {
 	Runtime string
 	// Platform is the operating system and architecture.
 	Platform string
+	// ReleaseKey is the ID of the minisign key that signs the releases,
+	// which is compiled into the program (internal/release); empty when it
+	// is not known.
+	ReleaseKey string
 	// Providers are the kinds of key providers the program knows, with
 	// whether this build has each.
 	Providers []Provider
@@ -335,8 +340,15 @@ func (m Model) Keys() []key.Binding {
 // View draws the workspace.
 func (m Model) View(width, _ int) string {
 	var b strings.Builder
-	b.WriteString("\n " + m.theme.Title.Render("xpkitui") + "\n\n")
-	b.WriteString(m.row("Version", kit.SanitizeLine(m.info.Version)))
+	_, _ = b.WriteString("\n " + m.theme.Title.Render("xpkitui") + "\n\n")
+	version := kit.SanitizeLine(m.info.Version)
+	if key := releaseKeyPrefix + kit.SanitizeLine(m.info.ReleaseKey); m.info.ReleaseKey != "" &&
+		lipgloss.Width(version+key) <= width-len(indent)-nameWidth {
+		// on the row of the version, where it fits: the page is as long
+		// as the body of the smallest screen
+		version += key
+	}
+	b.WriteString(m.row("Version", version))
 	// one row for the two: the page is as long as the body of the
 	// smallest screen
 	b.WriteString(m.row("Built with", kit.SanitizeLine(m.info.Runtime)+" for "+kit.SanitizeLine(m.info.Platform)))
@@ -418,6 +430,9 @@ func (m Model) providers() (built, left string) {
 const (
 	indent    = "   "
 	nameWidth = 12
+	// releaseKeyPrefix comes before the ID of the key of the releases on
+	// the row of the version.
+	releaseKeyPrefix = ", release key "
 )
 
 // row draws a name and its value. A value that comes from outside the

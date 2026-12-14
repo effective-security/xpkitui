@@ -2,6 +2,7 @@
 coverage.out
 /output/
 bin/
+/dist/
 .idea/
 .tmp/
 .docker/

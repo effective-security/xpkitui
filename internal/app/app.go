@@ -21,6 +21,7 @@ import (
 	"github.com/effective-security/xpki/v2/cryptoprov"
 	"github.com/effective-security/xpkitui/internal/ops"
 	"github.com/effective-security/xpkitui/internal/provider"
+	"github.com/effective-security/xpkitui/internal/release"
 	"github.com/effective-security/xpkitui/internal/state"
 	"github.com/effective-security/xpkitui/internal/tui"
 	"github.com/effective-security/xpkitui/internal/tui/kit"
@@ -335,10 +336,11 @@ func run(cfg config) int {
 			}),
 			about.New(theme, about.Options{
 				Info: about.Info{
-					Version:   current.Build,
-					Runtime:   current.Runtime,
-					Platform:  runtime.GOOS + "/" + runtime.GOARCH,
-					Providers: builtProviders(),
+					Version:    current.Build,
+					Runtime:    current.Runtime,
+					Platform:   runtime.GOOS + "/" + runtime.GOARCH,
+					Providers:  builtProviders(),
+					ReleaseKey: releaseKeyID(),
 				},
 				Store:    store,
 				Levels:   logLevels,
@@ -429,6 +431,17 @@ func builtProviders() []about.Provider {
 		})
 	}
 	return out
+}
+
+// releaseKeyID is the ID of the key of the releases for About, or an empty
+// string for a build whose key file is not a key (a test of
+// internal/release fails on such a file).
+func releaseKeyID() string {
+	key, err := release.Key()
+	if err != nil {
+		return ""
+	}
+	return key.ID()
 }
 
 // disconnect closes the providers at the end of the run. It does not wait
