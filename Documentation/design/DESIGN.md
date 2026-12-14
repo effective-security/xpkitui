@@ -1289,13 +1289,14 @@ and contains nothing but the call into `internal/app`.
   so that they run with glibc 2.35 and newer, and the macOS one on macOS
   15, not signed by Apple and not notarized. It writes `checksums.txt` and
   makes a draft release.
-- The checksum file is signed with minisign (Ed25519) by a maintainer,
-  offline, with a key that never reaches CI. The draft is published once
-  `checksums.txt.minisig` is added. The trusted comment of the signature
-  is `xpkitui <version>`. The public key is compiled into the binary
-  (`internal/release`), and About shows its ID. The key signs releases
-  only: a release candidate, built for a pull request, is signed with a
-  key that is thrown away. The steps and the key are in
+- The checksum file is signed with minisign (Ed25519) by the workflow of
+  the release, with the secret key of the secret `XPKITUI_RELEASE_KEY`,
+  which only its job `sign` reads, for a tag. The draft has
+  `checksums.txt.minisig`, and a maintainer publishes it. The trusted
+  comment of the signature is `xpkitui <version>`. The public key is
+  compiled into the binary (`internal/release`), and About shows its ID.
+  The key signs releases only: a release candidate, built without a tag,
+  is signed with a key that is thrown away. The steps and the key are in
   [release.md](../release.md).
 
 ## 13. Release 2: version check and upgrade
@@ -1353,7 +1354,7 @@ lowercase.
 | D1  | Framework                                                                                                                  | Bubble Tea v2 ([framework.md](framework.md))                                                                                                                            |
 | D2  | First version number                                                                                                       | Decided 2026-12-08: `.VERSION` is `v0.1`                                                                                                                                |
 | D3  | Sign the manifest of a ceremony, and with which key                                                                        | Not with a CA key created in the ceremony (a CA key signs certificates and CRLs only). Optional detached signature by an operator supplied key, after the first release |
-| D4  | Signature scheme for release checksums                                                                                     | Decided 2026-12-13: minisign with Ed25519; the secret key is kept offline by a maintainer, who signs each draft release; the public key is compiled in ([release.md](../release.md)) |
+| D4  | Signature scheme for release checksums                                                                                     | Decided 2026-12-13: minisign with Ed25519; the public key is compiled in ([release.md](../release.md)). Changed 2026-12-14: the secret key is a secret of CI, and the workflow of a release signs the draft; a maintainer publishes it |
 | D5  | Where the plan templates of `trustyca` live                                                                                | Built into `xpkitui` as the first template (done 2026-12-10: `hierarchy`, [ceremony.md](ceremony.md), section 4), and the plan itself in the `trustyca` repository next to `gen_certs.sh` |
 | D6  | CRL signing ceremony for an offline root; key rollover                                                                     | After the first release; not offered by `hsm-tool` today                                                                                                                |
 | D7  | Hardware and environment of the first real ceremony: HSM model, KMS, operating system and terminal of the ceremony machine | Name them before M2. Until then the references are softhsm2pqc, Kryoptic and local-kms, the fixtures of `xpki`, on a Linux console                                      |
