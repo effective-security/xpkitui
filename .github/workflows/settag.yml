@@ -75,3 +75,7 @@ jobs:
     uses: ./.github/workflows/release.yml
     with:
       tag: ${{ needs.goreleaser.outputs.tag }}
+    # the job sign reads XPKITUI_RELEASE_KEY, a secret of the environment
+    # release: a called workflow sees no secret that its caller does not
+    # pass, not even one of an environment
+    secrets: inherit
