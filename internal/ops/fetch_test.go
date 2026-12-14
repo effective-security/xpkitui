@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -530,4 +531,14 @@ func TestSave(t *testing.T) {
 		names[i] = d.Name
 	}
 	assert.Equal(t, "x.crl y.crl x-2.crl x-3.crl", strings.Join(names, " "))
+}
+
+func TestSettingTimeout(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, DefaultHTTPTimeout, SettingTimeout(0))
+	assert.Equal(t, DefaultHTTPTimeout, SettingTimeout(-5))
+	assert.Equal(t, 30*time.Second, SettingTimeout(30))
+	// a number the state file may have, which would overflow
+	assert.Equal(t, time.Duration(math.MaxInt64), SettingTimeout(math.MaxInt))
+	assert.Equal(t, time.Duration(math.MaxInt64), SettingTimeout(int(math.MaxInt64/int64(time.Second))+1))
 }

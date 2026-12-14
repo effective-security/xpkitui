@@ -34,6 +34,7 @@ import (
 	"github.com/effective-security/xpkitui/internal/tui/screens/logs"
 	"github.com/effective-security/xpkitui/internal/tui/screens/profiles"
 	"github.com/effective-security/xpkitui/internal/tui/screens/providers"
+	"github.com/effective-security/xpkitui/internal/upgrade"
 	"github.com/effective-security/xpkitui/internal/version"
 )
 
@@ -49,14 +50,15 @@ const closeTimeout = 5 * time.Second
 
 // cli is the command line. No flag names an input of an operation: files
 // and folders are picked in the program and remembered. The commands
-// without a screen are ceremony verify and version (and, in release 2,
-// upgrade: DESIGN.md, section 5.5).
+// without a screen are ceremony verify, version and upgrade (DESIGN.md,
+// section 5.5).
 type cli struct {
 	Version     ctl.VersionFlag `name:"version" help:"Print version information and quit" hidden:""`
 	ASCII       bool            `name:"ascii" help:"Draw borders with ASCII characters, for a terminal without box drawing characters"`
 	Open        openCmd         `cmd:"" default:"withargs" hidden:"" help:"Start the screen"`
 	Ceremony    ceremonyCmd     `cmd:"" help:"Commands of a key ceremony without the screen"`
 	VersionInfo versionCmd      `cmd:"" name:"version" help:"Print the version; with --check, compare it with the latest release"`
+	Upgrade     upgradeCmd      `cmd:"" help:"Install the latest release in place of this executable, after its signature and its digest are verified; the previous one is kept as xpkitui.old"`
 }
 
 // openCmd starts the screen: xpkitui [path].
@@ -120,6 +122,12 @@ type config struct {
 	// api is the address of the GitHub API that a check for updates
 	// asks; the one of GitHub when empty. A test gives its server.
 	api string
+	// build is the version of the program an upgrade compares with the
+	// latest release; version.Current when empty. A test gives one.
+	build string
+	// installer returns the installer of an upgrade; upgrade.NewInstaller
+	// when nil. A test gives an executable of its own and its key.
+	installer func() (*upgrade.Installer, error)
 }
 
 // The variables of the environment that name the editor of the operator,
@@ -195,9 +203,12 @@ func run(cfg config) int {
 	if exited {
 		return code
 	}
-	if parsed.Command() == commandVersion {
+	switch parsed.Command() {
+	case commandVersion:
 		// reads no PIN and no key
 		return runVersion(cfg, flags.VersionInfo)
+	case commandUpgrade:
+		return runUpgrade(cfg)
 	}
 	// core files are disabled before a PIN is read: in a form of the
 	// screen, or by ceremony verify --crypto

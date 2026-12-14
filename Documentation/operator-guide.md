@@ -104,7 +104,10 @@ resumed by the same executable.
 4. `xpkitui --version` prints the version. About (`9`) shows it with the
    ID of the key of the releases, `8E4F6926B668F77C`. On a machine with a
    network, `xpkitui version --check` (or `u` in About) says whether a
-   newer release is out.
+   newer release is out, and `xpkitui upgrade` installs it with the
+   checks of step 2, keeping the previous executable as `xpkitui.old`.
+   Close or abort every session first: a session is resumed only by the
+   executable that opened it.
 
 The Linux binaries need glibc 2.35 or newer.
 

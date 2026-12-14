@@ -70,6 +70,12 @@ prints the trusted comment, which the signature covers: it is
 `xpkitui <version>` and must name the version that was downloaded. An
 older checksum file, also signed, has another version there.
 
+`xpkitui upgrade` makes the same checks before it replaces the
+executable, with the key compiled into the running program: the
+signature of `checksums.txt`, the trusted comment `xpkitui <tag>` of the
+release it asked for, and the digest of the archive of its platform. It
+keeps the previous executable as `xpkitui.old` (DESIGN.md, section 13).
+
 ## Making a release
 
 1. **Tag.** Run the workflow *Set Tag* (`settag.yml`) on `main`. It tags

@@ -31,9 +31,9 @@ func TestVerifyRelease(t *testing.T) {
 	_, _, err = Verify(checksums, []byte("not a signature"))
 	assert.ErrorIs(t, err, ErrMalformed)
 
-	_, _, err = verifyWith(testKey(t), checksums, fixture(t, legacySigFile))
+	_, _, err = VerifyWith(testKey(t), checksums, fixture(t, legacySigFile))
 	assert.ErrorIs(t, err, ErrLegacy, "a release is signed of the BLAKE2b-512 of the file")
-	c, comment, err = verifyWith(testKey(t), checksums, fixture(t, hashedSigFile))
+	c, comment, err = VerifyWith(testKey(t), checksums, fixture(t, hashedSigFile))
 	require.NoError(t, err, "a release candidate, signed with another key")
 	assert.Equal(t, testComment, comment)
 	assert.Len(t, c.Names(), 2)
@@ -43,4 +43,17 @@ func TestVerifyRelease(t *testing.T) {
 	_, _, err = Verify(tampered, fixture(t, releaseSigFile))
 	require.ErrorIs(t, err, ErrBadSignature)
 	assert.Contains(t, err.Error(), ChecksumsFile)
+}
+
+func TestVerifyWithoutKey(t *testing.T) {
+	t.Parallel()
+	// a signature of the key ID zero, checked with a PublicKey that
+	// ParsePublicKey did not make
+	sig := fixture(t, hashedSigFile)
+	parsed, err := ParseSignature(sig)
+	require.NoError(t, err)
+	parsed.id = [keyIDSize]byte{}
+	assert.ErrorIs(t, PublicKey{}.Verify(fixture(t, ChecksumsFile), parsed), ErrMalformed)
+	_, _, err = VerifyWith(PublicKey{}, fixture(t, ChecksumsFile), sig)
+	assert.Error(t, err)
 }

@@ -57,6 +57,29 @@ type Release struct {
 	Version string
 	// Published is when it was published; zero when GitHub did not say.
 	Published time.Time
+	// Assets are its files: the archives, the checksum file and its
+	// signature.
+	Assets []Asset
+}
+
+// Asset is a file of a release.
+type Asset struct {
+	// Name is the name of the file, URL where it is downloaded and Size
+	// its size, as GitHub says. They are text of GitHub: what a file is,
+	// is checked by its digest and the signature of the checksum file.
+	Name string
+	URL  string
+	Size int64
+}
+
+// Asset returns the file of the release with the name.
+func (r *Release) Asset(name string) (Asset, bool) {
+	for _, a := range r.Assets {
+		if a.Name == name {
+			return a, true
+		}
+	}
+	return Asset{}, false
 }
 
 // Page returns the address of the page of the release on GitHub.
@@ -79,7 +102,10 @@ type ClientOptions struct {
 // Client asks GitHub for the releases of xpkitui. Making one sends
 // nothing: a request is made by a call of its methods only.
 type Client struct {
-	api     string
+	api string
+	// scheme is the scheme of the API: a file of a release is downloaded
+	// with HTTPS, or with the scheme of a test server.
+	scheme  string
 	timeout time.Duration
 	http    *http.Client
 }
@@ -104,8 +130,10 @@ func NewClient(opts ClientOptions) *Client {
 	if api == "" {
 		api = DefaultAPI
 	}
+	scheme, _, _ := strings.Cut(api, ":")
 	return &Client{
 		api:     api,
+		scheme:  scheme,
 		timeout: timeout,
 		// the time of a whole request is the context's, which a call
 		// gives (Latest: the timeout); the transport ends each of its
@@ -136,6 +164,11 @@ type latestAnswer struct {
 	Draft       bool      `json:"draft"`
 	Prerelease  bool      `json:"prerelease"`
 	PublishedAt time.Time `json:"published_at"`
+	Assets      []struct {
+		Name string `json:"name"`
+		URL  string `json:"browser_download_url"`
+		Size int64  `json:"size"`
+	} `json:"assets"`
 }
 
 // Latest asks GitHub for the latest release: the one GitHub marks so,
@@ -186,8 +219,16 @@ func (c *Client) Latest(ctx context.Context) (*Release, error) {
 	if err != nil {
 		return nil, errors.WithMessage(err, "the tag of the latest release")
 	}
-	return &Release{
+	r := &Release{
 		Version:   tag,
 		Published: answer.PublishedAt,
-	}, nil
+	}
+	for _, a := range answer.Assets {
+		r.Assets = append(r.Assets, Asset{
+			Name: a.Name,
+			URL:  a.URL,
+			Size: a.Size,
+		})
+	}
+	return r, nil
 }

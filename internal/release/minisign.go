@@ -128,6 +128,10 @@ func ParseSignature(text []byte) (*Signature, error) {
 // Verify checks that s is the signature of message by k, and that its
 // trusted comment is the one that was signed.
 func (k PublicKey) Verify(message []byte, s *Signature) error {
+	if len(k.key) != ed25519.PublicKeySize {
+		// a PublicKey that ParsePublicKey did not make: no key
+		return errors.Wrap(ErrMalformed, "no public key")
+	}
 	if s.id != k.id {
 		return errors.Wrapf(ErrOtherKey, "the key %s, not %s", s.KeyID(), k.ID())
 	}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/x509"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -25,6 +26,20 @@ const DefaultHTTPTimeout = 3 * time.Second
 // HTTPTimeouts are the timeouts of a request the settings offer, in
 // seconds, the default first.
 var HTTPTimeouts = []int{3, 10, 30, 60}
+
+// SettingTimeout is the timeout of a request for the seconds of the
+// settings: DefaultHTTPTimeout for none, and the longest duration for a
+// number of seconds that is longer, written to the state file by hand,
+// which About shows as it is. The product would overflow otherwise.
+func SettingTimeout(seconds int) time.Duration {
+	switch {
+	case seconds <= 0:
+		return DefaultHTTPTimeout
+	case int64(seconds) > math.MaxInt64/int64(time.Second):
+		return time.Duration(math.MaxInt64)
+	}
+	return time.Duration(seconds) * time.Second
+}
 
 // The extensions of the files a fetch is saved to, as xpki-tool names
 // them.
