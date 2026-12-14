@@ -2,7 +2,7 @@
 # sign-release.sh signs a release of xpkitui on the machine of a maintainer,
 # away from CI (Documentation/release.md, DESIGN.md decision D4):
 #
-#   scripts/sign-release.sh <tag> <secret key>
+#   scripts/sign-release.sh <tag> <secret key> [<previous public key>]
 #   scripts/sign-release.sh --candidate <version> <folder>
 #
 # A release: run it in a clean checkout of the tag. It downloads the
@@ -14,6 +14,10 @@
 # also checks that the archives are the three of the tag). Then it uploads
 # checksums.txt.minisig to the draft and prints the command that publishes
 # it.
+#
+# The release that brings a new key is signed with the previous one, which
+# the binaries that upgrade to it trust: give its public key, and both
+# checks use it in place of the key of the checkout.
 #
 # A release candidate: a folder with the archives and checksums.txt (the
 # artifact "release" of a run of the workflow for a pull request). It is
@@ -29,7 +33,7 @@ repo=effective-security/xpkitui
 pub=internal/release/minisign.pub
 
 usage() {
-	echo "usage: $0 <tag> <secret key>" >&2
+	echo "usage: $0 <tag> <secret key> [<previous public key>]" >&2
 	echo "       $0 --candidate <version> <folder>" >&2
 	exit 2
 }
@@ -77,11 +81,22 @@ if [ "${1:-}" = "--candidate" ]; then
 	exit 0
 fi
 
-[ $# -eq 2 ] || usage
+[ $# -eq 2 ] || [ $# -eq 3 ] || usage
 tag=$1
 key=$2
 comment="xpkitui ${tag}"
 [ -f "${key}" ] || { echo "no secret key at ${key}" >&2; exit 2; }
+# the key that checks the signature: the one of the checkout, or the
+# previous one for the release that brings a new key (absolute: the test
+# runs in the folder of its package)
+trusted=
+check_pub=${pub}
+if [ $# -eq 3 ]; then
+	[ -f "$3" ] || { echo "no previous public key at $3" >&2; exit 2; }
+	trusted=$(cd "$(dirname "$3")" && pwd)/$(basename "$3")
+	check_pub=${trusted}
+	echo "A new key: the signature is checked with ${trusted}, not ${pub}"
+fi
 
 # the key of the checkout checks the signature: it must be the one of the tag
 head=$(git rev-parse HEAD)
@@ -107,11 +122,11 @@ echo "Downloading the draft release ${tag} to ${folder}"
 gh release download "${tag}" -R "${repo}" --dir "${folder}" --pattern '*.tar.gz' --pattern checksums.txt
 check_archives "${folder}"
 
-echo "Signing checksums.txt with the key of ${pub}"
+echo "Signing checksums.txt with the key of ${check_pub}"
 minisign -S -m "${folder}/checksums.txt" -s "${key}" -t "${comment}"
 echo "Checking the signature with minisign"
-minisign -V -m "${folder}/checksums.txt" -p "${pub}"
-check_as_program "${folder}" "${tag}" "${comment}"
+minisign -V -m "${folder}/checksums.txt" -p "${check_pub}"
+check_as_program "${folder}" "${tag}" "${comment}" "${trusted}"
 
 gh release upload "${tag}" -R "${repo}" --clobber "${folder}/checksums.txt.minisig"
 echo "Signed. To publish the release:"

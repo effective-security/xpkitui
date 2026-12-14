@@ -67,6 +67,9 @@ func TestParseChecksumsMalformed(t *testing.T) {
 		"bidi":          digest + textSeparator + "x\U0000202e.tar.gz",
 		"tab":           digest + textSeparator + "x\t.tar.gz",
 		"invalid UTF-8": digest + textSeparator + "x\x9b31m.tar.gz",
+		"joiner":        digest + textSeparator + "xpkitui\u034f.tar.gz",
+		"selector":      digest + textSeparator + "xpkitui\ufe0f.tar.gz",
+		"filler":        digest + textSeparator + "xpkitui\u3164.tar.gz",
 		"other mark":    digest + " ?" + linuxArchive,
 		"space first":   " " + digest + textSeparator + linuxArchive,
 	}

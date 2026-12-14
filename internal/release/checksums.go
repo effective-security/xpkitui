@@ -102,7 +102,9 @@ func plainName(name string) bool {
 		return false
 	}
 	for _, r := range name {
-		if !unicode.IsPrint(r) {
+		// a mark or a letter may draw nothing: a variation selector, a
+		// joiner of graphemes, a filler of Hangul
+		if !unicode.IsPrint(r) || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) {
 			return false
 		}
 	}

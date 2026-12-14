@@ -116,3 +116,15 @@ which signs a checksum file of no archive (`TestVerifyRelease`).
 new pair. In the same change, update the ID of the tests
 (`releaseKeyID` in `internal/release/minisign_test.go`) and of this file, and sign
 `testdata/release.minisig` again (`internal/release/testdata/README.md`).
+
+The first release with the new key is signed with the **previous** one,
+which the binaries that upgrade to it trust. Keep the previous public key
+in a file and give it to the script, which checks the signature with it in
+place of the key of the checkout:
+
+```
+git show <previous tag>:internal/release/minisign.pub > previous.pub
+scripts/sign-release.sh <tag> <previous secret key> previous.pub
+```
+
+The releases after it are signed with the new key.
