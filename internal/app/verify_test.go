@@ -190,6 +190,7 @@ func TestVerifyCommand(t *testing.T) {
 	assert.Contains(t, res.out, dir+": verified\n  request session of verify, closed\n")
 	assert.Contains(t, res.out, "  Manifest digest: "+hexSHA(m)+"\n")
 	assert.Contains(t, res.out, "  Not checked: the keys were not read back from their providers\n")
+	assert.NotContains(t, res.out, "Keys read back")
 	assert.Empty(t, res.errOut)
 
 	// the key read back, once the module is confirmed and the PIN typed
@@ -197,6 +198,7 @@ func TestVerifyCommand(t *testing.T) {
 	res = verifyRun(t, ask, loaders, "ceremony", "verify", "--crypto", config, dir)
 	assert.Equal(t, exitOK, res.code, res.out+res.errOut)
 	assert.NotContains(t, res.out, "Not checked")
+	assert.Contains(t, res.out, "  Keys read back: 1, each the key of its result\n")
 	require.Len(t, ask.questions, 2)
 	assert.Contains(t, ask.questions[0], "PKCS#11 module "+filepath.Join(filepath.Dir(config), providertest.ModuleName))
 	assert.Contains(t, ask.questions[0], "Type yes to load it: ")

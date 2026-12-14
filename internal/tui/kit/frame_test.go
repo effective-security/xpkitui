@@ -124,6 +124,9 @@ func TestFrameOverflow(t *testing.T) {
 	view := f.View()
 	requireSize(t, view, 80, 24)
 	assert.True(t, strings.HasSuffix(strings.Split(view, "\n")[0], "status "))
+	// and ends with a mark and a space: it does not run into the status
+	// (found by the walk-through of the operator guide, M7.4)
+	assert.True(t, strings.HasSuffix(strings.Split(view, "\n")[0], "c"+headerCut+" status "), strings.Split(view, "\n")[0])
 
 	// wide characters count as two cells
 	f.Body = strings.Repeat("\U000065e5", 100)

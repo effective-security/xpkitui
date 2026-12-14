@@ -1,7 +1,12 @@
 # xpkitui: design
 
-**Status:** Accepted, 2026-12-08. Implementation has started;
-[PLAN.md](../../PLAN.md) says which parts exist.
+**Status:** Accepted, 2026-12-08. Built for release 1 (v0.1, M0 to M7 of
+[PLAN.md](../../PLAN.md)), and the sections describe the program as it
+is. Not built: release 2 (section 13, M8), certificate profiles in a
+workspace of their own (section 7, F7 of PLAN.md), the search of Logs and
+the log pane under other workspaces (section 5), and the decisions D3 and
+D6 (section 15). The operator's view of a ceremony is the
+[operator guide](../operator-guide.md).
 
 Facts about `xpki` refer to module `github.com/effective-security/xpki/v2` at
 commit `b4ab8ad` (`.VERSION` v2.1), read on 2026-12-08.
@@ -184,8 +189,10 @@ sequenceDiagram
   program: it is logged with its trace and shown as the failure of the
   operation, so that a ceremony session can still be closed with its
   evidence.
-- `ctrl+c` while an operation runs asks first. The second press cancels the
-  context and quits; it does not wait for a library that does not return.
+- `ctrl+c` while an operation runs, or while a request or a signing session
+  is open, asks first. The second press cancels the context of the
+  operation and quits; it does not wait for a library that does not
+  return. A session left open is resumed later (ceremony.md, section 6).
 - Log records reach the UI through `Program.Send`, batched (one message per
   50 ms at most), so a burst of DEBUG lines cannot starve key presses.
 - The decisions of the operator in an open ceremony session (a result

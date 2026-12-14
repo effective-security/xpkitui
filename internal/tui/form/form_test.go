@@ -423,6 +423,58 @@ func TestOneField(t *testing.T) {
 	assert.Equal(t, []tea.Msg{SubmittedMsg{ID: "pin", Values: Values{"pin": ""}}}, m.(host).sent)
 }
 
+// TestReasonOnAFullPage: the reason a field cannot be left is drawn in the
+// body when the page fills it. huh draws it below its fields, where the
+// frame cut it, and tab and enter did nothing that could be seen.
+func TestReasonOnAFullPage(t *testing.T) {
+	t.Parallel()
+	var fields []Field
+	for i := range 6 {
+		fields = append(fields, Field{
+			Key:      fmt.Sprintf("f%d", i),
+			Title:    fmt.Sprintf("Field %d", i),
+			Hint:     "A hint that takes a line of the page.",
+			Validate: required(fmt.Sprintf("Field %d", i)),
+		})
+	}
+	spec := Spec{ID: "full", Title: "A full page", Pages: []Page{{Title: "Fields", Fields: fields}}}
+	m := start(t, spec)
+	lines := strings.Split(strings.TrimSuffix(text(m), "\n"), "\n")
+	require.Len(t, lines, bodyHeight, "the page fills the body")
+	assert.Empty(t, strings.TrimSpace(lines[headLines-1]), "no reason before a key")
+
+	for _, name := range []string{"tab", "enter"} {
+		m = press(t, m, name)
+		lines = strings.Split(strings.TrimSuffix(text(m), "\n"), "\n")
+		assert.LessOrEqual(t, len(lines), bodyHeight, name)
+		assert.Equal(t, "Field 0 is required", strings.TrimSpace(lines[headLines-1]), name)
+	}
+
+	// the reason goes with a value that is right, and the next field has
+	// none until it is left
+	m = write(t, m, "x")
+	m = press(t, m, "tab")
+	lines = strings.Split(strings.TrimSuffix(text(m), "\n"), "\n")
+	assert.Empty(t, strings.TrimSpace(lines[headLines-1]))
+	m = press(t, m, "tab")
+	lines = strings.Split(strings.TrimSuffix(text(m), "\n"), "\n")
+	assert.Equal(t, "Field 1 is required", strings.TrimSpace(lines[headLines-1]))
+
+	// a long reason is cut to the width
+	long := Spec{ID: "long", Title: "Long", Pages: []Page{{Title: "Fields", Fields: []Field{{
+		Key:      "a",
+		Title:    "A",
+		Validate: required(strings.Repeat("A very long name ", 10)),
+	}}}}}
+	m = press(t, start(t, long), "enter")
+	lines = strings.Split(strings.TrimSuffix(text(m), "\n"), "\n")
+	assert.LessOrEqual(t, len([]rune(lines[headLines-1])), bodyWidth)
+	assert.True(t, strings.HasSuffix(lines[headLines-1], problemCut), lines[headLines-1])
+	for _, r := range lines[headLines-1] {
+		assert.Less(t, r, rune(0x80), "the reason is ASCII, as --ascii draws")
+	}
+}
+
 func TestResize(t *testing.T) {
 	t.Parallel()
 	var redacted []string

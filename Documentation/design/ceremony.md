@@ -1,18 +1,17 @@
 # Key ceremony: design
 
-**Status:** Accepted, 2026-12-08. Implemented on 2026-12-10: the plan, its
-lint and the plan digest (section 4; `internal/ceremony`, PLAN.md, M5.1),
-and the templates of a new plan (section 4, "Templates"; M5.2). On
-2026-12-11: the evidence a session leaves (section 7; `internal/evidence`,
-M5.3), the engine of the two sessions (M5.4), the rehearsal (section 5;
-M5.5), the preflight (M5.6) and the resume (M5.7). On 2026-12-12: the
-verification (section 7, "Verify"; M5.8), and in the Ceremony workspace
-the plans: the wizard of a new plan, an open plan with its findings
-(M6.1), the screen of the rehearsal (section 5, "The screen"; M6.2), and
-the start of a session with its preflight (section 6, "The screen";
-M6.3), its steps (M6.4), its failures and resume (M6.5), and its close
-with the verification of a sealed session (M6.6). Part of [DESIGN.md](DESIGN.md), which has the
-architecture this document builds on.
+**Status:** Accepted, 2026-12-08, and built (PLAN.md, M5 and M6,
+2026-12-10 to 2026-12-13): the plan, its lint and digest, and the
+templates (section 4); the rehearsal (section 5); the two sessions with
+their preflight, steps, failure, resume and close (section 6) in
+`internal/ceremony` and the Ceremony workspace; the evidence and its
+verification (section 7) in `internal/evidence` and `xpkitui ceremony
+verify`. The sections "What the implementation adds" and "The screen" say
+what the build added to the design. Not built: the signature of a
+manifest (D3) and a CRL ceremony for an offline root (D6). Part of
+[DESIGN.md](DESIGN.md), which has the architecture this document builds
+on; the [operator guide](../operator-guide.md) is the same ceremony from
+the keyboard.
 
 ## 1. What a ceremony is here
 
@@ -670,7 +669,9 @@ What the implementation adds to the preflight:
 - **Labels** asks each provider for at most 100 pages of keys. A provider
   with more pages fails the check: a listing that is cut could hide a key
   with the label. A provider that is not loaded is the failure of the
-  check Providers.
+  check Providers. A resumed session leaves out the keys it made itself
+  before the program stopped: they are its own, not keys that were there
+  before (found by the walk-through of the operator guide, M7.4).
 - **Inputs**: a signing session takes its files when it opens, and
   records the digest of each input manifest then. The check reads each
   input session again: its manifest has the digest that was recorded, its
@@ -1237,7 +1238,10 @@ Ceremony workspace check, without a provider:
    manifest digests equal the recorded ones.
 
 With `--crypto <configuration>` it also reads every key back from its
-provider and compares the public keys.
+provider and compares the public keys, and prints how many keys were read
+back and matched (`Keys read back: 3, each the key of its result`; added
+in M7.4, when the walk-through of the operator guide saw nothing that said
+it).
 
 The command exits with 0 when everything holds and prints each failed check
 otherwise. Whoever verifies compares the transcript head and manifest digest

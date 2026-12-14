@@ -8,6 +8,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/cockroachdb/errors"
 	"github.com/effective-security/xpkitui/internal/tui/kit"
 )
@@ -126,8 +127,15 @@ const (
 	stageReview
 )
 
-// The lines above the fields: an empty one, the title, an empty one.
+// The lines above the fields: an empty one, the title, and the line of
+// a problem: why the field cannot be left, or an empty one. The form of
+// huh draws that reason below its fields, where a page that fills the
+// body has no room left, so it is drawn here (WithShowErrors).
 const headLines = 3
+
+// problemCut ends a reason that is cut to the width: an ASCII character,
+// as the other cuts of the screen.
+const problemCut = kit.CutMark
 
 // defaultRows is the number of options of a list that are shown at once.
 const defaultRows = 3
@@ -191,8 +199,24 @@ func (m Model) build() *huh.Form {
 		WithKeyMap(keyMap()).
 		WithTheme(huhTheme(m.theme)).
 		WithShowHelp(false).
+		WithShowErrors(false).
 		WithWidth(m.formWidth()).
 		WithHeight(m.formHeight())
+}
+
+// problemLine is the reason the focused page of the form cannot be left,
+// cut to the width, or "". The reason was sanitized when the field
+// validated its value.
+func (m Model) problemLine() string {
+	var reasons []string
+	for _, err := range m.form.Errors() {
+		reasons = append(reasons, err.Error())
+	}
+	if len(reasons) == 0 {
+		return ""
+	}
+	line := ansi.Truncate(strings.Join(reasons, "; "), max(m.width-2, 1), problemCut)
+	return " " + m.theme.Error.Render(line)
 }
 
 func (m Model) formWidth() int {
@@ -485,7 +509,8 @@ func (m Model) View() string {
 		return m.reviewView()
 	}
 	var b strings.Builder
-	b.WriteString("\n " + m.theme.Title.Render(m.spec.Title) + "\n\n")
+	b.WriteString("\n " + m.theme.Title.Render(m.spec.Title) + "\n")
+	b.WriteString(m.problemLine() + "\n")
 	for line := range strings.SplitSeq(m.form.View(), "\n") {
 		b.WriteString(" " + line + "\n")
 	}

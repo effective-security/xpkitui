@@ -77,7 +77,7 @@ type Model struct {
 	op  running
 	seq int
 	// quitting is set when the quit key was pressed once while an
-	// operation runs: the second press quits.
+	// operation runs or a session is open: the second press quits.
 	quitting bool
 }
 
@@ -210,19 +210,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyPressMsg:
 		if key.Matches(msg, m.keys.Quit) {
-			if m.op.seq == 0 {
+			question := m.quitQuestion()
+			if question == "" {
 				return m, tea.Quit
 			}
 			if !m.quitting {
-				// a key pressed by mistake does not end what runs
+				// a key pressed by mistake does not end what runs, or
+				// the run of a session
 				m.quitting = true
-				m.notice = kit.NoticeMsg{
-					Text:  m.op.title + " is running. Press ctrl+c again to cancel it and quit.",
-					Error: true,
-				}
+				m.notice = kit.NoticeMsg{Text: question, Error: true}
 				return m, nil
 			}
-			m.op.cancel()
+			if m.op.seq != 0 {
+				m.op.cancel()
+			}
 			return m, tea.Quit
 		}
 		m.quitting = false
@@ -359,6 +360,9 @@ func (m Model) start(op kit.Operation) (tea.Model, tea.Cmd) {
 		cancel: cancel,
 		failed: op.Failed,
 	}
+	// a question asked before is not about this operation: the next
+	// press asks again, and names it
+	m.quitting = false
 	seq := m.seq
 	return m, func() tea.Msg { return run(ctx, seq, op) }
 }
@@ -584,4 +588,19 @@ func (m Model) span(keys []key.Binding) string {
 	last := keys[min(len(m.workspaces), len(keys))-1].Help().Key
 	// a modifier is not said twice
 	return first + "-" + last[strings.LastIndex(last, "+")+1:]
+}
+
+// quitQuestion is what the first press of the quit key says while
+// something would end with the program, or "": an operation that runs is
+// cancelled, and an open session stops until it is resumed (DESIGN.md,
+// section 5.3).
+func (m Model) quitQuestion() string {
+	if m.op.seq != 0 {
+		return m.op.title + " is running. Press ctrl+c again to cancel it and quit."
+	}
+	switch m.session.Marker {
+	case kit.MarkerRequest, kit.MarkerSigning:
+		return "A session is open. Press ctrl+c again to quit: the session can be resumed."
+	}
+	return ""
 }

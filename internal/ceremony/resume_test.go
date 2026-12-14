@@ -2,6 +2,7 @@ package ceremony
 
 import (
 	"context"
+	"github.com/effective-security/xpkitui/internal/provider"
 	"os"
 	"path/filepath"
 	"testing"
@@ -127,11 +128,49 @@ func TestResumeBetweenSteps(t *testing.T) {
 	current, ok := again.Current()
 	require.True(t, ok)
 	assert.Equal(t, "l1", current.ID)
-	pass(t, again)
+	// the root the session made has a label of the plan, and is its own:
+	// the preflight does not ask about it (found by the walk-through of
+	// the operator guide, M7.4)
+	survey, err := again.Survey(e.ctx)
+	require.NoError(t, err)
+	assert.Empty(t, survey.Labels)
+	res, err := again.Preflight(e.ctx, answers(t, again))
+	require.NoError(t, err)
+	for _, c := range res.Checks {
+		if c.Name == checkLabels {
+			assert.Equal(t, evidence.CheckPassed, c.Result)
+			assert.Equal(t, "no key has a planned label but the key this session made", c.Details)
+		}
+	}
+	require.True(t, res.Passed)
 	all(t, again)
 	_, err = again.Close(e.ctx)
 	require.NoError(t, err)
 	assert.Empty(t, ofType(records(t, s.Dir()), evidence.TypeStepFail, ""))
+}
+
+// TestResumeLabelsOfOthers: a resumed session leaves out only its own key:
+// a key with a planned label that the session did not make is still listed
+// and asked about.
+func TestResumeLabelsOfOthers(t *testing.T) {
+	t.Parallel()
+	e := newEngine(t, false)
+	s := e.request()
+	next(t, s)
+	token, err := e.providers.Provider(provider.Ref{})
+	require.NoError(t, err)
+	_, err = token.GenerateKey(e.ctx, keyRequest("test_root_other"))
+	require.NoError(t, err)
+
+	again, _, err := ResumeRequestSession(e.ctx, e.options(), s.Dir())
+	require.NoError(t, err)
+	survey, err := again.Survey(e.ctx)
+	require.NoError(t, err)
+	require.Len(t, survey.Labels, 1)
+	assert.Equal(t, "test_root_other", survey.Labels[0].Label)
+	a := answers(t, again)
+	a.Labels = false
+	fails(t, again, a, checkLabels, "1 key has a planned label, and not acknowledged")
 }
 
 // TestResumeSigning: a signing session stopped in a step goes on with its

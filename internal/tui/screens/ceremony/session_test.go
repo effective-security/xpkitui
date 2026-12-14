@@ -473,3 +473,12 @@ func TestSessionRefused(t *testing.T) {
 	assert.Equal(t, []string{noManagerText}, texts)
 	assert.Equal(t, stageSetup, w.(Model).stage)
 }
+
+// TestLabelsTitle: the question about keys with a label of a step counts
+// one key in the singular ("1 keys" was found by the walk-through of the
+// operator guide).
+func TestLabelsTitle(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "1 key has a label a step gives", labelsTitle(1))
+	assert.Equal(t, "3 keys have a label a step gives", labelsTitle(3))
+}

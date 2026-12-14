@@ -99,6 +99,10 @@ type Verified struct {
 	Findings []Finding
 	// Notes say what was not checked, and why.
 	Notes []string
+	// KeysRead is the number of keys that were read back from their
+	// providers (VerifyOptions.PublicKey) and are the keys of their
+	// results.
+	KeysRead int
 }
 
 // OK reports a session that verifies.
@@ -957,7 +961,9 @@ func (v *verifier) checkKeys(ctx context.Context, opts VerifyOptions) {
 		}
 		if !result.isKeyOf(pub) {
 			v.out.fail(VerifyKeys, "the key of the step %s in its provider is not the key of %s", step, result.file)
+			continue
 		}
+		v.out.KeysRead++
 	}
 }
 

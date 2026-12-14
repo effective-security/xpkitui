@@ -8,16 +8,75 @@ of `hsm-tool` and `xpki-tool`.
 `xpkitui` links the `xpki` packages and calls them in its own process. It
 does not run `hsm-tool` or `xpki-tool`.
 
-## Status
+## Install
 
-The design is accepted and the implementation has started. What works now:
+From a release: download the archive of your platform, `checksums.txt` and
+`checksums.txt.minisig` from the
+[releases](https://github.com/effective-security/xpkitui/releases), and
+check them before you unpack the archive:
 
-- The program starts on the controlling terminal, draws its frame and
-  eight workspaces (Home, Providers, Keys, Inspect, CSR Profiles, Sign,
-  Logs and About), and quits with `ctrl+c`. `tab` and `shift+tab` go from one
-  workspace to the next, and the digit a workspace has on the bar opens
-  it. On a screen that is too narrow for the bar, the bar shows the open
-  workspace and its neighbors.
+```sh
+minisign -Vm checksums.txt -P RWR892i2JmlPjpUM3XqoplFsg83Ik7DUZXXKWzcV0dUvCGHBWHCnyuK6
+sha256sum --ignore-missing -c checksums.txt
+tar xzf xpkitui_<version>_linux_amd64.tar.gz
+```
+
+The trusted comment minisign prints names the version. There are archives
+for linux/amd64 and linux/arm64 (glibc 2.35 or newer) and darwin/arm64;
+[Documentation/release.md](Documentation/release.md) has the details.
+
+With Go, at the version of `go.mod`, and a C compiler for the PKCS#11
+provider:
+
+```sh
+go install github.com/effective-security/xpkitui/cmd/xpkitui@latest
+```
+
+A ceremony is run with a release: the evidence records the SHA-256 of the
+program, and a session is resumed only by the program that opened it.
+
+## First run
+
+```sh
+xpkitui            # needs a terminal of 80x24 or larger
+xpkitui <folder>   # every file is picked from this folder first
+```
+
+The program opens on Home. `tab` and `shift+tab` go from one workspace to
+the next, the digit on the bar opens one, `?` lists the keys of the
+screen, and `ctrl+c` quits.
+
+1. **Providers** (`3`): `n` writes the configuration of a PKCS#11 token,
+   of AWS KMS or of Google Cloud KMS, and `o` opens one. `m` opens a
+   provider that keeps its keys in memory, to try things.
+2. **Keys** (`4`) lists the keys of the open provider and generates one.
+3. **Ceremony** (`2`): `n` writes a ceremony plan from a template, `h`
+   rehearses it in memory, and `s` runs its sessions.
+
+The [operator guide](Documentation/operator-guide.md) goes through a
+ceremony, and its Appendix A is a whole ceremony on a SoftHSM token, alone.
+
+## What it does
+
+Nine workspaces: Home, Ceremony, Providers, Keys, Inspect, CSR Profiles,
+Sign, Logs and About.
+
+- **Ceremony** writes, checks, rehearses and runs a key ceremony. A plan
+  is a folder with `ceremony.yaml` and the files it names; `n` writes one
+  from a template (a root and two levels of issuing CAs, an issuing CA
+  under a root that exists, a root only, a request for a CA outside the
+  plan). The plan is checked with its CA configuration and CSR profiles,
+  and rehearsed with keys in memory, which shows every certificate it
+  makes. A request session makes the keys on the HSM or KMS, and a root
+  certificate in the same step; a signing session, in another run, signs
+  the requests with the keys of their issuers. Each session has a
+  preflight (the program, the clock, the plan, the people present, the
+  modules, the providers), an approval before each signature, checks
+  after each step, and leaves a sealed folder of evidence: a transcript
+  in which each record holds the digest of the one before, the log, the
+  files, a manifest and a report to sign. A session that stopped is
+  resumed, a step that failed is tried again or the session aborted.
+  `xpkitui ceremony verify` checks sealed sessions, without a screen.
 - Home shows the files in use: crypto configuration, CA configuration, CSR
   profile folder, ceremony plan, output folder. Each is picked in a file
   browser that says what every file is by its content (configuration,
@@ -87,11 +146,14 @@ The design is accepted and the implementation has started. What works now:
   settings: the level of the log, the borders, and the timeout and the
   proxy of a request to the network.
 
-There is no ceremony yet. [PLAN.md](PLAN.md) has the order of work and
-what is finished.
+## Documentation
 
-## Design
-
+- [Operator guide](Documentation/operator-guide.md): the day of a
+  ceremony, and a practice run on SoftHSM
+- [Releases](Documentation/release.md): the files of a release, how to
+  check a download, how a release is made
+- [Terminals](Documentation/terminals.md): the terminals that were checked
+- [Security review](Documentation/security-review.md)
 - [Design](Documentation/design/DESIGN.md)
 - [Key ceremony](Documentation/design/ceremony.md): a root is created with
   its certificate in one approved step; every other certificate takes two
@@ -142,7 +204,13 @@ bin/xpkitui            # needs a terminal of 80x24 or larger
 bin/xpkitui <path>     # start in this folder: every file is picked from it
 bin/xpkitui --ascii    # borders of +, - and |
 bin/xpkitui --version
+bin/xpkitui ceremony verify <session>... [--crypto <configuration>]
 ```
+
+`ceremony verify` checks sealed ceremony sessions without the screen and
+exits with 0 when every check holds; with `--crypto` it also reads every
+key back from its provider, after the module was confirmed and the PIN
+typed on the terminal.
 
 There is no flag for a configuration, profile or output file. Files and
 folders are picked in the program and remembered in
@@ -160,7 +228,7 @@ is opened by several keys. `?` lists the keys of the screen.
 | Everywhere | `1` to `9`                        | The workspace with that digit on the bar                                                                    |
 | Everywhere | `alt+1` to `alt+9`, `f2` to `f10` | The same. They also work in a form and while a line is typed, where `tab` and the digits belong to the form |
 | Everywhere | `?`, `f1`                         | The list of the keys of the screen; `f1` while a field is typed in                                          |
-| Everywhere | `ctrl+c`                          | Quit. While an operation runs it asks first; the second press cancels the operation and quits               |
+| Everywhere | `ctrl+c`                          | Quit. While an operation runs or a session is open it asks first; the second press cancels and quits      |
 | Home       | `up`, `down`                      | Move between the files in use                                                                               |
 | Home       | `enter`                           | Pick the file or folder                                                                                     |
 | Home       | `o`                               | Browse a folder                                                                                             |
@@ -172,6 +240,13 @@ is opened by several keys. `?` lists the keys of the screen.
 | Browser    | `.`                               | Show hidden files                                                                                           |
 | Browser    | `s`                               | Pick this folder, when a folder is asked for                                                                |
 | Browser    | `esc`                             | Close                                                                                                       |
+| Ceremony   | `o`, `enter`                      | Open a plan; `enter` opens the plan in use, and on an entry its CSR profile in CSR Profiles                 |
+| Ceremony   | `n`                               | Write a new plan from a template; `i` says what each field of a plan is                                     |
+| Ceremony   | `h`, `v`                          | Rehearse the plan in memory; show the rehearsal. `enter` on a step opens its certificate in Inspect         |
+| Ceremony   | `s`                               | Start a session, or go back to the open one; `t` request or signing, `a` add an input session               |
+| Ceremony   | `enter`                           | In a session: review the next step; type `approve` to run it. After the last step: close and seal           |
+| Ceremony   | `a`, `d`                          | In a session: abort it; after a failed step, destroy a key it left over, by its typed label                 |
+| Ceremony   | `l`                               | The sessions of the plan: `enter` resumes one that is not sealed, `v` verifies a sealed one                 |
 | Providers  | `enter`                           | Open the configuration that is shown                                                                        |
 | Providers  | `o`                               | Pick a crypto configuration, or the configuration of one token                                              |
 | Providers  | `m`                               | Open the provider that keeps keys in memory                                                                 |

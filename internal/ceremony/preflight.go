@@ -179,7 +179,7 @@ func (c *core) Survey(ctx context.Context) (*Survey, error) {
 	var err error
 	switch c.typ {
 	case evidence.SessionRequest:
-		out.Labels, err = c.labelsInUse(ctx)
+		out.Labels, _, err = c.labelsInUse(ctx)
 	case evidence.SessionSigning:
 		out.Requests, err = c.outsideRequests()
 	}
@@ -544,9 +544,28 @@ func (c *core) providersCheck(ctx context.Context, _ Answers) (evidence.Check, e
 // labelsInUse lists the keys that have the label a step of a request
 // session gives, or, for a label that ends with ops.LabelSuffix, a label
 // with its prefix. A provider with more than maxKeyPages pages of them is
-// an error, and not a part of the list.
-func (c *core) labelsInUse(ctx context.Context) ([]LabelInUse, error) {
+// an error, and not a part of the list. The keys the session made itself,
+// which a resumed session has, are not in it: their number is returned.
+func (c *core) labelsInUse(ctx context.Context) ([]LabelInUse, int, error) {
 	var out []LabelInUse
+	// the keys this session made, before the program stopped and it was
+	// resumed, have the labels of its steps: they are its own, not keys
+	// that were there before. A key is its own by its provider, its ID and
+	// its label, and each is left out once: another key with the same ID,
+	// which only a deliberate copy has, is still listed.
+	own := slices.DeleteFunc(c.guard.created(), func(k *madeKey) bool { return k.id == "" || k.destroyed })
+	skipped := 0
+	isOwn := func(ref provider.Ref, id, label string) bool {
+		i := slices.IndexFunc(own, func(k *madeKey) bool {
+			return k.ref == ref && k.id == id && k.key.Label == label
+		})
+		if i < 0 {
+			return false
+		}
+		own = slices.Delete(own, i, i+1)
+		skipped++
+		return true
+	}
 	for _, st := range c.steps {
 		var name, label string
 		switch st.Kind {
@@ -590,9 +609,12 @@ func (c *core) labelsInUse(ctx context.Context) ([]LabelInUse, error) {
 		for range maxKeyPages {
 			page, err := keys.ListKeys(ctx, req)
 			if err != nil {
-				return nil, errors.WithMessagef(err, "the keys of %s", providerName(ref))
+				return nil, 0, errors.WithMessagef(err, "the keys of %s", providerName(ref))
 			}
 			for _, k := range page.Keys {
+				if isOwn(ref, k.ID, k.Label) {
+					continue
+				}
 				out = append(out, LabelInUse{
 					Step:     st.ID,
 					Planned:  label,
@@ -609,30 +631,39 @@ func (c *core) labelsInUse(ctx context.Context) ([]LabelInUse, error) {
 		}
 		// a listing that is cut could hide a key with the label
 		if !listed {
-			return nil, errors.Errorf("%s has more than %d pages of keys with the label %q: they cannot all be listed",
+			return nil, 0, errors.Errorf("%s has more than %d pages of keys with the label %q: they cannot all be listed",
 				providerName(ref), maxKeyPages, label)
 		}
 	}
-	return out, nil
+	return out, skipped, nil
 }
 
 // labelsCheck lists the keys that have a planned label, and checks that
 // the operator acknowledged them.
 func (c *core) labelsCheck(ctx context.Context, a Answers) (evidence.Check, error) {
-	list, err := c.labelsInUse(ctx)
+	list, own, err := c.labelsInUse(ctx)
 	if err != nil {
 		return passed(checkLabels, err, ""), nil
 	}
 	if len(list) == 0 {
-		return passed(checkLabels, nil, "no key has a planned label"), nil
+		detail := "no key has a planned label"
+		// a resumed session: its own keys have the labels of its steps
+		switch own {
+		case 0:
+		case 1:
+			detail = "no key has a planned label but the key this session made"
+		default:
+			detail = fmt.Sprintf("no key has a planned label but the %d keys this session made", own)
+		}
+		return passed(checkLabels, nil, detail), nil
 	}
 	var details []string
 	for _, k := range list {
 		details = append(details, fmt.Sprintf("%s: %s %q, id %s", k.Step, k.Provider, k.Label, k.KeyID))
 	}
 	if !a.Labels {
-		return checkOf(checkLabels, []string{fmt.Sprintf("%d keys have a planned label, and they are not acknowledged: %s",
-			len(list), strings.Join(details, "; "))}, nil), nil
+		return checkOf(checkLabels, []string{fmt.Sprintf("%s a planned label, and not acknowledged: %s",
+			keysHave(len(list)), strings.Join(details, "; "))}, nil), nil
 	}
 	if err := c.decide(promptLabels, fmt.Sprintf("acknowledged %d", len(list))); err != nil {
 		return evidence.Check{}, err
@@ -885,4 +916,12 @@ func (c *core) networkCheck(context.Context, Answers) (evidence.Check, error) {
 		return passed(checkNetwork, nil, "on: the plan allows the fetch operations"), nil
 	}
 	return passed(checkNetwork, nil, "off: no operation of the session fetches; a KMS is reached for its keys only"), nil
+}
+
+// keysHave counts keys for a sentence: "1 key has", "2 keys have".
+func keysHave(n int) string {
+	if n == 1 {
+		return "1 key has"
+	}
+	return fmt.Sprintf("%d keys have", n)
 }

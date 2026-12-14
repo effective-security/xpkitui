@@ -209,6 +209,12 @@ func printVerified(w io.Writer, v *evidence.Verified) {
 	for _, f := range v.Findings {
 		_, _ = fmt.Fprintf(w, "  FAIL %s: %s\n", f.Check, kit.SanitizeLine(f.Problem))
 	}
+	if v.KeysRead > 0 {
+		// --crypto says how many keys it read back that are the keys of
+		// their results; a key it could not read, or that is another key,
+		// is a FAIL, and one without a URI a Not checked
+		_, _ = fmt.Fprintf(w, "  Keys read back: %d, each the key of its result\n", v.KeysRead)
+	}
 	for _, n := range v.Notes {
 		_, _ = fmt.Fprintf(w, "  Not checked: %s\n", kit.SanitizeLine(n))
 	}

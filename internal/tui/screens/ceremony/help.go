@@ -120,7 +120,7 @@ func (m Model) helpLines(width int) []string {
 		case f.Example != "":
 			head += helpGap + kit.SanitizeLine(f.Example)
 		}
-		lines = append(lines, ansi.Truncate(head, max(width, 0), "~"))
+		lines = append(lines, ansi.Truncate(head, max(width, 0), kit.CutMark))
 		lines = append(lines, wrapped(f.About, helpIndent, width)...)
 	}
 	lines = append(lines, "")

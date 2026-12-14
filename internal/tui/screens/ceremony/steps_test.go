@@ -237,6 +237,51 @@ func TestStepsRequest(t *testing.T) {
 	assert.Equal(t, stageClose, w.(Model).stage)
 }
 
+// TestStepScroll: the review and the result of a step that are longer than
+// the screen move with up, down, pgup and pgdown, as the footer says. They
+// did not move before M7.4: the walk-through of the operator guide at 100 by
+// 32 could not read the certificate of the root in full.
+func TestStepScroll(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	w := f.passedSession(false)
+	w, _ = f.press(w, "enter")
+	require.Equal(t, stageStep, w.(Model).stage)
+	width, height := kit.BodySize(100, 32)
+	size := tea.WindowSizeMsg{Width: width, Height: height}
+	w, _ = screentest.Drive(t, w, size)
+	m := w.(Model)
+	total, room := len(m.reviewBody(width)), m.reviewRoom(width, height)
+	require.Greater(t, total, room, "the review is longer than the screen")
+	top := f.viewAt(w, size)
+	assert.NotContains(t, top, "Subject Key Identifier")
+
+	w, _ = f.press(w, "down", "down")
+	assert.Equal(t, 2, w.(Model).start.scroll)
+	assert.NotEqual(t, top, f.viewAt(w, size))
+	w, _ = f.press(w, "up", "up", "up")
+	assert.Equal(t, 0, w.(Model).start.scroll, "not above the top")
+	assert.Equal(t, top, f.viewAt(w, size))
+	for range total / room {
+		w, _ = f.press(w, "pgdown")
+	}
+	w, _ = f.press(w, "pgdown")
+	assert.Equal(t, total-room, w.(Model).start.scroll, "not below the end")
+	bottom := f.viewAt(w, size)
+	assert.Contains(t, bottom, "Subject Key Identifier", "the end of the certificate in full")
+	assert.Contains(t, bottom, "Type approve", "the prompt stays")
+
+	// the result scrolls too, from its top
+	w, _ = f.typeWord(w, "approve")
+	require.Equal(t, stageResult, w.(Model).stage)
+	m = w.(Model)
+	require.Greater(t, len(m.resultBody(width)), m.resultRoom(height), "the result is longer than the screen")
+	before := f.viewAt(w, size)
+	w, _ = f.press(w, "pgdown")
+	assert.Positive(t, w.(Model).start.scroll)
+	assert.NotEqual(t, before, f.viewAt(w, size))
+}
+
 // TestStepsSigning runs a signing session from the screen: the signature
 // is approved with the word, and the bundle, which no key signs, with
 // enter.

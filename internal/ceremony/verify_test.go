@@ -60,6 +60,8 @@ func TestVerifyCeremony(t *testing.T) {
 	assert.Equal(t, signSeal, list[1].Seal)
 	assert.Empty(t, list[0].Notes)
 	assert.Empty(t, list[1].Notes)
+	assert.Equal(t, 3, list[0].KeysRead, "the root and the two requests")
+	assert.Equal(t, 2, list[1].KeysRead, "the two certificates")
 
 	// without the request session, the link is not checked
 	list = verified(t, evidence.VerifyOptions{Dirs: []string{sign.Dir()}})
@@ -82,6 +84,7 @@ func TestVerifyCeremony(t *testing.T) {
 		{Check: evidence.VerifyKeys, Problem: "the key of the step root in its provider is not the key of out/t_root.pem"},
 		{Check: evidence.VerifyKeys, Problem: "the key of the step l2 in its provider is not the key of out/t_l2.csr"},
 	}, found.Findings)
+	assert.Equal(t, 1, found.KeysRead, "only l1 is the key of its result")
 
 	// a key that its provider does not have
 	gone := func(context.Context, evidence.Key) (crypto.PublicKey, error) {
