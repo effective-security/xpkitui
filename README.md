@@ -18,10 +18,11 @@ check them before you unpack the archive:
 ```sh
 minisign -Vm checksums.txt -P RWR892i2JmlPjpUM3XqoplFsg83Ik7DUZXXKWzcV0dUvCGHBWHCnyuK6
 sha256sum --ignore-missing -c checksums.txt
-tar xzf xpkitui_<version>_linux_amd64.tar.gz
+tar xzf xpkitui_<version>_<os>_<arch>.tar.gz
 ```
 
-The trusted comment minisign prints names the version. There are archives
+On macOS, `shasum -a 256` takes the place of `sha256sum`, with the same
+arguments. The trusted comment minisign prints names the version. There are archives
 for linux/amd64 and linux/arm64 (glibc 2.35 or newer) and darwin/arm64;
 [Documentation/release.md](Documentation/release.md) has the details.
 

@@ -2354,8 +2354,9 @@ M5.4) writes it, and `Verify` checks a session that is sealed (M5.8).
   sessions without a provider and returns a `Verified` for each folder:
   the `Seal` as the files have it, the `Findings` (a check of the
   `Verify*` constants and the problem), `Notes` of what was not
-  checked, and `KeysRead`, the keys read back that are the keys of their
-  results, which `ceremony verify --crypto` prints. What cannot be read is a finding, not an error. The session
+  checked, `KeysChecked` when the keys were read back, and `KeysRead`, the
+  keys read back that are the keys of their results, which
+  `ceremony verify --crypto` prints, 0 included. What cannot be read is a finding, not an error. The session
   is rebuilt from its transcript as a `Session` that writes nothing
   (`openVerifier`), so the checks use the code of the seal: `files`,
   `planNow`, `anchoredAt` (every anchor, not the last one), `manifest`,

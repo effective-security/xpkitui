@@ -551,22 +551,26 @@ func (c *core) labelsInUse(ctx context.Context) ([]LabelInUse, int, error) {
 	// the keys this session made, before the program stopped and it was
 	// resumed, have the labels of its steps: they are its own, not keys
 	// that were there before. A key is its own by its provider, its ID and
-	// its label, and each is left out once: another key with the same ID,
-	// which only a deliberate copy has, is still listed.
+	// its label, and each is left out once in the listing of a step:
+	// another key with the same ID, which only a deliberate copy has, is
+	// still listed. Two steps with labels that overlap list the same key,
+	// and leave it out both times; it is counted once.
 	own := slices.DeleteFunc(c.guard.created(), func(k *madeKey) bool { return k.id == "" || k.destroyed })
-	skipped := 0
+	skipped := make(map[*madeKey]bool)
+	var listed map[*madeKey]bool
 	isOwn := func(ref provider.Ref, id, label string) bool {
 		i := slices.IndexFunc(own, func(k *madeKey) bool {
-			return k.ref == ref && k.id == id && k.key.Label == label
+			return !listed[k] && k.ref == ref && k.id == id && k.key.Label == label
 		})
 		if i < 0 {
 			return false
 		}
-		own = slices.Delete(own, i, i+1)
-		skipped++
+		listed[own[i]] = true
+		skipped[own[i]] = true
 		return true
 	}
 	for _, st := range c.steps {
+		listed = make(map[*madeKey]bool)
 		var name, label string
 		switch st.Kind {
 		case kindRoot:
@@ -635,7 +639,7 @@ func (c *core) labelsInUse(ctx context.Context) ([]LabelInUse, int, error) {
 				providerName(ref), maxKeyPages, label)
 		}
 	}
-	return out, skipped, nil
+	return out, len(skipped), nil
 }
 
 // labelsCheck lists the keys that have a planned label, and checks that

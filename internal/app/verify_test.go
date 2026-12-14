@@ -314,3 +314,15 @@ func TestVerifyCommandLine(t *testing.T) {
 	assert.Contains(t, res.out, "Usage: xpkitui ceremony verify <session> ...")
 	assert.Contains(t, res.out, "--crypto=CONFIGURATION")
 }
+
+// TestPrintKeysRead: with --crypto, the number of keys read back is
+// printed, 0 included; without it, the line is not there.
+func TestPrintKeysRead(t *testing.T) {
+	t.Parallel()
+	var out strings.Builder
+	printVerified(&out, &evidence.Verified{Dir: "s", KeysChecked: true, Notes: []string{"the key of the step root has no URI: it is not read back"}})
+	assert.Contains(t, out.String(), "  Keys read back: 0, each the key of its result\n")
+	out.Reset()
+	printVerified(&out, &evidence.Verified{Dir: "s"})
+	assert.NotContains(t, out.String(), "Keys read back")
+}

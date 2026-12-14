@@ -96,7 +96,9 @@ resumed by the same executable.
    ```
 
    minisign prints a trusted comment, `xpkitui <version>`: it must name the
-   version you downloaded.
+   version you downloaded. On macOS, `shasum -a 256` takes the place of
+   `sha256sum` here and in the rest of this guide, with the same
+   arguments.
 3. Unpack it, and note the SHA-256 of the binary (`sha256sum xpkitui`).
    The preflight shows it again on the day (check "tool").
 4. `xpkitui --version` prints the version. About (`9`) shows it with the
@@ -238,7 +240,8 @@ screen.
    the operator types `approve` and `enter`. Any other word runs nothing,
    and `esc` goes back.
 7. **The result.** Each check of the step, with `pass` or `FAIL`: the
-   request and its key, the key on the token (not extractable, sensitive),
+   request and its key, the key on the token (not extractable and
+   sensitive, as far as the provider reports these attributes),
    its URI, and for a root its certificate, that it signs itself, and that
    it is as rehearsed. Then what the step made and the last lines of the
    log. `enter` reviews the next step.
