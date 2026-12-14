@@ -75,5 +75,3 @@ jobs:
     uses: ./.github/workflows/release.yml
     with:
       tag: ${{ needs.goreleaser.outputs.tag }}
-    secrets:
-      XPKITUI_RELEASE_KEY: ${{ secrets.XPKITUI_RELEASE_KEY }}

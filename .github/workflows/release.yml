@@ -17,13 +17,6 @@ on:
         description: "The tag of the release"
         required: true
         type: string
-    # a secret of the repository, passed by settag.yml; a secret of the
-    # environment "release", where it belongs, takes its place in the job
-    # sign (Documentation/release.md)
-    secrets:
-      XPKITUI_RELEASE_KEY:
-        description: "The secret key of the releases (minisign, no password)"
-        required: false
   workflow_dispatch:
     inputs:
       tag:
@@ -50,11 +43,14 @@ jobs:
   # The commit that every job builds and signs: the commit of the tag, or
   # of the run for a candidate. A tag of a commit that is not in the
   # history of the commit of the workflow is refused, so that a run on
-  # main signs nothing that was not merged.
+  # main signs nothing that was not merged. And the version of the
+  # archives, which names them and the artifacts of the run: the tag, or
+  # the version of make version for a candidate.
   commit:
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.commit.outputs.sha }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -73,6 +69,23 @@ jobs:
           fi
           printf 'sha=%s\n' "${sha}" >> "${GITHUB_OUTPUT}"
 
+      - name: Version
+        id: version
+        # The tag is data: it reaches the script in the environment, and is
+        # used only when it is the name of a release.
+        run: |
+          if [ -n "${TAG}" ]; then
+            version="${TAG}"
+          else
+            version="$(make version)"
+          fi
+          if ! [[ "${version}" =~ ^v[A-Za-z0-9._+-]+$ ]]; then
+            echo "::error::not the version of a release: ${version}"
+            exit 1
+          fi
+          echo "version: ${version}"
+          printf 'version=%s\n' "${version}" >> "${GITHUB_OUTPUT}"
+
   build:
     needs: commit
     # Each archive is built on its own platform, with cgo, so that it has
@@ -89,6 +102,8 @@ jobs:
           - platform: darwin_arm64
             runner: macos-15
     runs-on: ${{ matrix.runner }}
+    env:
+      RELEASE_VERSION: ${{ needs.commit.outputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -102,28 +117,14 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Version
-        # The tag is data: it reaches the script in the environment, and is
-        # used only when it is the name of a release.
-        run: |
-          if [ -n "${TAG}" ]; then
-            VERSION="${TAG}"
-          else
-            VERSION="$(make version)"
-          fi
-          if ! [[ "${VERSION}" =~ ^v[A-Za-z0-9._+-]+$ ]]; then
-            echo "::error::not the version of a release: ${VERSION}"
-            exit 1
-          fi
-          printf 'RELEASE_VERSION=%s\n' "${VERSION}" >> "${GITHUB_ENV}"
-
       - name: Build
         run: make release
 
       - name: Upload
         uses: actions/upload-artifact@v7
         with:
-          name: archive-${{ matrix.platform }}
+          # the name of the archive in it
+          name: xpkitui_${{ needs.commit.outputs.version }}_${{ matrix.platform }}
           path: dist/*.tar.gz
           if-no-files-found: error
 
@@ -135,8 +136,6 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.commit.outputs.sha }}
-          # the version counts the commits
-          fetch-depth: 0
 
       - name: Setup Go
         uses: actions/setup-go@v7
@@ -146,7 +145,7 @@ jobs:
       - name: Download
         uses: actions/download-artifact@v8
         with:
-          pattern: archive-*
+          pattern: xpkitui_${{ needs.commit.outputs.version }}_*
           path: dist
           merge-multiple: true
 
@@ -162,22 +161,22 @@ jobs:
       - name: Check
         env:
           XPKITUI_RELEASE_DIR: ${{ github.workspace }}/dist
-        run: |
-          XPKITUI_RELEASE_VERSION="${TAG:-$(make version)}" \
-            go test -count=1 -run TestReleaseDir -v ./internal/release
+          XPKITUI_RELEASE_VERSION: ${{ needs.commit.outputs.version }}
+        run: go test -count=1 -run TestReleaseDir -v ./internal/release
 
       - name: Upload
         uses: actions/upload-artifact@v7
         with:
-          name: release
+          name: xpkitui_${{ needs.commit.outputs.version }}
           path: |
             dist/*.tar.gz
             dist/checksums.txt
           if-no-files-found: error
 
-  # The only job that has the secret key. It reads, and writes nothing to
-  # the repository: the draft job publishes what it signed. Put the
-  # secret in the environment "release" to limit the refs that reach it.
+  # The only job that has the secret key, a secret of the environment
+  # "release", which only main deploys to (Documentation/release.md). It
+  # reads, and writes nothing to the repository: the draft job publishes
+  # what it signed.
   sign:
     if: inputs.tag != ''
     needs: [commit, checksums]
@@ -207,7 +206,7 @@ jobs:
       - name: Download
         uses: actions/download-artifact@v8
         with:
-          name: release
+          name: xpkitui_${{ needs.commit.outputs.version }}
           path: dist
 
       # The latest release that was published: the binaries that upgrade
@@ -242,14 +241,14 @@ jobs:
       - name: Upload
         uses: actions/upload-artifact@v7
         with:
-          name: signature
+          name: xpkitui_${{ needs.commit.outputs.version }}_signature
           path: |
             dist/checksums.txt.minisig
             dist/notes.md
           if-no-files-found: error
 
   draft:
-    needs: sign
+    needs: [commit, sign]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -257,13 +256,13 @@ jobs:
       - name: Download the archives
         uses: actions/download-artifact@v8
         with:
-          name: release
+          name: xpkitui_${{ needs.commit.outputs.version }}
           path: dist
 
       - name: Download the signature
         uses: actions/download-artifact@v8
         with:
-          name: signature
+          name: xpkitui_${{ needs.commit.outputs.version }}_signature
           path: dist
 
       - name: Draft release

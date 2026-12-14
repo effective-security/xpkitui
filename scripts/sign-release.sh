@@ -23,7 +23,7 @@
 # notes.
 #
 # A release candidate: a folder with the archives and checksums.txt (the
-# artifact "release" of a run of the workflow without a tag). It is signed
+# artifact xpkitui_<version> of a run of the workflow without a tag). It is signed
 # with a key pair that the script makes for it and throws away, never with
 # the key of the releases, and checked the same way with that key. It
 # shows that a candidate is built so that it can be signed and verified,
