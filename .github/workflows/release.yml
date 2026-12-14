@@ -59,7 +59,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG || github.sha }}
+          # the tag as a tag: checkout takes a bare name for a branch first
+          ref: ${{ env.TAG && format('refs/tags/{0}', env.TAG) || github.sha }}
           # the version counts the commits
           fetch-depth: 0
 
@@ -100,7 +101,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG || github.sha }}
+          # the tag as a tag: checkout takes a bare name for a branch first
+          ref: ${{ env.TAG && format('refs/tags/{0}', env.TAG) || github.sha }}
           # the version counts the commits
           fetch-depth: 0
 
@@ -151,7 +153,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ format('refs/tags/{0}', env.TAG) }}
 
       - name: Download
         uses: actions/download-artifact@v8

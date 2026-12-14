@@ -60,7 +60,8 @@ check_as_program() {
 if [ "${1:-}" = "--candidate" ]; then
 	[ $# -eq 3 ] || usage
 	version=$2
-	folder=$3
+	# absolute: the test runs in the folder of its package
+	folder=$(cd "$3" && pwd)
 	comment="xpkitui ${version} candidate, not a release"
 	keys=$(mktemp -d)
 	trap 'rm -rf "${keys}"' EXIT
@@ -91,7 +92,7 @@ tagged=$(git rev-parse --verify --quiet "refs/tags/${tag}^{commit}") ||
 # the draft is of the tag on GitHub, which a stale local tag may not be:
 # the commit of an annotated tag is on its line ^{}, of a lightweight one
 # on the line of the tag
-remote=$(git ls-remote --tags "https://github.com/${repo}" "refs/tags/${tag}")
+remote=$(git ls-remote --tags "https://github.com/${repo}" "refs/tags/${tag}" "refs/tags/${tag}^{}")
 remote=$(printf '%s\n' "${remote}" | awk -v t="refs/tags/${tag}" '
 	$2 == t "^{}" { peeled = $1 }
 	$2 == t { plain = $1 }
