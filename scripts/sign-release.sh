@@ -133,8 +133,19 @@ signing="${keys}/signing.pub"
 minisign -R -s "${key}" -p "${signing}" </dev/null >/dev/null
 expected=${pub}
 trusted=
-if [ -n "${previous}" ] && git show "refs/tags/${previous}:${pub}" >"${keys}/previous.pub" 2>/dev/null &&
-	[ "$(key_line "${keys}/previous.pub")" != "$(key_line "${pub}")" ]; then
+# A previous release must be a tag of the checkout; one made before the
+# releases were signed has no key, and its binaries check nothing.
+if [ -n "${previous}" ]; then
+	git rev-parse --verify --quiet "refs/tags/${previous}^{commit}" >/dev/null ||
+		{ echo "no tag ${previous} of the previous release in this checkout: git fetch --tags" >&2; exit 1; }
+	if git cat-file -e "refs/tags/${previous}:${pub}" 2>/dev/null; then
+		git show "refs/tags/${previous}:${pub}" >"${keys}/previous.pub"
+	else
+		echo "${previous} has no key of the releases"
+		previous=
+	fi
+fi
+if [ -n "${previous}" ] && [ "$(key_line "${keys}/previous.pub")" != "$(key_line "${pub}")" ]; then
 	expected="${keys}/previous.pub"
 	trusted=${expected}
 	echo "A new key: ${tag} is signed with the key of ${previous}, which the binaries that upgrade to it trust"
