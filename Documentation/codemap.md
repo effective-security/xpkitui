@@ -2910,6 +2910,6 @@ that is not at the tag and a secret key that is not the key of the tag,
 or of the latest published release when the tag brings a new key. The job `draft` makes a draft release of
 the signed files, which a maintainer publishes. A pull request that
 changes how a release is built, or a run by hand without a tag, builds a
-release candidate into the artifact `release` and signs and publishes
+release candidate into the artifact `xpkitui_<version>` and signs and publishes
 nothing; `sign-release.sh --candidate` signs it with a key it makes and
 throws away, never with the key of the releases.

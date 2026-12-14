@@ -99,13 +99,19 @@ older checksum file, also signed, has another version there.
    `gh release edit <tag> --draft=false`.
 
 The same script signs by hand, if CI cannot: download the artifact
-`release` of the run of the tag (`gh run download <run> --name release
---dir <folder>`), and in a clean checkout of the tag run
+`xpkitui_<tag>` of the run of the tag (`gh run download <run> --name
+xpkitui_<tag> --dir <folder>`), and in a clean checkout of the tag run
 `scripts/sign-release.sh <tag> <folder> <secret key> <previous release>`,
 where the previous release is the tag of the latest release that was
 published (`gh release list --exclude-drafts --exclude-pre-releases
 --limit 1`), if there is one. Then make the draft with the files of the
 folder and its `notes.md`.
+
+The artifacts of a run are named after the version, the tag or the
+version of a candidate: `xpkitui_<version>_<platform>` holds the archive
+of a platform, `xpkitui_<version>` the three archives and
+`checksums.txt`, and `xpkitui_<version>_signature`, for a tag,
+`checksums.txt.minisig` and the notes.
 
 The key of the releases signs nothing but a release: not a candidate, not
 a test. A signature is good for the version its trusted comment names, so
@@ -116,15 +122,14 @@ one over a build that was not reviewed would pass for that release.
 A pull request that changes how a release is built (`release.yml`,
 `settag.yml`, the `Makefile`, `internal/release` or the script) runs
 *Release* without a tag, and so does a run of *Release* started by hand
-with no tag. That run builds the three archives of a
-**release candidate** and its checksum file into the artifact `release`,
-with the version of `make version`, and publishes nothing. To check that
+with no tag. That run builds the three archives of a **release
+candidate**, with the version of `make version`, and publishes nothing. To check that
 the candidate can be signed and verified, run the script with
 `--candidate`. It signs with a key pair that it makes and throws away, and
 needs no secret key:
 
 ```
-gh run download <run> --name release --dir <folder>
+gh run download <run> --name xpkitui_<version> --dir <folder>
 scripts/sign-release.sh --candidate <version of the archives> <folder>
 ```
 
