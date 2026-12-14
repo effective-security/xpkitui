@@ -106,6 +106,12 @@ resumed by the same executable.
    network, `xpkitui version --check` (or `u` in About) says whether a
    newer release is out, and `xpkitui upgrade` installs it with the
    checks of step 2, keeping the previous executable as `xpkitui.old`.
+   On the offline machine, bring the archive, `checksums.txt` and
+   `checksums.txt.minisig` of step 1, the signature next to the checksum
+   file and the archive with the name it was downloaded with, and run
+   `xpkitui upgrade --from <archive> --checksums <checksums.txt>`, which
+   makes the same checks but one: nothing tells it the latest release.
+   Check that the release it prints is the one of step 1.
    Close or abort every session first: a session is resumed only by the
    executable that opened it.
 

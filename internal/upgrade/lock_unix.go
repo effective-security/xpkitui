@@ -26,3 +26,7 @@ func lockDir(dir string) (func(), error) {
 		_ = d.Close()
 	}, nil
 }
+
+// openFlags opens a file of an upgrade without a network without waiting:
+// a FIFO would wait for a writer before it is found not to be a file.
+const openFlags = os.O_RDONLY | syscall.O_NONBLOCK

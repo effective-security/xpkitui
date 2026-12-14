@@ -72,18 +72,23 @@ const (
 )
 
 var (
-	// ErrUpToDate is a build that is the latest release: there is nothing
-	// to install.
-	ErrUpToDate = errors.New("this is the latest release")
-	// ErrOlder is a latest release that is older than the build: an
-	// upgrade does not go back.
-	ErrOlder = errors.New("the latest release is older than this build")
+	// ErrUpToDate is a build that is the release to install, the latest
+	// one or the one the files of an upgrade without a network name:
+	// there is nothing to install.
+	ErrUpToDate = errors.New("this build is the release")
+	// ErrOlder is a release to install, the latest one or the one the
+	// files of an upgrade without a network name, that is older than the
+	// build: an upgrade does not go back.
+	ErrOlder = errors.New("the release is older than this build")
 	// ErrNoArchive is a release without the archive of the platform, or
 	// without its checksum file or signature.
 	ErrNoArchive = errors.New("not in the release")
 	// ErrWrongRelease is a checksum file signed for another version: an
 	// older one, also signed, or a candidate.
 	ErrWrongRelease = errors.New("the signature is of another release")
+	// ErrWrongArchive is an archive of an offline upgrade that is not the
+	// one of the release of its checksum file for the platform.
+	ErrWrongArchive = errors.New("not the archive of the release for this machine")
 	// ErrNoBinary is an archive without the binary of a release.
 	ErrNoBinary = errors.New("the archive has no binary of xpkitui")
 	// ErrDoesNotRun is a new binary that does not run on this machine, or
@@ -187,14 +192,8 @@ func (in *Installer) Upgrade(ctx context.Context, c *Client, build string) (*Res
 	if err != nil {
 		return nil, err
 	}
-	order, err := Compare(build, rel.Version)
-	switch {
-	case err != nil:
-		return nil, errors.WithMessagef(err, "this build cannot be compared with the latest release %s", rel.Version)
-	case order == 0:
-		return nil, errors.Wrapf(ErrUpToDate, "%s", rel.Version)
-	case order > 0:
-		return nil, errors.Wrapf(ErrOlder, "%s, this is %s", rel.Version, build)
+	if err := newer(build, rel.Version); err != nil {
+		return nil, err
 	}
 
 	name := ArchiveName(rel.Version, in.Platform)
@@ -239,6 +238,22 @@ func (in *Installer) Upgrade(ctx context.Context, c *Client, build string) (*Res
 		Path: in.Path,
 		Old:  old,
 	}, nil
+}
+
+// newer returns nil when the release tag is newer than build, the version
+// of the running program, and ErrUpToDate, ErrOlder or ErrNotRelease
+// otherwise.
+func newer(build, tag string) error {
+	order, err := Compare(build, tag)
+	switch {
+	case err != nil:
+		return errors.WithMessagef(err, "this build cannot be compared with the release %s", tag)
+	case order == 0:
+		return errors.Wrapf(ErrUpToDate, "%s", tag)
+	case order > 0:
+		return errors.Wrapf(ErrOlder, "%s, this is %s", tag, build)
+	}
+	return nil
 }
 
 // verify checks the signature of the checksum file with the key, and

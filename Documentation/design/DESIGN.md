@@ -2,8 +2,8 @@
 
 **Status:** Accepted, 2026-12-08. Built for release 1 (v0.1, M0 to M7 of
 [PLAN.md](../../PLAN.md)), and the sections describe the program as it
-is. Not built: of release 2 (section 13), the offline upgrade and the
-refusals (M8.3 and M8.4; the check and the upgrade are built),
+is. Not built: of release 2 (section 13), the refusals (M8.4; the
+check, the upgrade and the offline upgrade are built),
 certificate profiles in a
 workspace of their own (section 7, F7 of PLAN.md), the search of Logs and
 the log pane under other workspaces (section 5), and the decisions D3 and
@@ -1351,7 +1351,22 @@ and contains nothing but the call into `internal/app`.
   A file is downloaded from an address of HTTPS only.
 - **Offline.** `xpkitui upgrade --from <archive> --checksums <file>` does
   the same verification with files brought on removable media, for machines
-  without a network.
+  without a network. Built in M8.3 (`upgrade.Installer.InstallFrom`):
+  the signature is the file next to the checksum file,
+  `checksums.txt.minisig` as a release has it; the release is the one its
+  trusted comment names, which must be newer than the build; the archive
+  must have the name of that release for the platform, as it was
+  downloaded; and it is copied next to the executable before its digest
+  is checked, so that what was checked is what is installed. One check of
+  the upgrade with a network is not made: that the release is the latest,
+  which only the network tells. An older release, also signed, is
+  refused only when it is not newer than the build; the command prints
+  the release it installs, which the operator compares with the page of
+  the releases where the files were downloaded. A FIFO or another file
+  that is not a regular one is refused without waiting. The two flags go together; they read no state file and ask
+  no network. The files of the media are only read. They are paths of the
+  command line, not inputs of an operation picked in the program (rule 2
+  of AGENTS.md): the command has no screen.
 - It refuses when the executable is not writable (installed by a package
   manager) and prints the manual steps, and it refuses while a ceremony
   session is open: the version of the tool is part of the evidence.

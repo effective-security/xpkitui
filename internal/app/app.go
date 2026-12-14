@@ -58,7 +58,7 @@ type cli struct {
 	Open        openCmd         `cmd:"" default:"withargs" hidden:"" help:"Start the screen"`
 	Ceremony    ceremonyCmd     `cmd:"" help:"Commands of a key ceremony without the screen"`
 	VersionInfo versionCmd      `cmd:"" name:"version" help:"Print the version; with --check, compare it with the latest release"`
-	Upgrade     upgradeCmd      `cmd:"" help:"Install the latest release in place of this executable, after its signature and its digest are verified; the previous one is kept as xpkitui.old"`
+	Upgrade     upgradeCmd      `cmd:"" help:"Install the latest release in place of this executable, or the one of --from and --checksums, after its signature and its digest are verified; the previous one is kept as xpkitui.old"`
 }
 
 // openCmd starts the screen: xpkitui [path].
@@ -208,7 +208,7 @@ func run(cfg config) int {
 		// reads no PIN and no key
 		return runVersion(cfg, flags.VersionInfo)
 	case commandUpgrade:
-		return runUpgrade(cfg)
+		return runUpgrade(cfg, flags.Upgrade)
 	}
 	// core files are disabled before a PIN is read: in a form of the
 	// screen, or by ceremony verify --crypto
