@@ -129,5 +129,20 @@ minisign -V -m "${folder}/checksums.txt" -p "${check_pub}"
 check_as_program "${folder}" "${tag}" "${comment}" "${trusted}"
 
 gh release upload "${tag}" -R "${repo}" --clobber "${folder}/checksums.txt.minisig"
+if [ -n "${trusted}" ]; then
+	# the notes name the key of the checkout, the new one: a download of
+	# this release is checked with the previous one
+	echo "Naming the previous key in the notes of the release"
+	notes="${folder}/notes.md"
+	gh release view "${tag}" -R "${repo}" --json body -q .body |
+		awk -v new="$(tail -n 1 "${pub}")" -v old="$(tail -n 1 "${trusted}")" '{
+			# literal: base64 has + and /
+			while ((i = index($0, new)) > 0) $0 = substr($0, 1, i - 1) old substr($0, i + length(new))
+			print
+		}' >"${notes}"
+	printf '\nThis release carries a new key of the releases, %s; the releases after it are signed with it.\n' \
+		"$(head -n 1 "${pub}" | awk '{ print $NF }')" >>"${notes}"
+	gh release edit "${tag}" -R "${repo}" --notes-file "${notes}"
+fi
 echo "Signed. To publish the release:"
 echo "  gh release edit ${tag} -R ${repo} --draft=false"

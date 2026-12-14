@@ -119,12 +119,15 @@ new pair. In the same change, update the ID of the tests
 
 The first release with the new key is signed with the **previous** one,
 which the binaries that upgrade to it trust. Keep the previous public key
-in a file and give it to the script, which checks the signature with it in
-place of the key of the checkout:
+in a file outside the checkout, which must stay clean, and give it to the
+script. It checks the signature with it in place of the key of the
+checkout, and puts it in the command of the notes of the release, which
+name the new key:
 
 ```
-git show <previous tag>:internal/release/minisign.pub > previous.pub
-scripts/sign-release.sh <tag> <previous secret key> previous.pub
+previous=$(mktemp)
+git show <previous tag>:internal/release/minisign.pub > "${previous}"
+scripts/sign-release.sh <tag> <previous secret key> "${previous}"
 ```
 
 The releases after it are signed with the new key.
