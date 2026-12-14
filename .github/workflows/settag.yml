@@ -65,7 +65,8 @@ jobs:
 
   # A tag made with the token of a workflow starts no workflow, so the
   # release of the tag is called here (release.yml): it builds the
-  # archives and makes a draft release, which a maintainer signs.
+  # archives, signs their checksums and makes a draft release, which a
+  # maintainer publishes.
   release:
     needs: goreleaser
     if: startsWith(needs.goreleaser.outputs.tag, 'v')
@@ -74,3 +75,5 @@ jobs:
     uses: ./.github/workflows/release.yml
     with:
       tag: ${{ needs.goreleaser.outputs.tag }}
+    secrets:
+      XPKITUI_RELEASE_KEY: ${{ secrets.XPKITUI_RELEASE_KEY }}

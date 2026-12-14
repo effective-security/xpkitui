@@ -1,27 +1,34 @@
 name: Release
 
-# A tag v* builds the archives of a release, with the checksum file, and
-# makes a draft release of them. A maintainer signs the checksum file
-# offline and publishes the release (Documentation/release.md). The tag is
-# pushed, or made by settag.yml, which calls this workflow: a tag that a
-# workflow makes with its token starts no workflow. A pull request that
-# changes how a release is built builds the archives and checks them, and
-# publishes nothing.
+# A tag v* builds the archives of a release, with the checksum file, signs
+# the checksum file with the key of the secret XPKITUI_RELEASE_KEY and makes
+# a draft release of them, which a maintainer publishes
+# (Documentation/release.md). The tag is the input of a call from
+# settag.yml, which makes it, or of a run by hand. A pushed tag starts
+# nothing: the commit of a tag may be any commit, and the workflow of a
+# pushed tag is the one of its commit, which would run with the key. A
+# pull request that changes how a release is built, or a run by hand
+# without a tag, builds the archives of a release candidate and checks
+# them, and signs and publishes nothing.
 on:
-  push:
-    tags:
-      - "v*"
   workflow_call:
     inputs:
       tag:
         description: "The tag of the release"
         required: true
         type: string
+    # a secret of the repository, passed by settag.yml; a secret of the
+    # environment "release", where it belongs, takes its place in the job
+    # sign (Documentation/release.md)
+    secrets:
+      XPKITUI_RELEASE_KEY:
+        description: "The secret key of the releases (minisign, no password)"
+        required: false
   workflow_dispatch:
     inputs:
       tag:
-        description: "The tag of the release"
-        required: true
+        description: "The tag of the release; without one, a candidate is built"
+        required: false
         type: string
   pull_request:
     paths:
@@ -34,13 +41,40 @@ on:
 permissions:
   contents: read
 
-# The tag of the release, or nothing for a pull request: the input of a
-# call, or the tag that was pushed.
+# The tag of the release, or nothing for a candidate: the input of a call
+# or of a run by hand.
 env:
-  TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+  TAG: ${{ inputs.tag || '' }}
 
 jobs:
+  # The commit that every job builds and signs: the commit of the tag, or
+  # of the run for a candidate. A tag of a commit that is not in the
+  # history of the commit of the workflow is refused, so that a run on
+  # main signs nothing that was not merged.
+  commit:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # the tag as a tag: checkout takes a bare name for a branch first
+          ref: ${{ env.TAG && format('refs/tags/{0}', env.TAG) || github.sha }}
+          fetch-depth: 0
+
+      - name: Commit
+        id: commit
+        run: |
+          sha=$(git rev-parse HEAD)
+          if [ -n "${TAG}" ] && ! git merge-base --is-ancestor "${sha}" "${GITHUB_SHA}"; then
+            echo "::error::${TAG} is not in the history of ${GITHUB_SHA}, the commit of this run"
+            exit 1
+          fi
+          printf 'sha=%s\n' "${sha}" >> "${GITHUB_OUTPUT}"
+
   build:
+    needs: commit
     # Each archive is built on its own platform, with cgo, so that it has
     # every provider. The oldest runner of a platform: a binary of glibc
     # 2.35 runs on that and newer.
@@ -59,8 +93,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          # the tag as a tag: checkout takes a bare name for a branch first
-          ref: ${{ env.TAG && format('refs/tags/{0}', env.TAG) || github.sha }}
+          ref: ${{ needs.commit.outputs.sha }}
           # the version counts the commits
           fetch-depth: 0
 
@@ -95,14 +128,13 @@ jobs:
           if-no-files-found: error
 
   checksums:
-    needs: build
+    needs: [commit, build]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          # the tag as a tag: checkout takes a bare name for a branch first
-          ref: ${{ env.TAG && format('refs/tags/{0}', env.TAG) || github.sha }}
+          ref: ${{ needs.commit.outputs.sha }}
           # the version counts the commits
           fetch-depth: 0
 
@@ -143,17 +175,34 @@ jobs:
             dist/checksums.txt
           if-no-files-found: error
 
-  draft:
-    if: inputs.tag != '' || github.ref_type == 'tag'
-    needs: checksums
-    runs-on: ubuntu-latest
+  # The only job that has the secret key. It reads, and writes nothing to
+  # the repository: the draft job publishes what it signed. Put the
+  # secret in the environment "release" to limit the refs that reach it.
+  sign:
+    if: inputs.tag != ''
+    needs: [commit, checksums]
+    runs-on: ubuntu-24.04
+    environment: release
     permissions:
-      contents: write
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          ref: ${{ format('refs/tags/{0}', env.TAG) }}
+          ref: ${{ needs.commit.outputs.sha }}
+          # the tag, and the release whose key signs a new one
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Install minisign
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends minisign
+          minisign -v
 
       - name: Download
         uses: actions/download-artifact@v8
@@ -161,19 +210,67 @@ jobs:
           name: release
           path: dist
 
+      # The latest release that was published: the binaries that upgrade
+      # trust its key, which signs a release that brings a new one.
+      - name: Previous release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=$(gh release list -R "${GITHUB_REPOSITORY}" --exclude-drafts \
+            --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
+          echo "the latest release: ${previous:-none}"
+          printf 'PREVIOUS=%s\n' "${previous}" >> "${GITHUB_ENV}"
+
+      # The secret key is written to a file of the runner that only its
+      # user reads, given to the script and removed, whatever the script
+      # does. Nothing prints it. The script checks that the tag is still
+      # the commit that was built.
+      - name: Sign
+        env:
+          RELEASE_SECRET_KEY: ${{ secrets.XPKITUI_RELEASE_KEY }}
+        run: |
+          if [ -z "${RELEASE_SECRET_KEY}" ]; then
+            echo "::error::the secret XPKITUI_RELEASE_KEY is not set"
+            exit 1
+          fi
+          key="${RUNNER_TEMP}/minisign.key"
+          trap 'rm -f "${key}"' EXIT
+          (umask 077 && printf '%s\n' "${RELEASE_SECRET_KEY}" > "${key}")
+          unset RELEASE_SECRET_KEY
+          scripts/sign-release.sh "${TAG}" dist "${key}" ${PREVIOUS:+"${PREVIOUS}"}
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: signature
+          path: |
+            dist/checksums.txt.minisig
+            dist/notes.md
+          if-no-files-found: error
+
+  draft:
+    needs: sign
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the archives
+        uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist
+
+      - name: Download the signature
+        uses: actions/download-artifact@v8
+        with:
+          name: signature
+          path: dist
+
       - name: Draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # the draft is published once checksums.txt.minisig is added
-          {
-            echo "To check a download, with the public key of the releases:"
-            echo
-            echo '```'
-            echo "minisign -Vm checksums.txt -P $(tail -n 1 internal/release/minisign.pub)"
-            echo "sha256sum --ignore-missing -c checksums.txt"
-            echo '```'
-          } > notes.md
-          gh release create "${TAG}" --draft --verify-tag \
-            --title "xpkitui ${TAG}" --notes-file notes.md \
-            dist/*.tar.gz dist/checksums.txt
+          # a maintainer publishes the draft
+          gh release create "${TAG}" -R "${GITHUB_REPOSITORY}" --draft --verify-tag \
+            --title "xpkitui ${TAG}" --notes-file dist/notes.md \
+            dist/*.tar.gz dist/checksums.txt dist/checksums.txt.minisig

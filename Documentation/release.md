@@ -35,9 +35,28 @@ upgrade with it (DESIGN.md, section 13), so a binary trusts the key it
 was built with. A new key therefore needs one release signed with the old
 key that carries the new one.
 
-The secret key never reaches CI. A maintainer keeps it offline, encrypted
-with a password (`minisign -C -s <file>` sets one), and signs each release
-on their own machine.
+The secret key is the secret `XPKITUI_RELEASE_KEY` on GitHub, the file of
+minisign without a password: nothing in CI could type one. Only the job
+`sign` of *Release* reads it, for a tag, and it runs the script of the
+commit it signs. Whoever can choose the workflow or the script that runs
+with the secret can read the key, so:
+
+- Keep it as a secret of the environment `release`, not of the
+  repository: a secret of the repository reaches a workflow of any branch,
+  and a pull request from a branch of the repository can change
+  `release.yml`. A pull request from a fork gets no secret.
+- Let only the branch `main` deploy to `release` (*Settings*,
+  *Environments*, *Deployment branches and tags*), so that only the
+  workflow of `main` reads the key. A run on another branch fails at the
+  job `sign`. Add required reviewers to `release` to approve each
+  signature.
+- *Release* does not start on a pushed tag: the workflow of a pushed tag
+  is the one of its commit, which may be any commit. A tag reaches it as
+  the input of *Set Tag* or of a run by hand on `main`, and the job
+  `commit` refuses a tag whose commit is not in the history of `main`.
+
+Anyone who can run *Set Tag* or *Release* on `main` gets a signed draft of
+a commit of `main`.
 
 ## Checking a download
 
@@ -55,34 +74,38 @@ older checksum file, also signed, has another version there.
 
 1. **Tag.** Run the workflow *Set Tag* (`settag.yml`) on `main`. It tags
    the commit `v0.1.<commits>`, or the tag it is given. Then it calls the
-   workflow *Release* (`release.yml`) for the tag. A tag `v*` pushed with
-   git starts *Release* by itself.
+   workflow *Release* (`release.yml`) for the tag. For a tag pushed with
+   git, run *Release* on `main` with the tag as its input.
 2. **Build.** *Release* builds each archive on its own platform with
    `make release RELEASE_VERSION=<tag>`. The target checks that the binary
    reports the tag. The workflow writes `checksums.txt` and checks it as
-   the program reads it (`TestReleaseDir`). It then makes a **draft**
-   release of the tag with the archives and `checksums.txt`. A draft is
+   the program reads it (`TestReleaseDir`).
+3. **Sign.** The job `sign`, in a checkout of the tag, runs
+   `scripts/sign-release.sh <tag> dist <secret key>` with the key of the
+   secret, written to a file that only the runner reads and removed after.
+   The script refuses a checkout that is not at the tag, so a tag moved
+   since the build, and a secret key that is not the key the tag is
+   signed with. It checks the archives
+   against `checksums.txt`, signs `checksums.txt` with the trusted comment
+   `xpkitui <tag>` and checks the signature twice. The first check is with
+   minisign. The second is as the program does: with the compiled key, and
+   the archives must be the three of the tag (`TestReleaseDir`). It writes
+   the notes of the release, with the command that checks a download.
+4. **Draft.** The job `draft` makes a **draft** release of the tag with
+   the archives, `checksums.txt` and `checksums.txt.minisig`. A draft is
    not seen by those who download releases.
-3. **Sign.** On the machine that has the secret key, in a clean checkout
-   of the tag, with `minisign`, `gh` and Go:
+5. **Publish.** Read what the tag is: the commit of `main` that settag
+   tagged, and the run of *Release* that built and signed the draft. Then
+   `gh release edit <tag> --draft=false`.
 
-   ```
-   git fetch --tags && git checkout <tag>
-   scripts/sign-release.sh <tag> <secret key>
-   ```
-
-   The script refuses a checkout that is not at the tag, or that has
-   changes, and a release that is not a draft. Before you sign, read
-   what the tag is: the commit of `main` that settag tagged, and the run
-   of *Release* that built the draft. Anyone who can push a tag `v*` gets
-   a draft, and the signature vouches for it. The script downloads the
-   draft and checks the archives against `checksums.txt`. It signs
-   `checksums.txt` with the trusted comment `xpkitui <tag>` and checks
-   the signature twice. The first check is with minisign. The second is
-   as the program does: with the compiled key, and the archives must be
-   the three of the tag (`TestReleaseDir`). Then it uploads
-   `checksums.txt.minisig` to the draft.
-4. **Publish.** `gh release edit <tag> --draft=false`.
+The same script signs by hand, if CI cannot: download the artifact
+`release` of the run of the tag (`gh run download <run> --name release
+--dir <folder>`), and in a clean checkout of the tag run
+`scripts/sign-release.sh <tag> <folder> <secret key> <previous release>`,
+where the previous release is the tag of the latest release that was
+published (`gh release list --exclude-drafts --exclude-pre-releases
+--limit 1`), if there is one. Then make the draft with the files of the
+folder and its `notes.md`.
 
 The key of the releases signs nothing but a release: not a candidate, not
 a test. A signature is good for the version its trusted comment names, so
@@ -92,7 +115,8 @@ one over a build that was not reviewed would pass for that release.
 
 A pull request that changes how a release is built (`release.yml`,
 `settag.yml`, the `Makefile`, `internal/release` or the script) runs
-*Release* without a tag. That run builds the three archives of a
+*Release* without a tag, and so does a run of *Release* started by hand
+with no tag. That run builds the three archives of a
 **release candidate** and its checksum file into the artifact `release`,
 with the version of `make version`, and publishes nothing. To check that
 the candidate can be signed and verified, run the script with
@@ -118,16 +142,12 @@ new pair. In the same change, update the ID of the tests
 `testdata/release.minisig` again (`internal/release/testdata/README.md`).
 
 The first release with the new key is signed with the **previous** one,
-which the binaries that upgrade to it trust. Keep the previous public key
-in a file outside the checkout, which must stay clean, and give it to the
-script. It checks the signature with it in place of the key of the
-checkout, and puts it in the command of the notes of the release, which
-name the new key:
-
-```
-previous=$(mktemp)
-git show <previous tag>:internal/release/minisign.pub > "${previous}"
-scripts/sign-release.sh <tag> <previous secret key> "${previous}"
-```
-
-The releases after it are signed with the new key.
+which the binaries that upgrade to it trust: keep the previous secret key
+in `XPKITUI_RELEASE_KEY` until that release is published. The script sees
+that the key of the tag is not the key of the previous release, the latest
+one that was published, refuses any secret key but the previous one,
+checks the signature with the previous public key, and puts it in the
+command of the notes, which name the new key. Then put the new secret key
+in `XPKITUI_RELEASE_KEY`: the releases after it are signed with it. A
+draft that is thrown away is not a release, so the next tag is signed
+with the previous key again.

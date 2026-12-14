@@ -53,7 +53,7 @@ packages.
 | `internal/version/`                                                         | Build version                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | no                 |
 | `internal/testenv/`                                                         | Gate for tests that need an external fixture                                                                                                                                                                                                                                                                                                                                                                                                                                                            | no                 |
 | `scripts/check-imports.sh`                                                  | The import rules, run by `make lint`                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |                    |
-| `scripts/sign-release.sh`, `.github/workflows/release.yml`                  | The archives of a release, built by CI, and their signature, made by a maintainer offline (`Documentation/release.md`)                                                                                                                                                                                                                                                                                                                                                                                  |                    |
+| `scripts/sign-release.sh`, `.github/workflows/release.yml`                  | The archives of a release and their signature, made by CI with the secret key of a secret (`Documentation/release.md`)                                                                                                                                                                                                                                                                                                                                                                                  |                    |
 | `scripts/config-softhsm.sh`, `scripts/fixture-lib.sh`, `docker-compose.yml` | The fixtures of the gated tests: SoftHSM with a token, two local-kms containers, apart from those of `xpki`                                                                                                                                                                                                                                                                                                                                                                                                                         |                    |
 | `etc/dev/` | The examples of the development PKI, which the end-to-end tests run: provider configurations of the fixtures (`crypto/`), a CA configuration and CSR profiles (`certs/`), a ceremony plan with a comment on each field (`ceremony/`); how to test locally (`README.md`) | |
 
@@ -2783,8 +2783,9 @@ upgrade with it (DESIGN.md, section 13).
   `XPKITUI_RELEASE_DIR`. With `XPKITUI_RELEASE_VERSION` the archives must
   be the three of the version, with `XPKITUI_RELEASE_SIGNED` the
   signature must verify with that trusted comment, and with
-  `XPKITUI_RELEASE_KEY` it verifies with that public key in place of the
-  compiled one (a candidate). The workflow of a release runs it on the
+  `XPKITUI_RELEASE_PUBKEY` it verifies with that public key in place of the
+  compiled one (a candidate, or the release that brings a new key, which
+  the previous key signs). The workflow of a release runs it on the
   checksum file it writes, and `scripts/sign-release.sh` on what it signs.
 - `testdata/` was made with minisign 0.12 (`testdata/README.md`): a key
   of the tests with signatures in both formats, and a signature made with
@@ -2896,12 +2897,19 @@ of the coverage total (`COVERAGE_EXCLUSIONS`). `settag.yml` tags a version
 that is given by hand: the tag is checked as a name before it is used and
 reaches the shell only through the environment. It then calls
 `release.yml`, since a tag that a workflow makes starts no workflow.
-`release.yml` runs for a tag `v*` (pushed, or the input of a call): it
-builds the archives of linux/amd64 and linux/arm64 on Ubuntu 22.04 and
-of darwin/arm64 on macOS 15, writes `checksums.txt`, runs
-`TestReleaseDir` on them and makes a draft release. A maintainer signs it
-with `scripts/sign-release.sh` and publishes it. A pull request that
-changes how a release is built runs it without a tag: it builds a release
-candidate into the artifact `release` and publishes nothing; `sign-release.sh
---candidate` signs it with a key it makes and throws away, never with the
-key of the releases.
+`release.yml` runs for a tag `v*`, the input of a call or of a run by
+hand; a pushed tag starts nothing, since its workflow would be the one of
+its commit. The job `commit` resolves the tag once, refuses a commit that
+is not in the history of the commit of the run, and every job builds that
+commit: the archives of linux/amd64 and linux/arm64 on Ubuntu 22.04 and of
+darwin/arm64 on macOS 15, then `checksums.txt` and `TestReleaseDir` on
+them. Its job `sign`, the only one that reads the secret
+`XPKITUI_RELEASE_KEY` (environment `release`, contents read), signs
+`checksums.txt` with `scripts/sign-release.sh`, which refuses a checkout
+that is not at the tag and a secret key that is not the key of the tag,
+or of the latest published release when the tag brings a new key. The job `draft` makes a draft release of
+the signed files, which a maintainer publishes. A pull request that
+changes how a release is built, or a run by hand without a tag, builds a
+release candidate into the artifact `release` and signs and publishes
+nothing; `sign-release.sh --candidate` signs it with a key it makes and
+throws away, never with the key of the releases.

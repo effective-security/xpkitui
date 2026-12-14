@@ -23,8 +23,9 @@ const (
 	releaseSignedEnv = "XPKITUI_RELEASE_SIGNED"
 	// releaseKeyEnv is the path of a public key that checks the
 	// signature in place of the compiled one: the key a release candidate
-	// is signed with, which is never the key of the releases.
-	releaseKeyEnv  = "XPKITUI_RELEASE_KEY"
+	// is signed with, which is never the key of the releases, or the
+	// previous key, which signs the release that brings a new one.
+	releaseKeyEnv  = "XPKITUI_RELEASE_PUBKEY"
 	archivePattern = "*.tar.gz"
 	archivePrefix  = "xpkitui_"
 	archiveSuffix  = ".tar.gz"
