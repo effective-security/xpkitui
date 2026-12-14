@@ -90,6 +90,13 @@ func (f Frame) View() string {
 	return strings.Join(lines, "\n")
 }
 
+// CutMark ends a text that is cut to fit its room. It is a character of
+// ASCII, so that a terminal without Unicode draws it.
+const CutMark = "~"
+
+// headerCut ends the context of the header where it is cut.
+const headerCut = CutMark
+
 // header puts the title on the left, the status on the right and the
 // context between them.
 func (f Frame) header() string {
@@ -98,7 +105,9 @@ func (f Frame) header() string {
 	room := f.Width - lipgloss.Width(left) - lipgloss.Width(right)
 	middle := "   " + f.Context
 	if room < lipgloss.Width(middle) {
-		middle = fit(middle, max(room, 0))
+		// a context that is cut ends with a mark and a space, so that it
+		// does not run into the status
+		middle = fit(ansi.Truncate(middle, max(room-1, 0), headerCut), max(room, 0))
 	}
 	gap := max(room-lipgloss.Width(middle), 0)
 	return fit(left+middle+strings.Repeat(" ", gap)+right, f.Width)

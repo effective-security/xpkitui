@@ -227,7 +227,11 @@ func runSteps(list ...sessionStep) []step {
 	}
 	return append(steps,
 		step{until: shows("enter closes and seals the session"), keys: keyEnter},
-		step{until: shows("The session is sealed: closed"), keys: keyCtrlC},
+		// The header loses the marker of the session with a message that
+		// comes after the sealed page is drawn, and ctrl+c asks while it
+		// has one: the second press quits then, and is not read when the
+		// first did.
+		step{until: shows("The session is sealed: closed"), keys: keyCtrlC + keyCtrlC},
 	)
 }
 

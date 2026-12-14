@@ -93,7 +93,7 @@ func (t Tree) View(width, height int) string {
 		if i == t.Cursor {
 			cursor = treeCursor
 		}
-		line := ansi.Truncate(" "+cursor+" "+branches[i]+SanitizeLine(t.Nodes[i].Label), max(width, 0), "~")
+		line := ansi.Truncate(" "+cursor+" "+branches[i]+SanitizeLine(t.Nodes[i].Label), max(width, 0), CutMark)
 		if i == t.Cursor {
 			line = t.Theme.Title.Render(line)
 		}

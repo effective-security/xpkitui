@@ -1,7 +1,10 @@
 # Design documents
 
-The three documents were accepted on 2026-12-08. Implementation has started;
-[PLAN.md](../../PLAN.md) says which parts exist.
+The three documents were accepted on 2026-12-08 and describe the program
+of release 1 as it was built; each says at its top what is not built.
+[PLAN.md](../../PLAN.md) has the order of the work and how each part was
+verified, and the [operator guide](../operator-guide.md) is the ceremony
+from the keyboard.
 
 | Document                     | Content                                                                                                                                                  |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |

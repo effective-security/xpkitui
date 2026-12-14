@@ -171,6 +171,9 @@ func TestDescribeContent(t *testing.T) {
 		{"csr profile, json", []byte(`{"common_name": "ca", "key": {"algo": "RSA", "size": 4096}}`), CSRProfile, "CN=ca, key RSA 4096"},
 		{"csr profile without a common name", []byte("names: [{o: x}]\nkey: {algo: ML-DSA, size: 65}\n"), CSRProfile, "key ML-DSA 65"},
 		{"plan", []byte(planYAML), Plan, "trusty-root-2026, 2 requests, 1 signing"},
+		// a plan of the template "root" has a root and nothing else
+		{"plan, a root only", []byte("version: 1\nname: r\nroots:\n  - id: root\n"), Plan, "r, 1 root"},
+		{"plan, all kinds", []byte("version: 1\nname: t\nroots: [{id: root}]\nrequests: [{id: l1}]\nsignings: [{id: l1}]\nbundles: [{id: b}]\n"), Plan, "t, 1 root, 1 request, 1 signing, 1 bundle"},
 
 		{"certificate pem", pemOf("CERTIFICATE", fx.root), Certificate, "CN=Test Root CA,O=example, CA, expires 2046-12-08"},
 		{"certificate der", fx.root, Certificate, "CN=Test Root CA,O=example, CA, expires 2046-12-08"},

@@ -147,7 +147,7 @@ func (m Model) previewView(width, height int) string {
 			break
 		}
 		// the text was sanitized when it was read
-		lines = append(lines, " "+ansi.Truncate(line, room, "~"))
+		lines = append(lines, " "+ansi.Truncate(line, room, kit.CutMark))
 	}
 	return strings.Join(lines, "\n")
 }

@@ -697,6 +697,62 @@ func TestOperationQuit(t *testing.T) {
 	assert.Equal(t, tea.QuitMsg{}, cmd(), "nothing runs: one press quits")
 }
 
+// TestSessionQuit: while a session is open the first ctrl+c asks, as
+// while an operation runs; a rehearsal and a sealed session do not.
+func TestSessionQuit(t *testing.T) {
+	t.Parallel()
+	for _, marker := range []string{kit.MarkerRequest, kit.MarkerSigning} {
+		m := tuitest.Drive(t, newModel("one"), tuitest.Small,
+			kit.SessionMsg{Marker: marker, Name: "plan", Step: "step 1 of 2", Seq: 1})
+		m, cmd := m.Update(tuitest.Key("ctrl+c"))
+		assert.Nil(t, cmd, marker)
+		assert.Equal(t, " A session is open. Press ctrl+c again to quit: the session can be resumed.", footer(m), marker)
+		assert.LessOrEqual(t, len(footer(m)), tuitest.Small.Width, "the notice is one line at 80 columns")
+
+		// another key takes the question back
+		m = tuitest.Drive(t, m, tuitest.Key("a"))
+		assert.NotContains(t, footer(m), "session is open")
+		m, cmd = m.Update(tuitest.Key("ctrl+c"))
+		assert.Nil(t, cmd, marker)
+		_, cmd = m.Update(tuitest.Key("ctrl+c"))
+		require.NotNil(t, cmd, marker)
+		assert.Equal(t, tea.QuitMsg{}, cmd(), marker)
+	}
+
+	// an operation that starts after the question is asked about again,
+	// and the second press cancels it
+	m := tuitest.Drive(t, newModel("one"), tuitest.Small,
+		kit.SessionMsg{Marker: kit.MarkerRequest, Name: "plan", Seq: 1})
+	m, cmd := m.Update(tuitest.Key("ctrl+c"))
+	assert.Nil(t, cmd)
+	op, runs := waiting("Run the step", nil)
+	m, cmd = m.Update(kit.StartOperationMsg{Operation: op})
+	done := background(cmd)
+	ctx := <-runs
+	m, cmd = m.Update(tuitest.Key("ctrl+c"))
+	assert.Nil(t, cmd, "the question was about the session, not the operation")
+	assert.Equal(t, " Run the step is running. Press ctrl+c again to cancel it and quit.", footer(m))
+	require.NoError(t, ctx.Err())
+	_, cmd = m.Update(tuitest.Key("ctrl+c"))
+	require.NotNil(t, cmd)
+	assert.Equal(t, tea.QuitMsg{}, cmd())
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
+	<-done
+
+	// a rehearsal, and a session that was sealed or aborted, which leaves
+	// no marker: one press quits
+	for _, msg := range []kit.SessionMsg{
+		{Marker: kit.MarkerRehearsal, Name: "plan", Seq: 1},
+		{Seq: 2},
+	} {
+		m := tuitest.Drive(t, newModel("one"), tuitest.Small,
+			kit.SessionMsg{Marker: kit.MarkerRequest, Name: "plan", Seq: 1}, msg)
+		_, cmd := m.Update(tuitest.Key("ctrl+c"))
+		require.NotNil(t, cmd, msg.Marker)
+		assert.Equal(t, tea.QuitMsg{}, cmd(), msg.Marker)
+	}
+}
+
 func TestOperationEndsWithTheProgram(t *testing.T) {
 	t.Parallel()
 	program, stop := context.WithCancel(context.Background())

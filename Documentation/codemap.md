@@ -96,6 +96,7 @@ the parity test of `ops`, a `_test.go` file.
 | Core files disabled                                                                                                                                         | `internal/app/harden_unix.go`                                                                              | `disableCoreDumps`                                                                                                                                                                                                                               |
 | The variables with which Bubble Tea writes what is typed (`TEA_TRACE`) or a panic (`TEA_DEBUG`) to a file, removed on start | `internal/app/trace.go` | `traceEnv`, `dropTraceEnv`, `traceNotice`, `untraced`, `config.untraced` |
 | What the security review of release 1 checked, its findings and decisions | `Documentation/security-review.md` | M7.2 |
+| How an operator runs a ceremony: what to prepare, the keys of each session, what to do on a failure, a practice run on SoftHSM | `Documentation/operator-guide.md` | M7.4; it names keys and texts of the Ceremony workspace, so a change of them changes it |
 | Loading the state at start                                                                                                                                  | `internal/app/app.go`                                                                                      | `openState`                                                                                                                                                                                                                                      |
 | The log and the streams of a session: the lines of the run in its folder too, while it is attached | `internal/app/session_log.go` | `tee`, `sessionLog.attach`, `sessionLog.close` |
 | Where the log goes at start and end                                                                                                                         | `internal/app/logs.go`                                                                                     | `startLog`, `runLog`, `parseLevel`, `logger`                                                                                                                                                                                                     |
@@ -410,8 +411,10 @@ that runs; a workspace owns everything else.
   root model does not take `esc` away from a workspace.
 - A panic in `Run` does not end the program: it is logged with its trace,
   shown in the footer, and given to the workspace as `Failed(err)`.
-- `ctrl+c` while an operation runs asks first; the second press ends the
-  context and quits without waiting for the operation.
+- `ctrl+c` while an operation runs, or while the header has the marker of
+  a request or a signing session, asks first (`Model.quitQuestion`); the
+  second press ends the context of the operation and quits without
+  waiting for it. A session that is left open is resumed later.
 - `run` logs `started` and `returned` with the time it took. It cannot log
   the outcome: the result is a message only its workspace understands.
 - The header has the marker of a session (`kit.SessionMsg`: REQUEST,
@@ -448,7 +451,7 @@ that runs; a workspace owns everything else.
   given to the workspace.
 - While the open workspace is a `kit.Typist` that is typing, `?` is text
   and goes to the workspace; `f1` still opens the list.
-- `ctrl+c` quits when nothing runs.
+- `ctrl+c` quits when nothing runs and no session is open.
 - **Moving between workspaces** (`Model.asked`). `tab` and `shift+tab` open
   the next and the previous workspace, and after the last comes the first.
   A digit opens the workspace at that place on the bar, which shows the
@@ -625,6 +628,11 @@ the new key.
   locked `store` (`values.go`), given to huh through `accessor`, and the
   function gets a copy. huh calls it again when the number of changes of
   the other fields (`store.changes`) is another one.
+- **Why a field cannot be left** (`Field.Validate`, sanitized when the
+  field validates) is drawn by `View` in the third line of its head
+  (`problemLine`), cut to the width: huh draws it below its fields, where a
+  page that fills the body has no room, so the form of huh is made
+  `WithShowErrors(false)` (`TestReasonOnAFullPage`).
 - **What is typed.** A key or a paste passes `kit.Typed` before a field
   gets it, and the start value of a field too. `ctrl+v` reaches no field:
   the text input of Bubbles would run a program to read the clipboard of
@@ -2148,7 +2156,12 @@ Bubble Tea.
   with. A key in plain of an issuer is read in place
   after `core.checkPlainKey`, as a step reads it (`core.plainKeys` moved
   to the core for it). The runner of a plan without network is offline
-  (`ops.Options.Offline`), and the check `network` asks it.
+  (`ops.Options.Offline`), and the check `network` asks it. The check
+  `labels` (`core.labelsInUse`) lists the keys that have a planned label
+  for the operator to acknowledge; a resumed session leaves out its own
+  keys, each once, by provider, ID and label together
+  (`TestResumeLabelsOfOthers`), so that a key that was there before is
+  still asked about.
 - `Decide(step, prompt, answer)` records a decision of the operator
   between the steps (`evidence.Decision`); a session that ended refuses it
   (`ErrEnded`). The screen gives texts of the program only.
@@ -2340,8 +2353,10 @@ M5.4) writes it, and `Verify` checks a session that is sealed (M5.8).
 - **Verify** (`verify.go`). `Verify(ctx, VerifyOptions)` checks sealed
   sessions without a provider and returns a `Verified` for each folder:
   the `Seal` as the files have it, the `Findings` (a check of the
-  `Verify*` constants and the problem) and `Notes` of what was not
-  checked. What cannot be read is a finding, not an error. The session
+  `Verify*` constants and the problem), `Notes` of what was not
+  checked, `KeysChecked` when the keys were read back, and `KeysRead`, the
+  keys read back that are the keys of their results, which
+  `ceremony verify --crypto` prints, 0 included. What cannot be read is a finding, not an error. The session
   is rebuilt from its transcript as a `Session` that writes nothing
   (`openVerifier`), so the checks use the code of the seal: `files`,
   `planNow`, `anchoredAt` (every anchor, not the last one), `manifest`,

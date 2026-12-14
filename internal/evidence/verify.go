@@ -99,6 +99,12 @@ type Verified struct {
 	Findings []Finding
 	// Notes say what was not checked, and why.
 	Notes []string
+	// KeysChecked reports that the keys were read back from their
+	// providers (VerifyOptions.PublicKey was given).
+	KeysChecked bool
+	// KeysRead is the number of keys that were read back from their
+	// providers and are the keys of their results.
+	KeysRead int
 }
 
 // OK reports a session that verifies.
@@ -934,6 +940,7 @@ func (v *verifier) checkKeys(ctx context.Context, opts VerifyOptions) {
 		v.out.note("the keys were not read back from their providers")
 		return
 	}
+	v.out.KeysChecked = true
 	for _, step := range v.s.opts.Steps {
 		f, ok := v.s.finished(step)
 		if !ok || f.SHA256 == "" {
@@ -957,7 +964,9 @@ func (v *verifier) checkKeys(ctx context.Context, opts VerifyOptions) {
 		}
 		if !result.isKeyOf(pub) {
 			v.out.fail(VerifyKeys, "the key of the step %s in its provider is not the key of %s", step, result.file)
+			continue
 		}
+		v.out.KeysRead++
 	}
 }
 

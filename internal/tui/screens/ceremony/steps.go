@@ -385,8 +385,8 @@ func (m Model) ranStep(msg ranStepMsg) (Model, tea.Cmd) {
 
 // stepKeyPressed handles a key of the review of a step.
 func (m Model) stepKeyPressed(press tea.KeyPressMsg) (Model, tea.Cmd) {
-	if m.scrolledPage(press, len(m.reviewBody(m.width)), m.reviewRoom(m.width, m.height)) {
-		return m, nil
+	if moved, ok := m.scrolledPage(press, len(m.reviewBody(m.width)), m.reviewRoom(m.width, m.height)); ok {
+		return moved, nil
 	}
 	r := m.start.steps.review
 	if r.Request() == nil {
@@ -410,8 +410,8 @@ func (m Model) stepKeyPressed(press tea.KeyPressMsg) (Model, tea.Cmd) {
 
 // resultKey handles a key of the result of a step.
 func (m Model) resultKey(press tea.KeyPressMsg) (Model, tea.Cmd) {
-	if m.scrolledPage(press, len(m.resultBody(m.width)), m.resultRoom(m.height)) {
-		return m, nil
+	if moved, ok := m.scrolledPage(press, len(m.resultBody(m.width)), m.resultRoom(m.height)); ok {
+		return moved, nil
 	}
 	if m, cmd, ok := m.failureKey(press); ok {
 		return m, cmd
@@ -429,8 +429,10 @@ func (m Model) resultKey(press tea.KeyPressMsg) (Model, tea.Cmd) {
 }
 
 // scrolledPage moves a page of a step that has total lines in a window of
-// room lines; false for a key that does not scroll.
-func (m Model) scrolledPage(press tea.KeyPressMsg, total, room int) bool {
+// room lines, and returns the model that has moved; false for a key that
+// does not scroll. (It returned only the bool from M6.4 to M7.4, and the
+// page did not move: found by the walk-through of the operator guide.)
+func (m Model) scrolledPage(press tea.KeyPressMsg, total, room int) (Model, bool) {
 	top := m.start.scroll
 	switch press.String() {
 	case "up":
@@ -442,10 +444,10 @@ func (m Model) scrolledPage(press tea.KeyPressMsg, total, room int) bool {
 	case "pgdown":
 		top += room
 	default:
-		return false
+		return m, false
 	}
 	m.start.scroll = max(min(top, total-room), 0)
-	return true
+	return m, true
 }
 
 // waitLog returns the command that delivers the lines of the log after

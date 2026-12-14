@@ -295,7 +295,7 @@ func (m Model) head(width int) string {
 	const label = " Log file  "
 	switch {
 	case m.failure != "":
-		return " " + m.theme.Error.Render(ansi.Truncate("The log file is not written: "+kit.SanitizeLine(m.failure), max(width-2, 0), "~"))
+		return " " + m.theme.Error.Render(ansi.Truncate("The log file is not written: "+kit.SanitizeLine(m.failure), max(width-2, 0), kit.CutMark))
 	case m.opts.Dir == "":
 		return " " + m.theme.Muted.Render("The log of this run is kept in memory only.")
 	}
@@ -347,7 +347,7 @@ func Row(theme kit.Theme, e logcapture.Entry, selected bool, width int) string {
 		// not a level of xlog
 		level = "?"
 	}
-	pkg := ansi.Truncate(kit.SanitizeLine(e.Package), packageWidth, "~")
+	pkg := ansi.Truncate(kit.SanitizeLine(e.Package), packageWidth, kit.CutMark)
 	pkg += strings.Repeat(" ", packageWidth-ansi.StringWidth(pkg))
 
 	parts := make([]string, 0, len(e.Fields)+1)
@@ -357,7 +357,7 @@ func Row(theme kit.Theme, e logcapture.Entry, selected bool, width int) string {
 	for _, f := range ordered(e.Fields) {
 		parts = append(parts, kit.SanitizeLine(f.Key)+"="+kit.SanitizeLine(f.Value))
 	}
-	text := ansi.Truncate(" "+cursor+" "+clock(e.Time)+" "+level+" "+pkg+" "+strings.Join(parts, " "), width, "~")
+	text := ansi.Truncate(" "+cursor+" "+clock(e.Time)+" "+level+" "+pkg+" "+strings.Join(parts, " "), width, kit.CutMark)
 	switch {
 	case selected:
 		return theme.Title.Render(text)
@@ -427,7 +427,7 @@ func (m Model) recordView(e logcapture.Entry, width, height int) string {
 		if f.Value == "" {
 			continue
 		}
-		name := ansi.Truncate(kit.SanitizeLine(f.Key), labelWidth, "~")
+		name := ansi.Truncate(kit.SanitizeLine(f.Key), labelWidth, kit.CutMark)
 		name += strings.Repeat(" ", labelWidth-ansi.StringWidth(name))
 		for i, part := range strings.Split(ansi.Wrap(kit.SanitizeLine(f.Value), room, " ,/:"), "\n") {
 			if i > 0 {

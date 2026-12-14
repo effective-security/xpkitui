@@ -153,7 +153,7 @@ func (m Model) preflightSpec() form.Spec {
 		}
 		questions = append(questions, form.Field{
 			Key:     labelsField,
-			Title:   fmt.Sprintf("%d keys have a label a step gives", n),
+			Title:   labelsTitle(n),
 			Hint:    kit.SanitizeLine(listText(texts)),
 			Kind:    form.Choice,
 			Value:   kept(labelsField),
@@ -438,4 +438,13 @@ func (m Model) checksKeys() []key.Binding {
 	}
 	keys = append(keys, m.failureKeys()...)
 	return append(keys, toPlanKey, scrollKey)
+}
+
+// labelsTitle is the question about the keys that have a label of a step:
+// "1 key has", "2 keys have".
+func labelsTitle(n int) string {
+	if n == 1 {
+		return "1 key has a label a step gives"
+	}
+	return fmt.Sprintf("%d keys have a label a step gives", n)
 }

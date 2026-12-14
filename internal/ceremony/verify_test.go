@@ -60,6 +60,9 @@ func TestVerifyCeremony(t *testing.T) {
 	assert.Equal(t, signSeal, list[1].Seal)
 	assert.Empty(t, list[0].Notes)
 	assert.Empty(t, list[1].Notes)
+	assert.True(t, list[0].KeysChecked)
+	assert.Equal(t, 3, list[0].KeysRead, "the root and the two requests")
+	assert.Equal(t, 2, list[1].KeysRead, "the two certificates")
 
 	// without the request session, the link is not checked
 	list = verified(t, evidence.VerifyOptions{Dirs: []string{sign.Dir()}})
@@ -68,6 +71,7 @@ func TestVerifyCeremony(t *testing.T) {
 		"the input " + filepath.Base(req.Dir()) + " was not given: its link is not checked",
 		"the keys were not read back from their providers",
 	}, list[0].Notes)
+	assert.False(t, list[0].KeysChecked)
 
 	// a key that is not the one of the result
 	other := func(ctx context.Context, key evidence.Key) (crypto.PublicKey, error) {
@@ -82,6 +86,7 @@ func TestVerifyCeremony(t *testing.T) {
 		{Check: evidence.VerifyKeys, Problem: "the key of the step root in its provider is not the key of out/t_root.pem"},
 		{Check: evidence.VerifyKeys, Problem: "the key of the step l2 in its provider is not the key of out/t_l2.csr"},
 	}, found.Findings)
+	assert.Equal(t, 1, found.KeysRead, "only l1 is the key of its result")
 
 	// a key that its provider does not have
 	gone := func(context.Context, evidence.Key) (crypto.PublicKey, error) {
@@ -114,6 +119,9 @@ func TestVerifyInMemory(t *testing.T) {
 		PublicKey: PublicKeys(e.providers),
 	})
 	assert.Contains(t, list[1].Notes, "the key of the step root has no URI: it is not read back")
+	// the keys were checked, and none could be read back
+	assert.True(t, list[1].KeysChecked)
+	assert.Zero(t, list[1].KeysRead)
 }
 
 // TestVerifyExternalIssuer verifies a signing session whose chain ends at

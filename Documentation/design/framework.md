@@ -397,8 +397,12 @@ By package, with its own tests: `internal/tui` 99.0%, `kit` 97.4%, `form`
 browser. The screen packages (`internal/tui/...`) are 6825 lines without
 tests, of which Providers is 892 and Keys 1551.
 
-**Still not verified.** The terminals of the compatibility pass (M7), with
-the keys of the workspaces on each.
+**Verified since.** The compatibility pass (PLAN.md, M7.1, 2026-12-13)
+ran the program in tmux and GNU screen at 80 by 24 with every key, and put
+the bytes of `xterm-256color`, the Linux console and a `vt220` through its
+input; the console and the `vt220` needed a rewrite of some keys before
+Bubble Tea reads them. [terminals.md](../terminals.md) has the matrix and
+what was not run: a real console, a real VT220, macOS Terminal.
 
 ## Action items
 
@@ -406,4 +410,5 @@ the keys of the workspaces on each.
 2. [x] Add the modules at the versions above; add the `charm` dependabot group.
 3. [x] Build `internal/tui/kit`, `internal/tui/form` and `internal/tuitest`
        in M1 and check the coverage of the first screen against the gate.
-4. [ ] Run the terminal compatibility pass before the first release.
+4. [x] Run the terminal compatibility pass before the first release
+       (M7.1, [terminals.md](../terminals.md)).

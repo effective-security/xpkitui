@@ -430,7 +430,7 @@ func resolvePath(dir, typed string) string {
 	sep := string(filepath.Separator)
 	if typed == "~" || strings.HasPrefix(typed, "~"+sep) {
 		if home, err := os.UserHomeDir(); err == nil {
-			typed = filepath.Join(home, strings.TrimPrefix(typed, "~"))
+			typed = filepath.Join(home, strings.TrimPrefix(typed, CutMark))
 		}
 	}
 	if !filepath.IsAbs(typed) {
@@ -734,10 +734,10 @@ func (b Browser) row(e browserEntry, selected bool, nameWidth, width int) string
 	if e.dir {
 		name += "/"
 	}
-	name = fit(ansi.Truncate(name, nameWidth, "~"), nameWidth)
+	name = fit(ansi.Truncate(name, nameWidth, CutMark), nameWidth)
 	kind := fit(ansi.Truncate(e.info.Kind, browserKindWidth, ""), browserKindWidth)
 	room := max(width-4-nameWidth-1-browserKindWidth-2, 0)
-	summary := ansi.Truncate(SanitizeLine(e.info.Summary), room, "~")
+	summary := ansi.Truncate(SanitizeLine(e.info.Summary), room, CutMark)
 
 	text := ansi.Truncate(" "+cursor+mark+" "+name+" "+kind+" "+summary, width, "")
 	switch {

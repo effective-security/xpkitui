@@ -15,7 +15,7 @@ const (
 	// of the line.
 	tableMinWidth = 4
 	// tableCut marks a cell that was cut.
-	tableCut = "~"
+	tableCut = CutMark
 )
 
 // Column is one column of a Table.
