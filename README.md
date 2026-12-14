@@ -33,9 +33,9 @@ names, and the digest of the archive. The previous executable is kept as
 `xpkitui.old`. On a machine without a network, bring the archive of the
 platform, with the name it was downloaded with, and `checksums.txt` with
 `checksums.txt.minisig` next to it, and run `xpkitui upgrade --from
-<archive> --checksums <checksums.txt>`. It installs the release the
-signed checksum file names when it is newer than the build: check that
-it is the latest release before you bring it.
+<archive> --checksums <checksums.txt>`. It installs the release that is
+named in the signed checksum file, when that release is newer than the
+build: check that it is the latest release before you bring it.
 
 With Go, at the version of `go.mod`, and a C compiler for the PKCS#11
 provider:

@@ -72,11 +72,13 @@ const (
 )
 
 var (
-	// ErrUpToDate is a build that is the latest release: there is nothing
-	// to install.
+	// ErrUpToDate is a build that is the release to install, the latest
+	// one or the one the files of an upgrade without a network name:
+	// there is nothing to install.
 	ErrUpToDate = errors.New("this build is the release")
-	// ErrOlder is a latest release that is older than the build: an
-	// upgrade does not go back.
+	// ErrOlder is a release to install, the latest one or the one the
+	// files of an upgrade without a network name, that is older than the
+	// build: an upgrade does not go back.
 	ErrOlder = errors.New("the release is older than this build")
 	// ErrNoArchive is a release without the archive of the platform, or
 	// without its checksum file or signature.
