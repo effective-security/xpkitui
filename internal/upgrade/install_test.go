@@ -496,3 +496,34 @@ func TestNewInstaller(t *testing.T) {
 	assert.Equal(t, key.ID(), in.Key.ID(), "the key of the releases")
 	assert.Equal(t, "xpkitui_v0.1.40_linux_amd64.tar.gz", ArchiveName("v0.1.40", "linux_amd64"))
 }
+
+// TestUpgradeManual checks the refusals that leave the install to the
+// operator: they name the release, its archive and the executable, and
+// nothing is downloaded.
+func TestUpgradeManual(t *testing.T) {
+	t.Parallel()
+	s := upgradetest.NewSigner(t)
+	files := upgradetest.Release(t, s, newVersion, newBinary, platform)
+	srv, c := serve(t, newVersion, files)
+	path := executable(t)
+	in := installer(path, s)
+	for build, want := range map[string]error{
+		"v0.1.41": ErrOlder,
+		"devel":   ErrNotRelease,
+	} {
+		_, err := in.Upgrade(context.Background(), c, build)
+		var m *Manual
+		require.ErrorAs(t, err, &m, build)
+		assert.ErrorIs(t, err, want, build)
+		assert.Equal(t, newVersion, m.Release)
+		assert.Equal(t, upgradetest.ArchiveName(newVersion, platform), m.Archive)
+		assert.Equal(t, "xpkitui_v0.1.40_linux_amd64/xpkitui", m.Binary())
+		assert.Equal(t, path, m.Path)
+	}
+	// the build itself is no refusal
+	_, err := in.Upgrade(context.Background(), c, newVersion)
+	var m *Manual
+	assert.False(t, errors.As(err, &m))
+	assert.Zero(t, srv.Downloads.Load(), "nothing is downloaded")
+	assertUntouched(t, path)
+}

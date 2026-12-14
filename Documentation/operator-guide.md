@@ -111,7 +111,12 @@ resumed by the same executable.
    file and the archive with the name it was downloaded with, and run
    `xpkitui upgrade --from <archive> --checksums <checksums.txt>`, which
    makes the same checks but one: nothing tells it the latest release.
-   Check that the release it prints is the one of step 1.
+   Check that the release it prints is the one of step 1. The upgrade
+   refuses while a session that this executable opened is not sealed,
+   and names it: resume it and close or abort it first. Where the folder
+   of the executable cannot be written, as by an install of root, or the
+   build is newer than the release, it prints the steps of an install by
+   hand: steps 1 to 3, and the binary put in place of the executable.
    Close or abort every session first: a session is resumed only by the
    executable that opened it.
 

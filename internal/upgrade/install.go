@@ -86,6 +86,10 @@ var (
 	// ErrWrongRelease is a checksum file signed for another version: an
 	// older one, also signed, or a candidate.
 	ErrWrongRelease = errors.New("the signature is of another release")
+	// ErrNotWritable is a folder of the executable in which the upgrade
+	// cannot write: an executable installed by a package manager, or by
+	// another user. The upgrade is left to the operator (Manual).
+	ErrNotWritable = errors.New("the folder of the executable cannot be written")
 	// ErrWrongArchive is an archive of an offline upgrade that is not the
 	// one of the release of its checksum file for the platform.
 	ErrWrongArchive = errors.New("not the archive of the release for this machine")
@@ -180,7 +184,9 @@ func (in *Installer) report(line string) {
 // and its signature and verifies them, then downloads the archive of the
 // platform, verifies its digest, and replaces the executable. A release
 // that is the build is ErrUpToDate, an older one ErrOlder, and a build
-// without a version ErrNotRelease: nothing is downloaded then.
+// without a version ErrNotRelease: nothing is downloaded then; the last
+// two are a Manual, as a folder of the executable that cannot be written
+// (ErrNotWritable), which is found before a download.
 func (in *Installer) Upgrade(ctx context.Context, c *Client, build string) (*Result, error) {
 	defer c.http.CloseIdleConnections()
 	// the executable that runs: another upgrade may replace it meanwhile
@@ -193,7 +199,10 @@ func (in *Installer) Upgrade(ctx context.Context, c *Client, build string) (*Res
 		return nil, err
 	}
 	if err := newer(build, rel.Version); err != nil {
-		return nil, err
+		return nil, in.manual(err, rel.Version)
+	}
+	if err := in.writable(); err != nil {
+		return nil, in.manual(err, rel.Version)
 	}
 
 	name := ArchiveName(rel.Version, in.Platform)
