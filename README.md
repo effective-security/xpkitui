@@ -26,6 +26,12 @@ arguments. The trusted comment minisign prints names the version. There are arch
 for linux/amd64 and linux/arm64 (glibc 2.35 or newer) and darwin/arm64;
 [Documentation/release.md](Documentation/release.md) has the details.
 
+Once installed, `xpkitui upgrade` installs a newer release in place of
+the executable, with the same checks: the signature of `checksums.txt`
+with the key compiled into the program, the version its trusted comment
+names, and the digest of the archive. The previous executable is kept as
+`xpkitui.old`.
+
 With Go, at the version of `go.mod`, and a C compiler for the PKCS#11
 provider:
 
@@ -208,6 +214,7 @@ bin/xpkitui <path>     # start in this folder: every file is picked from it
 bin/xpkitui --ascii    # borders of +, - and |
 bin/xpkitui --version
 bin/xpkitui version --check   # the latest release on GitHub, next to this build
+bin/xpkitui upgrade           # install it, verified; the previous one is xpkitui.old
 bin/xpkitui ceremony verify <session>... [--crypto <configuration>]
 ```
 

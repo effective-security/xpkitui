@@ -326,12 +326,10 @@ func (m Model) confirmView(width int) []string {
 	if m.asked.ocsp && m.asked.answers.CA != "" {
 		lines = append(lines, value("Issuer", m.asked.answers.CA)...)
 	}
+	// the timeout of the settings, the default for none
 	proxy, timeout := m.network()
 	if proxy == "" {
 		proxy = "the one of the environment, when it names one"
-	}
-	if timeout <= 0 {
-		timeout = ops.DefaultHTTPTimeout
 	}
 	lines = append(lines, value("Proxy", proxy)...)
 	lines = append(lines, value("Timeout", timeout.String()+" for a request")...)

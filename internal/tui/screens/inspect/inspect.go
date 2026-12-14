@@ -433,7 +433,7 @@ func (m Model) start(title string, run func(ctx context.Context, seq int) tea.Ms
 // About.
 func (m Model) network() (proxy string, timeout time.Duration) {
 	settings := m.store.Settings()
-	return settings.Proxy, time.Duration(settings.HTTPTimeout) * time.Second
+	return settings.Proxy, ops.SettingTimeout(settings.HTTPTimeout)
 }
 
 // selected is the certificate whose text is shown, and whether the view

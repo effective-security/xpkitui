@@ -50,7 +50,8 @@ packages.
 | `internal/ops/`                                                             | One typed operation for each command of `hsm-tool hsm key`, `hsm-tool csr` and `xpki-tool`; the approval of a signature; the one HTTP client; where every flag of the tools is in the program                                                                                                                                                                                                                                                                                                           | no                 |
 | `internal/logcapture/`                                                      | The capture of the `xlog` log, redaction, the log files of a run, redirection of the standard streams                                                                                                                                                                                                                                                                                                                                                                                                   | no                 |
 | `internal/release/`                                                         | The files of a release: the minisign signature of the checksum file, with the key compiled in, and the digests of the archives                                                                                                                                                                                                                                                                                                                                                                          | no                 |
-| `internal/upgrade/` | The latest release from the GitHub API, and how the version of the build compares with it | no |
+| `internal/upgrade/` | The latest release from the GitHub API, and how the version of the build compares with it; the upgrade: download, verification, the binary taken out of the archive, the rename | no |
+| `internal/upgrade/upgradetest/` | Releases for the tests of an upgrade: a key of the test that signs as minisign, archives as `make release` builds them, a fake GitHub that serves them | no |
 | `internal/version/`                                                         | Build version                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | no                 |
 | `internal/testenv/`                                                         | Gate for tests that need an external fixture                                                                                                                                                                                                                                                                                                                                                                                                                                                            | no                 |
 | `scripts/check-imports.sh`                                                  | The import rules, run by `make lint`                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |                    |
@@ -75,7 +76,7 @@ others); `screens/certs`, `screens/ceremony` → `review` → `kit`, `ops`, `pro
 `pkiconf` → `provider`, `filekind`, `xpki`; `screens/providers`,
 `screens/profiles` → `findings` → `kit`; `pkiconf` does not import
 `ops`, which signs the certificate of a review with its `Preview`; `app`, `screens/*` →
-`state`; `screens/home` → `filekind`; `app`, `screens/logs` → `logcapture`; `app` → `release`, for the ID of the key on About; `app` → `upgrade`, for `version --check` and the check of About, which gets it as a function. `kit` imports no package
+`state`; `screens/home` → `filekind`; `app`, `screens/logs` → `logcapture`; `app` → `release`, for the ID of the key on About; `app` → `upgrade`, for `version --check`, `upgrade` and the check of About, which gets it as a function; `upgrade` → `release`, for the key and the checksum file. `kit` imports no package
 of the module: what it shows about a file is given to it by the screen.
 `state`, `filekind`, `logcapture`, `provider`, `pkiconf`, `ops`, `ceremony`, `evidence`, `release`, `upgrade`, `version`
 and `testenv` import no screen package. `app`, `tui` and `logcapture` import
@@ -163,6 +164,8 @@ the parity test of `ops`, a `_test.go` file.
 | The signature of a release and the key of the releases                                                                                                      | `internal/release/minisign.go`, `key.go`, `minisign.pub`                                                   | `ParsePublicKey`, `ParseSignature`, `PublicKey.Verify`; `Key`, `Verify`                                                                                                                                                                          |
 | The checksum file of a release                                                                                                                              | `internal/release/checksums.go`                                                                            | `ParseChecksums`, `Checksums.Check`, `ChecksumsFile`, `SignatureFile`                                                                                                                                                                            |
 | The latest release, and how the version of the build compares with it | `internal/upgrade/latest.go`, `version.go`, `check.go` | `Client.Latest`, `NewClient`, `ClientOptions`; `Compare`, `ReleaseVersion`; `Check`, `Status.Text` |
+| The upgrade: the files of a release downloaded and verified, the binary taken out of its archive, the rename that keeps `xpkitui.old` | `internal/upgrade/install.go`, `download.go` | `Installer.Upgrade`, `NewInstaller`, `Installer.verify`, `install`, `extract`, `replace`; `ArchiveName`, `Platform`, `OldSuffix`; `ErrUpToDate`, `ErrOlder`, `ErrNoArchive`, `ErrWrongRelease`, `ErrNoBinary`, `ErrTooLarge` |
+| `xpkitui upgrade` | `internal/app/upgrade.go` | `upgradeCmd`, `runUpgrade`, `config.build`, `config.installer` |
 | `xpkitui version --check`, and the check of About | `internal/app/update.go` | `versionCmd`, `runVersion`, `checkUpdate`, `updateClient`, `config.api` |
 | Release builds                                                                                                                                              | `Makefile`, `.github/workflows/release.yml`, `scripts/sign-release.sh`                                     | `make release`, `RELEASE_VERSION`; `TestReleaseDir`                                                                                                                                                                                              |
 | Import rules                                                                                                                                                | `scripts/check-imports.sh`                                                                                 | `make check-imports`, a part of `make lint`                                                                                                                                                                                                      |
@@ -245,7 +248,7 @@ the parity test of `ops`, a `_test.go` file.
 | The views of a request, a CRL and an OCSP response; the issuer of a response                                                                                | `internal/ops/inspect.go`                                                                                  | `Runner.CSRInfo`, `Runner.CRLInfo`, `Runner.OCSPInfo`, `OCSPInfoResult.Verified`                                                                                                                                                                 |
 | Validating a chain: roots, CAs, AIA, revocation                                                                                                             | `internal/ops/validate.go`                                                                                 | `ValidateCertRequest`, `ValidateCertRequest.Online`, `Runner.ValidateCert`, `ValidateCertResult`, `RevocationCheck`, `ErrNotVerified`                                                                                                            |
 | Fetching a CRL and asking an OCSP responder; the addresses, before they are asked                                                                           | `internal/ops/fetch.go`                                                                                    | `FetchCRLRequest`, `FetchOCSPRequest`, `Targets`, `FetchTarget`, `Runner.FetchCRL`, `Runner.FetchOCSP`, `FetchedCRL`, `FetchedOCSP`, `ErrNothingToFetch`                                                                                         |
-| The HTTP client: timeout, proxy, which addresses are asked, redirects                                                                                       | `internal/ops/fetch.go`                                                                                    | `httpClient`, `ParseProxy`, `CheckProxy`, `ErrProxyPassword`, `checkFetchURL`, `sameHost`, `DefaultHTTPTimeout`, `HTTPTimeouts`                                                                                                                  |
+| The HTTP client: timeout, proxy, which addresses are asked, redirects                                                                                       | `internal/ops/fetch.go`                                                                                    | `httpClient`, `ParseProxy`, `CheckProxy`, `ErrProxyPassword`, `checkFetchURL`, `sameHost`, `DefaultHTTPTimeout`, `HTTPTimeouts`, `SettingTimeout` (the seconds of the settings, without an overflow)                                                                                                                  |
 | Saving what a view or a result has                                                                                                                          | `internal/ops/save.go`                                                                                     | `Document`, `SaveRequest`, `Runner.Save`, `CheckFileName`                                                                                                                                                                                        |
 | Providers workspace                                                                                                                                         | `internal/tui/screens/providers/providers.go`                                                              | `New`, `Options`, the stages `stageList`, `stageBrowse`, `stageConfirm`, `stagePIN`, `stageKind`, `stageWizard`, `stageModule`, `stageTokens`, `stagePlan`, `stageFindings`                                                                      |
 | The configuration wizard (screen)                                                                                                                           | `internal/tui/screens/providers/wizard.go`                                                                 | `Model.startWizard`, `kinds`, `Model.wizardForm`, `wizardRequest`, `Model.submitWizard`, `Model.planLines`                                                                                                                                       |
@@ -303,6 +306,14 @@ program, and a wrapper of the root model that reads its frames
   GitHub API, which a test gives; the tests that run the program give one
   that fails them when it is asked (`noAPI`). A folder named `version`,
   as one named `ceremony`, is opened as `./version`.
+- `upgrade` runs `upgrade.Installer.Upgrade` on the running executable
+  (`upgrade.NewInstaller`; a test gives its own with `config.installer`,
+  and the version it compares with `config.build`), with the network
+  settings of the state file, prints what it does, and after the rename
+  where the previous executable is and that the program is started
+  again. ctrl+c ends its context (`signal.NotifyContext`). A failure says
+  that the executable was not changed; the latest release is no failure.
+  It reads no secret and opens no terminal.
 - `--help`, `--version` and an error on the command line end the run before
   the terminal is opened. kong calls its exit function and goes on; `run`
   keeps the first code.
@@ -1063,7 +1074,7 @@ save what was shown. It needs no provider.
   no other key acts while one runs.
 - **No request without the operator.** `c` and `o` show the addresses
   (`FetchCRLRequest.Targets`, `FetchOCSPRequest.Targets`), the proxy and
-  the timeout of About (`Model.network`), and ask nothing before `enter`.
+  the timeout of About (`Model.network`, through `ops.SettingTimeout`, so that a number of the state file that is too large does not overflow), and ask nothing before `enter`.
   The form of Validate has the two choices that make a request, both off
   at first, and its review page repeats them.
 - A view is a head (what it is, the file), the state in one sentence
@@ -2804,7 +2815,7 @@ upgrade with it (DESIGN.md, section 13).
   so that the trusted comment, which names the version, is the one that
   was signed.
 - `Verify` checks the signature of a checksum file with the compiled key
-  (`verifyWith`, which the tests give another key), then parses the file,
+  (`VerifyWith`, to which the tests and the tests of an upgrade give another key), then parses the file,
   and returns the trusted comment: the caller compares it with the version
   it asked for. It refuses a signature in the legacy format
   (`ErrLegacy`), as `minisign -H` does: a release is prehashed.
@@ -2835,9 +2846,9 @@ Release 2 (DESIGN.md, section 13). It asks only when it is called:
   headers GitHub documents. The proxy is the one of the settings, or of
   the environment; a request ends after the timeout of the settings
   (`DefaultTimeout`, 10 seconds, when none; `internal/app` gives the
-  default of About, `ops.DefaultHTTPTimeout`, as About shows it, and
-  the longest duration for a number of seconds of the state file that
-  would overflow, `settingTimeout`), or with
+  timeout of About, `ops.SettingTimeout`: `ops.DefaultHTTPTimeout`, as
+  About shows it, for none, and the longest duration for a number of
+  seconds of the state file that would overflow), or with
   the context of the caller. Its idle connections are closed when the
   request ends: a check is one request. A redirect is followed to HTTPS or the scheme of the request
   only, five at most (`safeRedirect`). An answer is read up to 1 MiB.
@@ -2854,6 +2865,57 @@ Release 2 (DESIGN.md, section 13). It asks only when it is called:
 - `Status.Text` is the sentence the command line prints and About shows;
   `Release.Page` is the address of the page of the release, made from the
   tag and not taken from the answer.
+- `Installer.Upgrade` (M8.2) installs the latest release when it is newer
+  than the build, and downloads nothing otherwise (`ErrUpToDate`,
+  `ErrOlder`, `ErrNotRelease`). It downloads `checksums.txt` and its
+  signature (1 MiB each at most) and verifies them with the key
+  (`release.VerifyWith`, the key of the releases in `NewInstaller`); the
+  trusted comment must be `xpkitui <tag>`, so that an older checksum file,
+  or one of a candidate, is refused (`ErrWrongRelease`). Only then is the
+  archive of the platform (`ArchiveName`, `Platform`) downloaded, 256 MiB
+  at most, to a file next to the executable, and checked against the
+  checksum file. The binary, the regular file
+  `xpkitui_<tag>_<platform>/xpkitui` of the archive (`extract`), is
+  written next to the executable with its mode, synced and closed, run
+  with `--version` without an environment (`runs`, 30 seconds; it must
+  report the tag, or it is `ErrDoesNotRun`; a run the system refuses as
+  busy, `ETXTBSY`, is tried again, since a fork of another goroutine may
+  hold the file until it runs its own program, golang/go#22315), and
+  renamed over it
+  (`replace`). The executable is linked to a name of the upgrade first,
+  so that its name is never missing, and the link is renamed to
+  `xpkitui.old` after the rename: an earlier one is replaced only then.
+  Where the file system has no links (`noLinks`: `EPERM`, `EXDEV`,
+  `ENOTSUP`), the executable is renamed to `xpkitui.old` and back when
+  the rename fails (`replaceWithoutLink`; `ErrHalfway` names where it is
+  when it cannot be moved back). Every file the upgrade wrote is removed
+  by a `defer`, and the executable is not touched before the rename.
+- A file of a release is downloaded from an address of HTTPS, or of the
+  scheme of the API for a test server (`Client.download`), with a size
+  the limit allows, within `DownloadTimeout`; an answer that is cut or
+  longer than the limit is an error. The address and the size are what
+  GitHub said: what a file is, the signature and the digest decide.
+
+### `internal/upgrade/upgradetest`
+
+Imported by tests only (`internal/upgrade`, `internal/app`).
+
+- `Signer` signs a checksum file as `minisign -S` does, in its default
+  format, with a key the test makes; `Signer.Key` verifies it, in place
+  of the key of the releases (`upgrade.Installer.Key`).
+- `Release` returns the files of a release: the archive of each platform
+  as `make release` builds it (`ReleaseArchive`), with the binary of
+  `Binary`, a script of the shell that reports its version as
+  `xpkitui --version` does, `checksums.txt` and its signature with the
+  trusted comment `xpkitui <tag>`. `Archive` and `Checksums` make a broken
+  one.
+- `NewServer` is a GitHub with that release: the latest release with the
+  addresses and sizes of its files (`Options.Sizes` says other sizes), and
+  the files. `Options.Mirror` redirects a download to a server of another
+  host, as GitHub does; `Options.Cut` sends half of a file and closes the
+  connection; `Options.Stall` sends half and waits until the request
+  ends, after it closes `Options.Stalled`. `Server.Downloads` counts the
+  downloads.
 
 ### `internal/version`, `internal/testenv`
 
@@ -2924,6 +2986,7 @@ destroys them at its end.
 | The built binary and `--version` | `internal/version/cli_test.go`                                                                   | Builds `cmd/xpkitui`; skipped with `-short`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Releases                         | `internal/release/*_test.go`                                                                     | Fixtures made with minisign: both formats, a key of the tests and the key of the releases; a changed file, trusted comment or signature, another key, malformed keys and signatures; hostile names in a checksum file                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Version check | `internal/upgrade/*_test.go`, `internal/app/update_test.go`, `internal/tui/screens/about/about_test.go` | A server of the GitHub API (`httptest`): the latest release, a redirect, a proxy, a timeout and a cancel, every refusal (no release, the limit of requests, a draft, a tag that is not a release, an answer too large), hostile text escaped; a client and the start of the program send nothing (`noAPI` fails the test of any run of the program that asks); `version` and `version --check` with the settings of the state file; `u` in About, on the screen of the program (`TestAboutCheck`) |
+| Upgrade | `internal/upgrade/install_test.go`, `internal/app/upgrade_test.go` | Releases of `upgradetest`, signed with a key of the test, on its fake GitHub: an upgrade replaces the executable with its mode and keeps the previous one, and a second replaces the kept one; every refusal leaves the old binary and nothing next to it (`assertUntouched`): a tampered archive, a tampered checksum file, another key, an older checksum file or a candidate also signed, no signature, no archive of the platform, a download or a checksum file cut in the middle, an archive larger than its limit, no binary or a link in its place, not a tar.gz, a binary that reports another version or does not run, ctrl+c before the download (`TestUpgradeCancelled`) and while the archive comes from the host a download is redirected to (`TestUpgradeStopped`); a download redirected to another host, as GitHub does (`TestUpgradeMirror`); an earlier `xpkitui.old` kept by a failed rename, and the rename without links (`TestReplace`, `TestReplaceWithoutLink`); a zero key verifies nothing (`TestVerifyWithoutKey`); nothing is downloaded for the latest release, an older one or a build without a version; a download from an address that is not HTTPS; `xpkitui upgrade` with its output |
 
 ## Build and CI
 

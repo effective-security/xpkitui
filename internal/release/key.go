@@ -33,14 +33,15 @@ func Verify(checksums, signature []byte) (Checksums, string, error) {
 	if err != nil {
 		return Checksums{}, "", err
 	}
-	return verifyWith(key, checksums, signature)
+	return VerifyWith(key, checksums, signature)
 }
 
-// verifyWith is Verify with another key: the one of a release candidate
-// in TestReleaseDir. A release is signed in the default format of
-// minisign, of the BLAKE2b-512 of the file, so a signature in the legacy
-// format is refused, as minisign -H does.
-func verifyWith(key PublicKey, checksums, signature []byte) (Checksums, string, error) {
+// VerifyWith is Verify with another key: the one of a release candidate
+// in TestReleaseDir, or the key of the tests of an upgrade. A release is
+// signed in the default format of minisign, of the BLAKE2b-512 of the
+// file, so a signature in the legacy format is refused, as minisign -H
+// does.
+func VerifyWith(key PublicKey, checksums, signature []byte) (Checksums, string, error) {
 	sig, err := ParseSignature(signature)
 	if err != nil {
 		return Checksums{}, "", err

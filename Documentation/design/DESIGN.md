@@ -2,8 +2,9 @@
 
 **Status:** Accepted, 2026-12-08. Built for release 1 (v0.1, M0 to M7 of
 [PLAN.md](../../PLAN.md)), and the sections describe the program as it
-is. Not built: the upgrade of release 2 (section 13, M8.2 to M8.4; the
-check is built), certificate profiles in a
+is. Not built: of release 2 (section 13), the offline upgrade and the
+refusals (M8.3 and M8.4; the check and the upgrade are built),
+certificate profiles in a
 workspace of their own (section 7, F7 of PLAN.md), the search of Logs and
 the log pane under other workspaces (section 5), and the decisions D3 and
 D6 (section 15). The operator's view of a ceremony is the
@@ -776,7 +777,7 @@ The command line is `xpkitui [path]`, with a file or folder to open in the
 browser. The flags are `--version`, `--help` and `--ascii`, which is needed
 when the screen is unreadable before About can be reached. `xpkitui ceremony
 verify <directory>... [--crypto <configuration>]`, `version [--check]`
-and, in release 2, `upgrade`, are commands without the UI. The
+and `upgrade` are commands without the UI. The
 directories of a verification are what is checked, not inputs of an
 operation, and nothing is written to them; `--crypto` asks for the
 confirmation of a module and a PIN on the controlling terminal
@@ -1325,11 +1326,27 @@ and contains nothing but the call into `internal/app`.
   operation that `esc` stops.
 - **Upgrade.** `xpkitui upgrade` downloads the archive for the platform and
   the checksum file, verifies the signature of the checksum file with a
-  public key compiled into the running binary (`release.Verify`), checks
+  public key compiled into the running binary (`release.Key`), checks
   that its trusted comment names the release it asked for, so that an
   older signed checksum file is refused, verifies the archive digest,
   and replaces the executable with a rename, keeping the previous one as
-  `xpkitui.old`. It then exits and asks to be started again.
+  `xpkitui.old`. It then exits and asks to be started again. Built in
+  M8.2 (`upgrade.Installer`): it downloads nothing when the latest
+  release is the build, older, or the build has no version; the
+  checksum file and its signature are verified before the archive is
+  downloaded, and the archive and the binary are written next to the
+  executable, so that the rename is in one folder. Before the rename the
+  new binary is run with `--version` and must report its release, as
+  `make release` checks a build: a binary that needs a newer C library
+  than the machine has does not replace the one that runs. The
+  executable is linked to a name of its own before the rename, so that
+  its name is never missing, and the link becomes `xpkitui.old` after
+  it: a failed upgrade keeps an earlier `xpkitui.old`. A download that is
+  cut, ctrl+c or a closed terminal, a digest or a signature that does not
+  verify, leave the executable as it was and nothing next to it. The
+  proxy of the settings of About is used, and their timeout ends each
+  phase of a request before its body; a download ends after ten minutes.
+  A file is downloaded from an address of HTTPS only.
 - **Offline.** `xpkitui upgrade --from <archive> --checksums <file>` does
   the same verification with files brought on removable media, for machines
   without a network.

@@ -59,7 +59,7 @@ func TestReleaseDir(t *testing.T) {
 		signature, err := os.ReadFile(filepath.Join(dir, SignatureFile))
 		require.NoError(t, err)
 		var trusted string
-		c, trusted, err = verifyWith(key, checksums, signature)
+		c, trusted, err = VerifyWith(key, checksums, signature)
 		require.NoError(t, err)
 		assert.Equal(t, comment, trusted, "the trusted comment")
 		t.Logf("signed by the key %s: %q", key.ID(), trusted)
