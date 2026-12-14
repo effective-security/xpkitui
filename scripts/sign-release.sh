@@ -45,6 +45,13 @@ else
 	sha256=(shasum -a 256)
 fi
 
+# key_line prints the line of base64 of a public key file, without a
+# carriage return: minisign and the program read a file with CRLF as the
+# same key.
+key_line() {
+	tail -n 1 "$1" | tr -d '\r'
+}
+
 # check_archives checks the archives of a folder against its checksums.txt,
 # not signed yet: first as the program reads it, which refuses a name that
 # is not the name of a file in the folder (../outside, an absolute path),
@@ -102,7 +109,7 @@ check_pub=${pub}
 if [ $# -eq 3 ]; then
 	[ -f "$3" ] || { echo "no previous public key at $3" >&2; exit 2; }
 	trusted=$(cd "$(dirname "$3")" && pwd)/$(basename "$3")
-	[ "$(tail -n 1 "${trusted}")" != "$(tail -n 1 "${pub}")" ] ||
+	[ "$(key_line "${trusted}")" != "$(key_line "${pub}")" ] ||
 		{ echo "$3 is the key of the checkout, not a previous one" >&2; exit 2; }
 	check_pub=${trusted}
 	echo "A new key: the signature is checked with ${trusted}, not ${pub}"
@@ -145,7 +152,7 @@ if [ -n "${trusted}" ]; then
 	echo "Naming the previous key in the notes of the release"
 	notes="${folder}/notes.md"
 	gh release view "${tag}" -R "${repo}" --json body -q .body |
-		awk -v new="$(tail -n 1 "${pub}")" -v old="$(tail -n 1 "${trusted}")" '{
+		awk -v new="$(key_line "${pub}")" -v old="$(key_line "${trusted}")" '{
 			# literal: base64 has + and /; what is put in is not searched
 			# again
 			out = ""
