@@ -45,10 +45,18 @@ else
 	sha256=(shasum -a 256)
 fi
 
-# check_archives checks the archives of a folder against its checksums.txt.
+# check_archives checks the archives of a folder against its checksums.txt,
+# not signed yet: first as the program reads it, which refuses a name that
+# is not the name of a file in the folder (../outside, an absolute path),
+# then with sha256sum, which would read such a file.
 check_archives() {
+	local folder=$1 version=$2
+	echo "Checking checksums.txt and the archives of ${version} as the program does"
+	XPKITUI_RELEASE_DIR="${folder}" XPKITUI_RELEASE_VERSION="${version}" \
+		XPKITUI_RELEASE_SIGNED="" XPKITUI_RELEASE_KEY="" \
+		go test -count=1 -run TestReleaseDir ./internal/release
 	echo "Checking the archives against checksums.txt"
-	(cd "$1" && "${sha256[@]}" -c checksums.txt)
+	(cd "${folder}" && "${sha256[@]}" -c checksums.txt)
 }
 
 # check_as_program checks a signed folder as the program does: the
@@ -69,7 +77,7 @@ if [ "${1:-}" = "--candidate" ]; then
 	comment="xpkitui ${version} candidate, not a release"
 	keys=$(mktemp -d)
 	trap 'rm -rf "${keys}"' EXIT
-	check_archives "${folder}"
+	check_archives "${folder}" "${version}"
 	echo "Signing checksums.txt with a key pair made for the candidate"
 	minisign -G -W -p "${keys}/candidate.pub" -s "${keys}/candidate.key" >/dev/null
 	rm -f "${folder}/checksums.txt.minisig"
@@ -94,6 +102,8 @@ check_pub=${pub}
 if [ $# -eq 3 ]; then
 	[ -f "$3" ] || { echo "no previous public key at $3" >&2; exit 2; }
 	trusted=$(cd "$(dirname "$3")" && pwd)/$(basename "$3")
+	[ "$(tail -n 1 "${trusted}")" != "$(tail -n 1 "${pub}")" ] ||
+		{ echo "$3 is the key of the checkout, not a previous one" >&2; exit 2; }
 	check_pub=${trusted}
 	echo "A new key: the signature is checked with ${trusted}, not ${pub}"
 fi
@@ -120,7 +130,7 @@ draft=$(gh release view "${tag}" -R "${repo}" --json isDraft -q .isDraft)
 folder=$(mktemp -d)
 echo "Downloading the draft release ${tag} to ${folder}"
 gh release download "${tag}" -R "${repo}" --dir "${folder}" --pattern '*.tar.gz' --pattern checksums.txt
-check_archives "${folder}"
+check_archives "${folder}" "${tag}"
 
 echo "Signing checksums.txt with the key of ${check_pub}"
 minisign -S -m "${folder}/checksums.txt" -s "${key}" -t "${comment}"
@@ -136,9 +146,15 @@ if [ -n "${trusted}" ]; then
 	notes="${folder}/notes.md"
 	gh release view "${tag}" -R "${repo}" --json body -q .body |
 		awk -v new="$(tail -n 1 "${pub}")" -v old="$(tail -n 1 "${trusted}")" '{
-			# literal: base64 has + and /
-			while ((i = index($0, new)) > 0) $0 = substr($0, 1, i - 1) old substr($0, i + length(new))
-			print
+			# literal: base64 has + and /; what is put in is not searched
+			# again
+			out = ""
+			rest = $0
+			while ((i = index(rest, new)) > 0) {
+				out = out substr(rest, 1, i - 1) old
+				rest = substr(rest, i + length(new))
+			}
+			print out rest
 		}' >"${notes}"
 	printf '\nThis release carries a new key of the releases, %s; the releases after it are signed with it.\n' \
 		"$(head -n 1 "${pub}" | awk '{ print $NF }')" >>"${notes}"
