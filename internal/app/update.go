@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/effective-security/xpkitui/internal/ops"
@@ -30,15 +31,25 @@ func updateClient(api string, settings state.Settings) (*upgrade.Client, error) 
 	if err != nil {
 		return nil, err
 	}
-	timeout := time.Duration(settings.HTTPTimeout) * time.Second
-	if timeout <= 0 {
-		timeout = ops.DefaultHTTPTimeout
-	}
 	return upgrade.NewClient(upgrade.ClientOptions{
 		API:     api,
 		Proxy:   proxy,
-		Timeout: timeout,
+		Timeout: settingTimeout(settings.HTTPTimeout),
 	}), nil
+}
+
+// settingTimeout is the timeout of a request for the seconds of the
+// settings: the default About shows for none, and the longest duration for
+// a number of seconds that is longer, written to the state file by hand,
+// which About shows as it is. The product would overflow otherwise.
+func settingTimeout(seconds int) time.Duration {
+	switch {
+	case seconds <= 0:
+		return ops.DefaultHTTPTimeout
+	case int64(seconds) > math.MaxInt64/int64(time.Second):
+		return time.Duration(math.MaxInt64)
+	}
+	return time.Duration(seconds) * time.Second
 }
 
 // checkUpdate returns the check of About: the latest release next to

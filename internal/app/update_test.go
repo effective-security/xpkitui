@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -133,6 +134,16 @@ func TestVersionCheckSettings(t *testing.T) {
 	assert.Contains(t, res.errOut, "The remembered state was not loaded")
 	assert.NotContains(t, res.errOut, "\x1b")
 	assert.Contains(t, res.errOut, `\x1b[31mX`)
+}
+
+func TestSettingTimeout(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, ops.DefaultHTTPTimeout, settingTimeout(0))
+	assert.Equal(t, ops.DefaultHTTPTimeout, settingTimeout(-5))
+	assert.Equal(t, 30*time.Second, settingTimeout(30))
+	// a number the state file may have, which would overflow
+	assert.Equal(t, time.Duration(math.MaxInt64), settingTimeout(math.MaxInt))
+	assert.Equal(t, time.Duration(math.MaxInt64), settingTimeout(int(math.MaxInt64/int64(time.Second))+1))
 }
 
 func TestUpdateClientTimeout(t *testing.T) {

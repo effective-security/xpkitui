@@ -2835,7 +2835,9 @@ Release 2 (DESIGN.md, section 13). It asks only when it is called:
   headers GitHub documents. The proxy is the one of the settings, or of
   the environment; a request ends after the timeout of the settings
   (`DefaultTimeout`, 10 seconds, when none; `internal/app` gives the
-  default of About, `ops.DefaultHTTPTimeout`, as About shows it), or with
+  default of About, `ops.DefaultHTTPTimeout`, as About shows it, and
+  the longest duration for a number of seconds of the state file that
+  would overflow, `settingTimeout`), or with
   the context of the caller. Its idle connections are closed when the
   request ends: a check is one request. A redirect is followed to HTTPS or the scheme of the request
   only, five at most (`safeRedirect`). An answer is read up to 1 MiB.
