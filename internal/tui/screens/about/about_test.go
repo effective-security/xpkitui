@@ -1,6 +1,7 @@
 package about
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/effective-security/xpkitui/internal/state"
 	"github.com/effective-security/xpkitui/internal/tui/kit"
+	"github.com/effective-security/xpkitui/internal/tui/screentest"
 	"github.com/effective-security/xpkitui/internal/tuitest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -629,4 +631,84 @@ func TestProxyHostile(t *testing.T) {
 	view = m.View(78, 19)
 	assert.NotContains(t, view, "\x1b[31m")
 	assert.Contains(t, view, `no: \x1b[31m`)
+}
+
+// TestCheckUpdate checks for updates with u: only then, with the network
+// settings in use, as an operation that esc stops.
+func TestCheckUpdate(t *testing.T) {
+	t.Parallel()
+	store := state.New(filepath.Join(t.TempDir(), state.FileName))
+	store.SetSettings(state.Settings{Proxy: "http://proxy.example.com:3128", HTTPTimeout: 10})
+	var calls []state.Settings
+	answer, failure := "A newer release is out: v0.1.40; this is v0.1.2.", error(nil)
+	var m kit.Workspace = New(kit.NewTheme(false), Options{
+		Info:     info,
+		Store:    store,
+		Timeouts: timeouts,
+		CheckUpdate: func(ctx context.Context, settings state.Settings) (string, error) {
+			calls = append(calls, settings)
+			return answer, failure
+		},
+	})
+	assert.Nil(t, m.Init(), "nothing is asked at the start")
+	assert.Equal(t, []string{"u", "b", "t", "f"}, helps(m.Keys()), "the check is the first key")
+	m, _ = screentest.Drive(t, m, screentest.Keys("b", "t", "b", "esc", "n")...)
+	assert.Empty(t, calls, "no other key asks")
+	assert.NotContains(t, plain(m), "v0.1.40")
+
+	m, msgs := screentest.Drive(t, m, tuitest.Key("u"))
+	texts, failed := screentest.Notices(msgs)
+	assert.Equal(t, []string{answer}, texts)
+	assert.False(t, failed)
+	require.Len(t, calls, 1)
+	assert.Equal(t, "http://proxy.example.com:3128", calls[0].Proxy, "the settings of About")
+	assert.Equal(t, 30, calls[0].HTTPTimeout, "the timeout chosen before")
+
+	failure = errors.New("ask GitHub for the latest release: no route to host")
+	_, msgs = screentest.Drive(t, m, tuitest.Key("u"))
+	texts, failed = screentest.Notices(msgs)
+	assert.Equal(t, []string{"check for updates: ask GitHub for the latest release: no route to host"}, texts)
+	assert.True(t, failed)
+
+	failure = errors.WithMessage(context.Canceled, "ask GitHub for the latest release")
+	_, msgs = screentest.Drive(t, m, tuitest.Key("u"))
+	texts, failed = screentest.Notices(msgs)
+	assert.Equal(t, []string{"The check for updates was stopped."}, texts)
+	assert.False(t, failed)
+}
+
+// TestCheckUpdateRunning checks the keys while a check runs: esc stops it,
+// u does not start another, and a check that the root model did not start
+// leaves the reason to the footer.
+func TestCheckUpdateRunning(t *testing.T) {
+	t.Parallel()
+	var m kit.Workspace = New(kit.NewTheme(false), Options{
+		Info:  info,
+		Store: state.New(""),
+		CheckUpdate: func(ctx context.Context, _ state.Settings) (string, error) {
+			return "", ctx.Err()
+		},
+	})
+	m, cmd := m.Update(tuitest.Key("u"))
+	start, ok := cmd().(kit.StartOperationMsg)
+	require.True(t, ok)
+	assert.Equal(t, "Check for updates", start.Operation.Title)
+	assert.Equal(t, []string{"esc", "b", "f"}, helps(m.Keys()))
+
+	m, cmd = m.Update(tuitest.Key("u"))
+	assert.Nil(t, cmd, "one check at a time")
+	_, cmd = m.Update(tuitest.Key("esc"))
+	require.NotNil(t, cmd)
+	assert.Equal(t, kit.CancelOperationMsg{}, cmd())
+
+	// the operation was not started: another one runs
+	m, cmd = m.Update(start.Operation.Failed(kit.ErrBusy))
+	assert.Nil(t, cmd, "the footer has the reason")
+	assert.Equal(t, []string{"u", "b", "f"}, helps(m.Keys()))
+
+	// the result of an earlier check says nothing
+	m, _ = m.Update(tuitest.Key("u"))
+	m, cmd = m.Update(start.Operation.Run(context.Background()))
+	assert.Nil(t, cmd, "a late result")
+	assert.Equal(t, []string{"esc", "b", "f"}, helps(m.Keys()))
 }

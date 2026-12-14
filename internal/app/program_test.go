@@ -125,6 +125,8 @@ func runProgram(t *testing.T, statePath string, steps []step, args ...string) pr
 		statePath: statePath,
 		logBase:   logs,
 		options:   []tea.ProgramOption{tea.WithWindowSize(120, 40), tea.WithoutSignalHandler()},
+		// the program asks nothing unless it is asked to
+		api: noAPI(t),
 		observe: func(m tea.Model) tea.Model {
 			return framed{Model: m, frames: seen}
 		},

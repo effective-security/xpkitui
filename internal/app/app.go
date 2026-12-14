@@ -49,13 +49,14 @@ const closeTimeout = 5 * time.Second
 
 // cli is the command line. No flag names an input of an operation: files
 // and folders are picked in the program and remembered. The commands
-// without a screen are ceremony verify (and, in release 2, version
-// --check and upgrade: DESIGN.md, section 5.5).
+// without a screen are ceremony verify and version (and, in release 2,
+// upgrade: DESIGN.md, section 5.5).
 type cli struct {
-	Version  ctl.VersionFlag `name:"version" help:"Print version information and quit" hidden:""`
-	ASCII    bool            `name:"ascii" help:"Draw borders with ASCII characters, for a terminal without box drawing characters"`
-	Open     openCmd         `cmd:"" default:"withargs" hidden:"" help:"Start the screen"`
-	Ceremony ceremonyCmd     `cmd:"" help:"Commands of a key ceremony without the screen"`
+	Version     ctl.VersionFlag `name:"version" help:"Print version information and quit" hidden:""`
+	ASCII       bool            `name:"ascii" help:"Draw borders with ASCII characters, for a terminal without box drawing characters"`
+	Open        openCmd         `cmd:"" default:"withargs" hidden:"" help:"Start the screen"`
+	Ceremony    ceremonyCmd     `cmd:"" help:"Commands of a key ceremony without the screen"`
+	VersionInfo versionCmd      `cmd:"" name:"version" help:"Print the version; with --check, compare it with the latest release"`
 }
 
 // openCmd starts the screen: xpkitui [path].
@@ -116,6 +117,9 @@ type config struct {
 	// loaders replace the loaders of the providers of a command without
 	// a screen, for tests.
 	loaders map[cryptoprov.ProviderType]cryptoprov.ProviderLoader
+	// api is the address of the GitHub API that a check for updates
+	// asks; the one of GitHub when empty. A test gives its server.
+	api string
 }
 
 // The variables of the environment that name the editor of the operator,
@@ -190,6 +194,10 @@ func run(cfg config) int {
 	}
 	if exited {
 		return code
+	}
+	if parsed.Command() == commandVersion {
+		// reads no PIN and no key
+		return runVersion(cfg, flags.VersionInfo)
 	}
 	// core files are disabled before a PIN is read: in a form of the
 	// screen, or by ceremony verify --crypto
@@ -349,6 +357,8 @@ func run(cfg config) int {
 				// the settings of the requests of Inspect
 				Timeouts:   ops.HTTPTimeouts,
 				CheckProxy: ops.CheckProxy,
+				// asked only when the operator presses its key
+				CheckUpdate: checkUpdate(cfg.api, current.Build),
 			}),
 		},
 	})

@@ -124,6 +124,13 @@ func start(t *testing.T, statePath, keys string, args ...string) result {
 
 func startWith(t *testing.T, harden func() error, statePath string, steps []step, args ...string) result {
 	t.Helper()
+	// the program asks nothing unless it is asked to
+	return startAt(t, noAPI(t), harden, statePath, steps, args...)
+}
+
+// startAt is startWith with the GitHub API at the address api.
+func startAt(t *testing.T, api string, harden func() error, statePath string, steps []step, args ...string) result {
+	t.Helper()
 	// the logs of a test are its own, and its streams stay as they are
 	res := result{logs: t.TempDir()}
 	var out, errOut bytes.Buffer
@@ -144,6 +151,7 @@ func startWith(t *testing.T, harden func() error, statePath string, steps []step
 		statePath: statePath,
 		logBase:   res.logs,
 		options:   []tea.ProgramOption{tea.WithWindowSize(80, 24), tea.WithoutSignalHandler()},
+		api:       api,
 	})
 	res.out, res.errOut, res.screen = out.String(), errOut.String(), screen.String()
 	return res
