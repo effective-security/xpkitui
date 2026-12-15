@@ -5,7 +5,9 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -278,6 +280,18 @@ func required(what string) func(string) error {
 	}
 }
 
+var libraryName = regexp.MustCompile(`(?i)\.(so(\.[0-9]+)*|dylib|dll)$`)
+
+// moduleCandidate lists shared libraries without loading a module. The
+// wizard confirms the file separately before asking it for tokens.
+func moduleCandidate(path string) kit.FileInfo {
+	if !libraryName.MatchString(filepath.Base(path)) {
+		return kit.FileInfo{}
+	}
+	stat, err := os.Stat(path)
+	return kit.FileInfo{Wanted: err == nil && stat.Mode().IsRegular()}
+}
+
 // wizardForm returns the form of a kind of provider. answers has the
 // values to start with.
 func (m Model) wizardForm(k kind, answers form.Values) form.Model {
@@ -309,8 +323,9 @@ func (m Model) wizardForm(k kind, answers form.Values) form.Model {
 						Value: value(fieldModule, ""),
 						Browse: func(form.Values) kit.BrowserOptions {
 							return kit.BrowserOptions{
-								Title: "Pick the PKCS#11 module",
-								Dir:   cmp.Or(modules, start),
+								Title:    "Pick the PKCS#11 module",
+								Describe: moduleCandidate,
+								Dir:      cmp.Or(modules, start),
 							}
 						},
 						Validate: required("the module"),

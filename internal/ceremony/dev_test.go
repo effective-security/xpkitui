@@ -1,6 +1,7 @@
 package ceremony
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
 	"io/fs"
@@ -9,11 +10,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
+	"github.com/effective-security/xpki/v2/cryptoprov"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/effective-security/xpkitui/internal/evidence"
+	"github.com/effective-security/xpkitui/internal/ops"
 	"github.com/effective-security/xpkitui/internal/pkiconf"
 	"github.com/effective-security/xpkitui/internal/provider"
 	"github.com/effective-security/xpkitui/internal/testenv"
@@ -25,9 +29,13 @@ const (
 	devDir  = "../../etc/dev"
 	devPlan = devDir + "/ceremony"
 	// devLabel starts each key label of the example plan.
-	devLabel = "key_label: dev_"
-	// devKMS is the provider of the issuing CAs in the example plan.
-	devKMS = "provider: AWSKMS/kms1"
+	devLabel     = "key_label: dev_"
+	devBootstrap = "ca-config.bootstrap.yaml"
+	devCrypto    = "crypto.yaml"
+	devKMS1File  = "aws-kms1.yaml"
+	devKMS2File  = "aws-kms2.yaml"
+	devKMS1      = "AWSKMS/kms1"
+	devKMS2      = "AWSKMS/kms2"
 	// devToken is the configuration of the token in the example plan,
 	// which make hsmconfig copies there.
 	devToken = "softhsm.json"
@@ -35,9 +43,8 @@ const (
 
 // devCeremony is the example plan on the providers of a test.
 type devCeremony struct {
-	// inMemory runs every key on the provider in memory, in the place of
-	// the providers of the plan.
-	inMemory bool
+	// single replaces both KMS providers with one token or inmem.
+	single string
 	// prefix replaces "dev_" in each key label, so that the keys of a run
 	// are told from those of another.
 	prefix string
@@ -88,12 +95,18 @@ func newDevCeremony(t *testing.T, plan devCeremony, manager *provider.Manager) *
 	content := string(data)
 	require.Equal(t, 3, strings.Count(content, devLabel))
 	content = strings.ReplaceAll(content, devLabel, "key_label: "+plan.prefix)
-	crypto := filepath.Join(e.planDir, "crypto.yaml")
-	if plan.inMemory {
-		require.Equal(t, 2, strings.Count(content, devKMS))
-		content = strings.ReplaceAll(content, devKMS, "provider: "+ProviderDefault)
-		content = strings.Replace(content, "crypto: crypto.yaml", "crypto: "+provider.InMemory, 1)
-		crypto = provider.InMemory
+	crypto := devCrypto
+	if plan.single != "" {
+		for _, name := range []string{devKMS1, devKMS2} {
+			field := "provider: " + name
+			require.Equal(t, 1, strings.Count(content, field))
+			content = strings.Replace(content, field, "provider: "+ProviderDefault, 1)
+		}
+		crypto = plan.single
+		content = strings.Replace(content, "crypto: "+devCrypto, "crypto: "+crypto, 1)
+	}
+	if crypto != provider.InMemory {
+		crypto = filepath.Join(e.planDir, crypto)
 	}
 	e.write(PlanFile, content)
 
@@ -192,8 +205,8 @@ func runDevCeremony(t *testing.T, e *engine) ([]*evidence.Verified, []*x509.Cert
 func TestDevCeremonyInMemory(t *testing.T) {
 	t.Parallel()
 	e := newDevCeremony(t, devCeremony{
-		inMemory: true,
-		prefix:   "mem_",
+		single: provider.InMemory,
+		prefix: "mem_",
 	}, provider.New(provider.Options{}))
 	list, _ := runDevCeremony(t, e)
 	assert.Equal(t, []string{
@@ -208,38 +221,159 @@ func TestDevCeremonyInMemory(t *testing.T) {
 	}, list[1].Notes)
 }
 
-// TestDevFiles keeps the examples of etc/dev in step: the files of the
-// plan that etc/dev/certs has too are the same, and the configurations of
-// AWS KMS name the emulators of docker-compose.yml.
+// TestDevFiles checks the emulator copies and the boundary between
+// bootstrap CAs and the end-entity profiles issued by L2.
 func TestDevFiles(t *testing.T) {
 	t.Parallel()
-	read := func(name string) string {
-		data, err := os.ReadFile(filepath.Join(devDir, filepath.FromSlash(name)))
+	read := func(dir, name string) string {
+		data, err := os.ReadFile(filepath.Join(devDir, dir, name))
 		require.NoError(t, err)
 		return string(data)
 	}
-	for plan, certs := range map[string]string{
-		"ceremony/ca-config.yaml": "certs/ca-config.yaml",
-		"ceremony/csr/root.yaml":  "certs/csr_profile/root.yaml",
-		"ceremony/csr/l1_ca.yaml": "certs/csr_profile/l1_ca.yaml",
-		"ceremony/csr/l2_ca.yaml": "certs/csr_profile/l2_ca.yaml",
-		"ceremony/aws-kms1.yaml":  "crypto/aws-kms1.yaml",
+	for file, addr := range map[string]string{
+		devKMS1File: testenv.LocalKMS,
+		devKMS2File: testenv.LocalKMS2,
 	} {
-		assert.Equal(t, read(certs), read(plan), plan)
+		config := read("crypto", file)
+		assert.Equal(t, config, read("ceremony", file), file)
+		assert.Contains(t, config, "Endpoint=http://"+addr+",")
 	}
-	assert.Contains(t, read("crypto/aws-kms1.yaml"), "Endpoint=http://"+testenv.LocalKMS+",")
-	assert.Contains(t, read("crypto/aws-kms2.yaml"), "Endpoint=http://"+testenv.LocalKMS2+",")
-
-	// the profiles of certs have no finding
-	ca, err := pkiconf.LintCAConfig(filepath.Join(devDir, "certs", "ca-config.yaml"), pkiconf.CAOptions{})
-	require.NoError(t, err)
-	assert.Empty(t, ca.Findings)
-	list, err := filepath.Glob(filepath.Join(devDir, "certs", "csr_profile", "*.yaml"))
-	require.NoError(t, err)
-	require.Len(t, list, 5)
-	for _, name := range list {
-		report, err := pkiconf.LintCSRProfile(name, pkiconf.CSROptions{})
+	for _, group := range []struct {
+		dir, config, csrDir string
+		profiles, files     []string
+		ca                  bool
+	}{
+		{
+			dir:      devPlan,
+			config:   devBootstrap,
+			csrDir:   "csr",
+			profiles: []string{"ROOT", "L1_CA", "L2_CA"},
+			files:    []string{"root.yaml", "l1_ca.yaml", "l2_ca.yaml"},
+			ca:       true,
+		},
+		{
+			dir:      filepath.Join(devDir, "certs"),
+			config:   "ca-config.l2.yaml",
+			csrDir:   "csr_profile",
+			profiles: []string{"client", "server", "peer"},
+			files:    []string{"client.yaml", "server.yaml", "peer.yaml"},
+		},
+	} {
+		ca, err := pkiconf.LintCAConfig(filepath.Join(group.dir, group.config), pkiconf.CAOptions{})
 		require.NoError(t, err)
-		assert.Empty(t, report.Findings, name)
+		require.Empty(t, ca.Findings, group.config)
+		require.Len(t, ca.Profiles, len(group.profiles))
+		for _, name := range group.profiles {
+			info, ok := ca.Profile(name)
+			require.True(t, ok, name)
+			assert.Equal(t, group.ca, info.Profile.CAConstraint.IsCA, name)
+			if !group.ca {
+				assert.Equal(t, "L2_CA", info.Profile.IssuerLabel, name)
+			}
+		}
+		dir := filepath.Join(group.dir, group.csrDir)
+		entries, err := os.ReadDir(dir)
+		require.NoError(t, err)
+		var files []string
+		for _, entry := range entries {
+			files = append(files, entry.Name())
+			report, err := pkiconf.LintCSRProfile(filepath.Join(dir, entry.Name()), pkiconf.CSROptions{})
+			require.NoError(t, err)
+			assert.Empty(t, report.Findings, entry.Name())
+		}
+		assert.ElementsMatch(t, group.files, files)
+	}
+}
+
+// runDevFixtures verifies which provider made each key and scans the
+// rehearsal and both sealed sessions for secrets and incorrect file modes.
+// It returns the request session folder and the issued L2 certificate.
+func runDevFixtures(t *testing.T, plan devCeremony, root, l1, l2 provider.Ref, secrets ...string) (string, *x509.Certificate) {
+	t.Helper()
+	plan.prefix = "xpkitui_dev_" + uuid.NewV4().String()[:8] + "_"
+	e := newDevCeremony(t, plan, provider.New(provider.Options{}))
+	want := map[string]provider.Ref{
+		"root": root,
+		"l1":   l1,
+		"l2":   l2,
+	}
+	counts := make(map[provider.Ref]int)
+	for _, ref := range want {
+		counts[ref]++
+	}
+	t.Cleanup(func() { destroyKeys(t, e, plan.prefix, counts) })
+
+	list, chain := runDevCeremony(t, e)
+	for _, v := range list {
+		assert.Empty(t, v.Notes, "%s: every key is read back", v.Dir)
+	}
+	for step, ref := range want {
+		data, err := os.ReadFile(filepath.Join(list[0].Dir, "out", "dev_"+step+ops.ExtKey))
+		require.NoError(t, err, step)
+		uri, err := cryptoprov.ParsePrivateKeyURI(string(data))
+		require.NoError(t, err, step)
+		assert.Equal(t, ref.Manufacturer, uri.Manufacturer(), step)
+		assert.Equal(t, ref.Model, uri.Model(), step)
+	}
+	files := 0
+	for _, dir := range []string{filepath.Join(e.planDir, RehearsalFolder), e.sessions} {
+		files += scanOutputs(t, dir, secrets...)
+	}
+	assert.Greater(t, files, 30, "the rehearsal and the evidence of two sessions")
+	return list[0].Dir, chain[2]
+}
+
+// scanOutputs checks each file under root: it has none of the secrets and
+// no private key, and is 0600 in a folder 0700. It returns how many files
+// it read.
+func scanOutputs(t *testing.T, root string, secrets ...string) int {
+	t.Helper()
+	files := 0
+	require.NoError(t, filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			assert.Equal(t, fs.FileMode(0o700), info.Mode().Perm(), "the folder %s", path)
+			return nil
+		}
+		files++
+		assert.Equal(t, fs.FileMode(0o600), info.Mode().Perm(), "the file %s", path)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, secret := range secrets {
+			assert.False(t, bytes.Contains(data, []byte(secret)), "%s has a secret", path)
+		}
+		assert.False(t, bytes.Contains(data, []byte("PRIVATE KEY")), "%s has a private key", path)
+		return nil
+	}))
+	return files
+}
+
+// destroyKeys checks placement and removes only the keys of this run.
+func destroyKeys(t *testing.T, e *engine, prefix string, counts map[provider.Ref]int) {
+	t.Helper()
+	ctx := context.Background()
+	r := ops.New(e.manager, ops.Options{})
+	for ref, want := range counts {
+		left, err := r.ListKeys(ctx, &ops.ListKeysRequest{Provider: ref, Prefix: prefix})
+		if !assert.NoError(t, err, ref) {
+			continue
+		}
+		assert.Len(t, left.Keys, want, ref)
+		for _, key := range left.Keys {
+			_, err := r.DestroyKey(ctx, &ops.DestroyKeyRequest{
+				Provider: ref,
+				ID:       key.ID,
+				Confirm:  ops.Confirmation(&key),
+			})
+			assert.NoError(t, err, key.Label)
+		}
 	}
 }

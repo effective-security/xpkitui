@@ -121,7 +121,7 @@ func TestBrowserListing(t *testing.T) {
 	assert.Equal(t, dir, h.b.Dir())
 	// folders first, then files, without regard to case; hidden files are
 	// left out
-	assert.Equal(t, []string{"certs", "Plans", "zeta", "aws-kms.yaml", "crypto.yaml", "Notes.txt", "root.pem"}, names(h))
+	assert.Equal(t, []string{"certs", "Plans", "zeta", "aws-kms.yaml", "crypto.yaml"}, names(h))
 	tuitest.Golden(t, "browser", view(h, dir))
 	assert.Equal(t, []string{"enter", "g", "esc", "left", "/", ".", "up/down"}, helps(h.b.Keys()))
 
@@ -135,17 +135,17 @@ func TestBrowserListing(t *testing.T) {
 
 	// hidden files
 	h = drive(t, h, keys("down", "down", "down", ".")...)
-	assert.Equal(t, []string{"certs", "Plans", "zeta", ".hidden.yaml", "aws-kms.yaml", "crypto.yaml", "Notes.txt", "root.pem"}, names(h))
+	assert.Equal(t, []string{"certs", "Plans", "zeta", ".hidden.yaml", "aws-kms.yaml", "crypto.yaml"}, names(h))
 	assert.Equal(t, "aws-kms.yaml", h.b.selectedName(), "the cursor stays on its entry")
-	assert.Contains(t, view(h, dir)+"\n", "8 entries\n")
+	assert.Contains(t, view(h, dir)+"\n", "6 entries\n")
 	h = drive(t, h, keys(".")...)
-	assert.Contains(t, view(h, dir)+"\n", "7 entries, 1 hidden\n")
+	assert.Contains(t, view(h, dir)+"\n", "5 entries, 1 hidden\n")
 }
 
 func TestBrowserMoves(t *testing.T) {
 	t.Parallel()
 	dir := tree(t)
-	h := open(t, BrowserOptions{Dir: dir, Describe: describeByName})
+	h := open(t, BrowserOptions{Dir: dir, ShowAll: true, Describe: describeByName})
 	assert.Equal(t, "certs", h.b.selectedName())
 
 	h = drive(t, h, keys("up")...)
@@ -192,7 +192,7 @@ func TestBrowserMoves(t *testing.T) {
 func TestBrowserPick(t *testing.T) {
 	t.Parallel()
 	dir := tree(t)
-	h := open(t, BrowserOptions{Dir: dir, Describe: describeByName})
+	h := open(t, BrowserOptions{Dir: dir, ShowAll: true, Describe: describeByName})
 
 	// a file that is not asked for is not picked
 	h = drive(t, h, keys("end", "enter")...)
@@ -231,16 +231,20 @@ func TestBrowserFolders(t *testing.T) {
 	h := open(t, BrowserOptions{Title: "Pick the output folder", Dir: dir, Folders: true, Describe: describeByName})
 	assert.Equal(t, []string{"s", "g", "enter", "esc", "left", "/", ".", "up/down"}, helps(h.b.Keys()))
 
-	// only the folders are listed: no file can be picked
+	// only folders are in the navigation list
 	assert.Equal(t, []string{"certs", "Plans", "zeta"}, names(h))
-	assert.Contains(t, view(h, dir)+"\n", "3 entries\n")
+	text := view(h, dir)
+	assert.Contains(t, text+"\n", "3 folders, 5 files (1 hidden)\n")
+	assert.Less(t, strings.Index(text, "crypto.yaml"), strings.Index(text, "Notes.txt"), "wanted files lead the preview")
+	assert.NotContains(t, text, "*")
+	h = drive(t, h, keys("m")...)
+	assert.Equal(t, text, view(h, dir), "checking more files cannot clear a folder preview")
 	h = drive(t, h, keys("enter")...)
 	assert.Equal(t, filepath.Join(dir, "certs"), h.b.Dir())
 	assert.Empty(t, names(h), "a folder with files only")
 	assert.Empty(t, h.sent)
 
-	// a location typed or completed is a folder too: the file is not
-	// listed with the folder it is in
+	// a typed file opens its parent and stays in the preview
 	h = drive(t, h, keys("left", "end")...)
 	require.Equal(t, dir, h.b.Dir())
 	// the location starts with the folder the browser is in
@@ -248,13 +252,13 @@ func TestBrowserFolders(t *testing.T) {
 	h = drive(t, h, keys("enter")...)
 	assert.False(t, h.b.Typing())
 	assert.Equal(t, filepath.Join(dir, "certs"), h.b.Dir())
-	assert.Empty(t, names(h), "root.pem is not listed with its folder")
+	assert.Empty(t, names(h), "root.pem cannot be selected")
 	h = drive(t, h, keys("left")...)
 	assert.Equal(t, dir, h.b.Dir())
 	assert.Equal(t, []string{"certs", "Plans", "zeta"}, names(h))
-	assert.Equal(t, dir+string(filepath.Separator)+"certs"+string(filepath.Separator), completePath(dir, dir+string(filepath.Separator)+"c", true))
-	assert.Equal(t, "certs"+string(filepath.Separator), completePath(dir, "c", true), "crypto.yaml is not a folder")
-	assert.Equal(t, "c", completePath(dir, "c", false), "certs and crypto.yaml")
+	assert.Equal(t, dir+string(filepath.Separator)+"certs"+string(filepath.Separator), completePath(dir, dir+string(filepath.Separator)+"c", BrowserOptions{Folders: true}))
+	assert.Equal(t, "certs"+string(filepath.Separator), completePath(dir, "c", BrowserOptions{Folders: true}), "crypto.yaml is not a folder")
+	assert.Equal(t, "c", completePath(dir, "c", BrowserOptions{}), "certs and crypto.yaml")
 
 	// enter opens a folder, s picks the one the browser is in
 	h = drive(t, h, keys("home", "enter")...)
@@ -266,7 +270,7 @@ func TestBrowserFolders(t *testing.T) {
 func TestBrowserFilter(t *testing.T) {
 	t.Parallel()
 	dir := tree(t)
-	h := open(t, BrowserOptions{Dir: dir, Describe: describeByName})
+	h := open(t, BrowserOptions{Dir: dir, ShowAll: true, Describe: describeByName})
 
 	h = drive(t, h, append(keys("/"), tuitest.Text("ROOT")...)...)
 	assert.Equal(t, []string{"root.pem"}, names(h), "the filter does not look at the case")
@@ -387,8 +391,9 @@ func TestBrowserHostileNames(t *testing.T) {
 	name := "a\x1b[2J\x1b[H\nb.pem"
 	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600))
 	h := open(t, BrowserOptions{
-		Title: "Pick\x1b[2J",
-		Dir:   dir,
+		Title:   "Pick\x1b[2J",
+		ShowAll: true,
+		Dir:     dir,
 		Describe: func(string) FileInfo {
 			return FileInfo{Kind: "certificate", Summary: "CN=evil\x1b[31m\r\nspoofed line"}
 		},
@@ -424,7 +429,7 @@ func TestBrowserLargeFolder(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%05d.pem", i)), nil, 0o600))
 	}
 	described := 0
-	h := open(t, BrowserOptions{Dir: dir, Describe: func(string) FileInfo {
+	h := open(t, BrowserOptions{Dir: dir, ShowAll: true, Describe: func(string) FileInfo {
 		described++
 		return FileInfo{Kind: "certificate", Wanted: true}
 	}})
@@ -450,7 +455,7 @@ func TestBrowserLargeFolder(t *testing.T) {
 	assert.Contains(t, tuitest.Plain(h.b.View(78, 19)), ">* "+last, "what was found out is shown")
 
 	// one that turns out not to be asked for gets the hint
-	reject := open(t, BrowserOptions{Dir: dir, Describe: func(path string) FileInfo {
+	reject := open(t, BrowserOptions{Dir: dir, ShowAll: true, Describe: func(path string) FileInfo {
 		return FileInfo{Kind: "certificate", Wanted: !strings.HasSuffix(path, last)}
 	}})
 	reject = drive(t, reject, keys("end")...)
@@ -477,7 +482,7 @@ func typeLocation(t *testing.T, h host, location string) host {
 func TestBrowserGoTo(t *testing.T) {
 	t.Parallel()
 	dir := tree(t)
-	h := open(t, BrowserOptions{Dir: dir, Describe: describeByName})
+	h := open(t, BrowserOptions{Dir: dir, ShowAll: true, Describe: describeByName})
 
 	// the line starts with the folder the browser is in
 	assert.False(t, h.b.Typing())
@@ -546,7 +551,7 @@ func TestBrowserGoTo(t *testing.T) {
 func TestBrowserGoToComplete(t *testing.T) {
 	t.Parallel()
 	dir := tree(t)
-	h := open(t, BrowserOptions{Dir: dir, Describe: describeByName})
+	h := open(t, BrowserOptions{Dir: dir, ShowAll: true, Describe: describeByName})
 	sep := string(filepath.Separator)
 
 	complete := func(typed string) string {
@@ -586,7 +591,7 @@ func TestBrowserGoToComplete(t *testing.T) {
 func TestBrowserGoToHostile(t *testing.T) {
 	t.Parallel()
 	dir := tree(t)
-	h := open(t, BrowserOptions{Dir: dir, Describe: describeByName})
+	h := open(t, BrowserOptions{Dir: dir, ShowAll: true, Describe: describeByName})
 
 	// a character that cannot be drawn is not taken, typed or pasted
 	h = drive(t, h, keys("g", "ctrl+u")...)
@@ -633,7 +638,7 @@ func TestResolvePath(t *testing.T) {
 
 	// completion in the home folder
 	require.NoError(t, os.Mkdir(filepath.Join(home, "ceremony"), 0o700))
-	assert.Equal(t, "~"+sep+"ceremony"+sep, completePath(sep+"work", "~"+sep+"cer", false))
+	assert.Equal(t, "~"+sep+"ceremony"+sep, completePath(sep+"work", "~"+sep+"cer", BrowserOptions{}))
 }
 
 // TestBrowserSelected checks what a browser tells about the entry under
@@ -641,7 +646,7 @@ func TestResolvePath(t *testing.T) {
 func TestBrowserSelected(t *testing.T) {
 	t.Parallel()
 	dir := tree(t)
-	h := host{b: NewBrowser(NewTheme(false), BrowserOptions{ID: "test", Dir: dir, Describe: describeByName})}
+	h := host{b: NewBrowser(NewTheme(false), BrowserOptions{ID: "test", Dir: dir, ShowAll: true, Describe: describeByName})}
 	// while the folder is read there is no entry
 	_, _, ok := h.b.Selected()
 	assert.False(t, ok)
@@ -698,15 +703,17 @@ func TestBrowserFoldersLimit(t *testing.T) {
 		require.NoError(t, os.Mkdir(filepath.Join(dir, fmt.Sprintf("d%05d", i)), 0o700))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%05d.pem", i)), nil, 0o600))
 	}
-	msg := listFolder("test", 1, dir, "", nil, true)
+	msg := listFolder(BrowserOptions{Folders: true}, 1, dir, "")
 	require.NoError(t, msg.err)
 	assert.Len(t, msg.entries, maxBrowserEntries)
 	assert.Equal(t, extra, msg.more)
+	assert.Len(t, msg.preview, maxBrowserEntries)
+	assert.Equal(t, extra, msg.extraFiles)
 	for _, e := range msg.entries {
 		assert.True(t, e.dir, e.name)
 	}
 	// with files, the entries after the limit are not looked at
-	msg = listFolder("test", 1, dir, "", nil, false)
+	msg = listFolder(BrowserOptions{}, 1, dir, "")
 	assert.Len(t, msg.entries, maxBrowserEntries)
 	assert.Equal(t, maxBrowserEntries+2*extra, msg.more)
 }
@@ -721,7 +728,95 @@ func TestCompleteFolderLink(t *testing.T) {
 	require.NoError(t, os.Symlink(filepath.Join(dir, "target"), filepath.Join(dir, "linkdir")))
 	require.NoError(t, os.Symlink(filepath.Join(dir, "file.pem"), filepath.Join(dir, "linkfile")))
 	sep := string(filepath.Separator)
-	assert.Equal(t, "linkdir"+sep, completePath(dir, "link", true))
-	assert.Equal(t, "link", completePath(dir, "link", false), "both links")
-	assert.Equal(t, "fi", completePath(dir, "fi", true), "a file is not a folder")
+	assert.Equal(t, "linkdir"+sep, completePath(dir, "link", BrowserOptions{Folders: true}))
+	assert.Equal(t, "link", completePath(dir, "link", BrowserOptions{}), "both links")
+	assert.Equal(t, "fi", completePath(dir, "fi", BrowserOptions{Folders: true}), "a file is not a folder")
+}
+
+// TestBrowserMatch checks that filtering and typed locations cannot offer
+// files of another kind, even when they would otherwise be the only match.
+func TestBrowserMatch(t *testing.T) {
+	t.Parallel()
+	dir := tree(t)
+	opts := BrowserOptions{
+		Dir:      dir,
+		Describe: describeByName,
+	}
+	h := open(t, opts)
+	h = drive(t, h, keys("/", "p", "e", "m", "enter", "enter")...)
+	assert.Empty(t, names(h))
+	assert.Empty(t, h.sent)
+	assert.Contains(t, view(h, dir), "No matching names")
+	assert.Equal(t, "ro", completePath(dir, "ro", opts))
+	assert.Equal(t, "crypto.yaml", completePath(dir, "cr", opts))
+
+	h = typeLocation(t, h, "root.pem")
+	assert.True(t, h.b.Typing())
+	assert.Contains(t, view(h, dir), "not available in this picker")
+	h = drive(t, h, keys("esc")...)
+	h = typeLocation(t, h, ".hidden.yaml")
+	assert.Equal(t, ".hidden.yaml", h.b.selectedName())
+	h = typeLocation(t, h, "crypto.yaml")
+	assert.Equal(t, "crypto.yaml", h.b.selectedName())
+	h = drive(t, h, keys("enter")...)
+	require.Len(t, h.sent, 1)
+	assert.Equal(t, filepath.Join(dir, "crypto.yaml"), h.sent[0].(PickedMsg).Path)
+}
+
+func TestBrowserPreview(t *testing.T) {
+	t.Parallel()
+	dir := tree(t)
+	h := open(t, BrowserOptions{Dir: dir, Folders: true})
+	assert.NotContains(t, view(h, dir), ".hidden.yaml")
+	h = drive(t, h, keys(".", "end", "down")...)
+	assert.Contains(t, view(h, dir), ".hidden.yaml")
+	assert.Equal(t, "zeta", h.b.selectedName())
+	// A narrow screen with room for only one row per section.
+	text := tuitest.Plain(h.b.View(40, 8))
+	assert.Contains(t, text, ">  zeta/")
+	assert.Contains(t, text, "Files (1 of 5)  preview only")
+	assert.Contains(t, text, ".hidden.yaml")
+	assert.Len(t, strings.Split(text, "\n"), 8)
+	h = drive(t, h, keys("/", "p", "e", "m", "enter", "end", "enter", "right")...)
+	assert.Contains(t, view(h, dir), "root.pem")
+	assert.NotContains(t, view(h, dir), "crypto.yaml")
+	assert.Contains(t, view(h, dir), "3 folders, 5 files total")
+	_, _, ok := h.b.Selected()
+	assert.False(t, ok)
+	assert.Empty(t, h.sent)
+	h = drive(t, h, keys("s")...)
+	require.Len(t, h.sent, 1)
+	assert.Equal(t, dir, h.sent[0].(PickedMsg).Path)
+
+	empty := t.TempDir()
+	h = open(t, BrowserOptions{Dir: empty, Folders: true})
+	assert.Contains(t, view(h, empty), "Empty folder")
+	require.NoError(t, os.WriteFile(filepath.Join(empty, ".bad\x1b[2J"), nil, 0o600))
+	h = open(t, BrowserOptions{Dir: empty, Folders: true})
+	assert.Contains(t, view(h, empty), "Only hidden entries")
+	assert.Contains(t, view(h, empty), "1 file (1 hidden)")
+	h = drive(t, h, keys(".")...)
+	assert.Contains(t, view(h, empty), `.bad\x1b[2J`)
+}
+
+func TestBrowserCheckMore(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for i := range maxBrowserDescribed {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("a%d.pem", i)), nil, 0o600))
+	}
+	const last = "z.yaml"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, last), nil, 0o600))
+	h := open(t, BrowserOptions{Dir: dir, Describe: describeByName})
+	assert.Empty(t, names(h))
+	assert.Contains(t, view(h, dir), "1 unchecked")
+	assert.Contains(t, helps(h.b.Keys()), "m")
+	more := drive(t, h, keys("/", "z", "enter", "m")...)
+	assert.Equal(t, []string{last}, names(more))
+	assert.Equal(t, "z", more.b.filter)
+	assert.NotContains(t, helps(more.b.Keys()), "m")
+	assert.Empty(t, names(h))
+	assert.False(t, h.b.entries[maxBrowserDescribed].described)
+	h = typeLocation(t, h, last)
+	assert.Equal(t, last, h.b.selectedName())
 }

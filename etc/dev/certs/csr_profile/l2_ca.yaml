@@ -1,9 +1,0 @@
-# The second issuing CA, below the first, with the profile L2_CA.
-common_name: "XPKI TUI Dev Level 2 CA"
-names:
-  - c: US
-    l: WA
-    o: xpkitui dev
-key:
-  algo: ML-DSA
-  size: 44

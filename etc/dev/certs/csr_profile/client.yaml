@@ -4,6 +4,8 @@ names:
   - c: US
     l: WA
     o: xpkitui dev
+san:
+  - spiffe://myservice/client
 key:
   algo: ECDSA
   size: 256

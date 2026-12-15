@@ -1,0 +1,22 @@
+ Pick the folder with the CSR profiles
+ /work
+
+ Files (3)  preview only
+    client.yaml                                  CSR profile      CN=client
+    peer.yaml                                    CSR profile      CN=peer
+    server.yaml                                  CSR profile      CN=server
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ 0 folders, 3 files

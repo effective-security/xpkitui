@@ -21,11 +21,11 @@ import (
 
 // exampleProviders are the files of etc/dev/ceremony that the program
 // does not have: the providers, which are of the machine.
-var exampleProviders = []string{"aws-kms1.yaml", "crypto.yaml", "softhsm.json"}
+var exampleProviders = []string{devKMS1File, devKMS2File, devCrypto, devToken}
 
 // exampleCopied are the files of etc/dev/ceremony that the program has.
 var exampleCopied = []string{
-	"ca-config.yaml",
+	devBootstrap,
 	"ceremony.yaml",
 	"csr/l1_ca.yaml",
 	"csr/l2_ca.yaml",
@@ -208,7 +208,7 @@ func TestExampleTemplate(t *testing.T) {
 		req.Description = "The CAs of Acme, to try"
 		d := s.draft(req)
 		// the plan file first, as in every draft
-		assert.Equal(t, []string{PlanFile, "ca-config.yaml", "csr/l1_ca.yaml", "csr/l2_ca.yaml", "csr/root.yaml"}, names(d))
+		assert.Equal(t, []string{PlanFile, devBootstrap, "csr/l1_ca.yaml", "csr/l2_ca.yaml", "csr/root.yaml"}, names(d))
 		plan := string(file(t, d, PlanFile).Content)
 		assert.True(t, strings.HasPrefix(plan, strings.Join(exampleIntro, "\n")+"\n#\n# A plan is a folder"), plan)
 		assert.Contains(t, plan, "\nname: acme-example\n")
@@ -240,19 +240,18 @@ func TestExampleTemplate(t *testing.T) {
 	t.Run("the providers of the example", func(t *testing.T) {
 		t.Parallel()
 		s := newSite(t)
-		module := filepath.Join(s.root, "libtoken.so")
-		require.NoError(t, os.WriteFile(module, []byte("not a module\n"), 0o755))
-		s.write("conf/softhsm.json", `{"Manufacturer":"SoftHSM","Path":"`+module+`","TokenLabel":"ceremony"}`)
-		kms, err := os.ReadFile(filepath.Join(devPlan, "aws-kms1.yaml"))
-		require.NoError(t, err)
-		s.write("conf/aws-kms1.yaml", string(kms))
+		for _, name := range []string{devKMS1File, devKMS2File} {
+			kms, err := os.ReadFile(filepath.Join(devPlan, name))
+			require.NoError(t, err)
+			s.write("conf/"+name, string(kms))
+		}
 		crypto, err := os.ReadFile(filepath.Join(devPlan, "crypto.yaml"))
 		require.NoError(t, err)
 
 		req := s.exampleRequest("dev-ca")
 		req.Crypto = s.write("conf/crypto.yaml", string(crypto))
-		req.CAs[1].Provider = "AWSKMS/kms1"
-		req.CAs[2].Provider = "AWSKMS/kms1"
+		req.CAs[1].Provider = devKMS1
+		req.CAs[2].Provider = devKMS2
 		d := s.draft(req)
 		assert.False(t, d.Report.Findings.HasErrors(), text(d.Report.Findings))
 

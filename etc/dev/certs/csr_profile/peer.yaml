@@ -1,0 +1,13 @@
+# A peer that authenticates as both a client and a server.
+common_name: "localhost"
+names:
+  - c: US
+    l: WA
+    o: xpkitui dev
+san:
+  - localhost
+  - 127.0.0.1
+  - spiffe://myservice/peer
+key:
+  algo: ECDSA
+  size: 256

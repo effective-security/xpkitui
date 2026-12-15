@@ -1,8 +1,8 @@
  Open a CSR profile or a CA configuration
  <dir>
 
+ Files (3)
  >* ca-config.yaml                               CA config        profiles: L1_CA L2_CA ROOT client default ~
-    note.txt
   * root.yaml                                    CSR profile      CN=Test Trusty Root CA, key ML-DSA 65
   * server.yaml                                  CSR profile      CN=server.example.com, key ECDSA 256
 
@@ -31,4 +31,4 @@
 
 
 
- 4 entries
+ 3 entries

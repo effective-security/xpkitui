@@ -268,6 +268,12 @@ and writes the plan, the CSR profiles and the CA configuration.
 | `request`    | Request `ca`; no signing, no bundle and no `ca_config`                                                                                  | None                     |
 | `example`    | The plan of `etc/dev/ceremony`: root `root`; requests and signings `l1` and `l2`; the bundle `cabundle`                                 | `ROOT`, `L1_CA`, `L2_CA` |
 
+The development example uses `ca-config.bootstrap.yaml` for the three CA
+profiles. Root and L1 share kms1. L2 uses kms2 so routine issuance with
+`etc/dev/certs/ca-config.l2.yaml` can proceed while kms1 is offline.
+The example can also run entirely on SoftHSM (see
+[the development PKI](../../etc/dev/README.md)).
+
 Read from `internal/ceremony` on 2026-12-10 (`template.go`, `draft.go`):
 
 - **Answers.** The folder the plan is created in and the name of the plan;

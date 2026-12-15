@@ -4,4 +4,4 @@
 # and AWS_SECRET_ACCESS_KEY to any value (etc/dev/README.md).
 manufacturer: AWSKMS
 model: kms2
-attributes: Endpoint=http://localhost:14566,Region=us-west-2
+attributes: Endpoint=http://localhost:24566,Region=us-west-2

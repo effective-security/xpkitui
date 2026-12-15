@@ -742,7 +742,19 @@ of Inspect.
   expiry of a certificate, the common name and key of a CSR profile, the
   manufacturer and model of a token configuration, the profile names of a CA
   configuration.
-- A picker of a form marks the kind it asks for and dims the rest.
+- Pickers group folders and files separately. A file picker lists folders
+  for navigation and only files that match the field. `*` marks a choice.
+  The name filter and completion respect the kind. A typed file of another
+  kind leaves the location open for correction. In large folders `m`
+  checks another 500 entries. Home's general browser and Inspect still show
+  all kinds of files.
+- When picking the current folder, `enter` opens a subfolder and `s` takes
+  the folder shown above the lists. Files appear in a read-only preview
+  outside the cursor's list. The totals include hidden entries and stay
+  visible during a name filter. Output folders show names without reading
+  file contents. Home shows recognized CSR profiles first with summaries
+  when choosing the profile folder. A signing input is a separate case.
+  Its browser marks session folders for selection with `enter`.
 - The kinds are recognized by `internal/filekind`, which the browser is
   given as a function: `internal/tui/kit` knows nothing about PKI.
 - A preview pane shows the selected file as its workspace would: the parsed
@@ -943,8 +955,10 @@ never logs in a second time, and a token never counts an attempt for it.
 1. Provider type: PKCS#11 token, AWS KMS, Google Cloud KMS, in memory.
 2. Type specific questions:
    - **PKCS#11:** module path (the file picker starts in the usual library
-     directories); the token, typed as a label, a serial number or both,
-     or left empty and then chosen from the tokens the module reports
+     directories and lists shared libraries by name, including versioned
+     `.so` files, `.dylib` and `.dll` files). The token can be typed as a
+     label, a serial number or both, or left empty and then chosen from
+     the tokens the module reports
      (`crypto11.ListModuleTokens` of `xpki` v2.1.338, request U2); the
      manufacturer name, with the note that a name other than `SoftHSM` is
      added to `pkcs11_manufacturers`; the PIN source: ask at load
@@ -1285,7 +1299,7 @@ one line.
 | Whole program                | The program itself (`run`) on a terminal that is a buffer, its frames read through the root model: start and quit; a rehearsal, a request session and a signing session of a plan on `inmem`, each closed and verified (M6.8); the same on the SoftHSM token with the PIN typed, after which no output of the program has the PIN or a private key, and its files are 0600 in folders 0700 (M7.2) |
 | Parity                       | The `kong` model test of section 4.1                                                                                                                                           |
 | PKCS#11                      | The softhsm2pqc fixture of `xpki` (`make hsmconfig`), gated by `internal/testenv`: provider session, key operations, a complete ceremony of the `trustyca` hierarchy           |
-| AWS KMS                      | local-kms containers as in `xpki` (`make start-local-kms`), gated the same way: a ceremony with the root on the token and the issuing CAs in KMS                               |
+| AWS KMS                      | local-kms containers as in `xpki` (`make start-local-kms`), gated the same way: the development ceremony uses kms1 (14565) for Root and L1 and kms2 (24566) for L2. A mixed run uses SoftHSM for Root                               |
 | Reduced builds               | `make test-tags`: the three `xpki_without_*` tags and `CGO_ENABLED=0`                                                                                                          |
 | Race detector                | `make test RACE=true` before changes to `logcapture`, `provider` and the message path                                                                                          |
 
