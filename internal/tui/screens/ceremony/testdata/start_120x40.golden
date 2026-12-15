@@ -3,7 +3,9 @@
 
    Plan       (none)
 
- A plan is the script of a key ceremony: the keys it makes and where, and the certificates that bind them. It is
- checked here before it is rehearsed in memory and run in a request session and a signing session.
+   o         Browse for a plan file
+   n         Create a plan from a template
+   i         Explore the fields of an example plan
 
- n makes a new plan from a template. o opens a plan. i says what each field of a plan is.
+ Rehearse in memory before starting a request or signing session.
+ A live session loads the providers named in the plan.

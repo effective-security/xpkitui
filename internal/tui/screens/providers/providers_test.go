@@ -192,7 +192,7 @@ func TestNothingPicked(t *testing.T) {
 	assert.Equal(t, "Providers", w.Title())
 	assert.Nil(t, w.Init())
 	tuitest.Golden(t, "empty", f.view(w))
-	assert.Equal(t, []string{"o pick a configuration", "n new configuration", "m keys in memory", "a add a token"}, helps(w.Keys()))
+	assert.Equal(t, []string{"o browse configs", "n new configuration", "m keys in memory", "a add a token"}, helps(w.Keys()))
 	assert.False(t, w.(kit.Typist).Typing())
 	assert.False(t, w.(kit.Modal).Modal(), "tab and the digits open another workspace from the list")
 
@@ -220,7 +220,7 @@ func TestOffered(t *testing.T) {
 	f.store.Select(state.KindCrypto, f.config)
 	w := f.workspace()
 	tuitest.Golden(t, "offered", f.view(w))
-	assert.Equal(t, []string{"enter open", "v validate", "o pick a configuration", "n new configuration", "m keys in memory", "a add a token"}, helps(w.Keys()))
+	assert.Equal(t, []string{"enter connect", "v validate", "o browse configs", "n new configuration", "m keys in memory", "a add a token"}, helps(w.Keys()))
 	assert.Nil(t, f.manager.Session())
 	assert.Zero(t, f.hsm.Logins())
 }
@@ -236,6 +236,11 @@ func TestOpen(t *testing.T) {
 	require.Equal(t, stageConfirm, stageOf(w))
 	assert.Empty(t, out)
 	tuitest.Golden(t, "module", f.view(w))
+	theme := kit.NewTheme(false)
+	moduleView := w.View(78, 19)
+	for _, shortcut := range []string{"y", "esc"} {
+		assert.Contains(t, moduleView, theme.Key.Render(shortcut))
+	}
 	assert.Equal(t, []string{"y load the module", "esc do not load"}, helps(w.Keys()))
 	assert.Zero(t, f.hsm.Logins())
 
@@ -265,7 +270,7 @@ func TestOpen(t *testing.T) {
 	notices, _ := screentest.Notices(out)
 	assert.Empty(t, notices)
 	tuitest.Golden(t, "open", f.view(w))
-	assert.Equal(t, []string{"d disconnect", "r list tokens", "v validate", "o pick a configuration", "n new configuration", "m keys in memory", "a add a token"}, helps(w.Keys()))
+	assert.Equal(t, []string{"d disconnect", "r list tokens", "v validate", "o browse configs", "n new configuration", "m keys in memory", "a add a token"}, helps(w.Keys()))
 	assert.Equal(t, 1, f.hsm.Logins())
 	require.NotNil(t, f.manager.Session())
 
@@ -472,7 +477,7 @@ func TestPick(t *testing.T) {
 	view := f.view(w)
 	assert.Contains(t, view, "SoftHSM/second")
 	assert.Contains(t, view, "Added tokens")
-	assert.Equal(t, []string{"d disconnect", "r list tokens", "v validate", "up/down move", "o pick a configuration", "n new configuration", "m keys in memory", "a add a token", "x remove added"}, helps(w.Keys()))
+	assert.Equal(t, []string{"d disconnect", "r list tokens", "v validate", "up/down move", "o browse configs", "n new configuration", "m keys in memory", "a add a token", "x remove added"}, helps(w.Keys()))
 
 	// the details are those of the provider under the cursor
 	assert.Contains(t, view, filepath.Join("<dir>", "ceremony.yaml"))
@@ -855,4 +860,25 @@ func TestHeader(t *testing.T) {
 		Region:  cryptoprov.RegionLocal,
 		Default: true,
 	}}))
+}
+
+func TestMissingTokenGuidance(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	m := f.workspace().(Model)
+	w, _ := m.changed(sessionMsg{
+		seq: m.seq,
+		err: errors.New("unable to load config: crypto11: could not find PKCS#11 token"),
+	})
+	width, height := kit.BodySize(80, 24)
+	lines := strings.Split(tuitest.Plain(w.View(width, height)), "\n")
+	require.LessOrEqual(t, len(lines), height)
+	assert.Contains(t, lines, "   export SOFTHSM2_CONF=~/.xpkitui/softhsm2pqc/softhsm2.conf")
+	w, _ = m.changed(sessionMsg{
+		seq: m.seq,
+		err: errors.New("initialize PKCS#11 library: /lib/libsofthsm2.so: pkcs11: CKR_GENERAL_ERROR"),
+	})
+	assert.Contains(t, w.View(width, height), "SoftHSM could not initialize")
+	w, _ = w.(Model).changed(sessionMsg{seq: m.seq})
+	assert.NotContains(t, w.View(width, height), "SOFTHSM2_CONF")
 }

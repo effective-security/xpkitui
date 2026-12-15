@@ -5,5 +5,8 @@
 
    Configuration   <dir>/ceremony.yaml
 
- enter opens the configuration, and v checks its files without opening it. The file of a PKCS#11 module is shown before it is loaded, and a PIN the
- configuration does not have is asked for. Nothing is opened before you ask.
+   enter     Connect using the selected configuration
+   v         Check configuration files without connecting
+   o         Browse for a crypto or token configuration
+   n         Create a configuration
+   m         Try keys in memory (lost when disconnected)

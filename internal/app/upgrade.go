@@ -36,7 +36,7 @@ const (
 	sessionOpenText = upgradePrefix + "a ceremony session is not sealed: "
 	sessionsText    = "A session is resumed and sealed only by the executable that opened it, " +
 		"and the version of the tool is part of its evidence. Resume it in the Ceremony " +
-		"workspace (2) and close or abort it, then run xpkitui upgrade again."
+		"workspace (7) and close or abort it, then run xpkitui upgrade again."
 	otherSessionText = "xpkitui: a ceremony session opened by another executable is not sealed, " +
 		"which this one cannot resume: "
 	noSessionsText = "xpkitui: the ceremony sessions were not looked at."

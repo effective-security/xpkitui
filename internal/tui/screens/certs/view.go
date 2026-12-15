@@ -38,18 +38,18 @@ func (m Model) View(width, height int) string {
 		lines = m.menuView(width)
 	}
 	if m.busy != "" {
-		lines = append(lines, "", " "+m.theme.Warn.Render(m.busy+": in progress. esc cancels."))
+		lines = append(lines, "", " "+m.theme.Progress(m.busy))
 	}
 	return strings.Join(lines, "\n")
 }
 
 // menuView lists the actions.
 func (m Model) menuView(width int) []string {
-	lines := []string{"", " " + m.theme.Title.Render(title), ""}
 	if len(m.infos) == 0 {
-		lines = append(lines, " No provider is open.", "")
-		return append(lines, m.theme.HintLines("Open a configuration in Providers: a request, a root and a signature are made with the keys of its tokens. m in Providers opens the provider in memory, whose keys are written in plain to their files, for a test.", width)...)
+		return append(m.theme.NeedProvider(title), "",
+			" "+m.theme.Warn.Render("For testing only: in-memory private keys are written to files in plain text."))
 	}
+	lines := []string{"", " " + m.theme.Title.Render(title), ""}
 	for i, e := range menu {
 		mark, name := "   ", e.name
 		if i == m.cursor {
@@ -194,7 +194,7 @@ func (m Model) failedLines(width int) []string {
 	}
 	lines := []string{" " + m.theme.Error.Render(head)}
 	lines = append(lines, m.theme.ValueLines("Reason", m.failure, nameWidth, width)...)
-	return append(lines, "", " enter goes back to the form.")
+	return append(lines, "", " "+m.theme.Key.Render("enter")+" goes back to the form.")
 }
 
 // keyLines describes a key that was created.

@@ -91,8 +91,8 @@ const (
 )
 
 var (
-	openKey     = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open the plan in use"))
-	browseKey   = key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "open a plan"))
+	openKey     = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "check selected plan"))
+	browseKey   = key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "browse plans"))
 	newKey      = key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "new plan"))
 	linkKey     = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open in CSR Profiles"))
 	caKey       = key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "CA configuration"))

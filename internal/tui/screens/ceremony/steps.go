@@ -557,7 +557,7 @@ func (m Model) bundleLines(b *plan.BundleReview, width int) []string {
 // for a bundle.
 func (m Model) reviewFoot(width int) []string {
 	if m.start.steps.review.Request() == nil {
-		return m.theme.HintLines("enter writes the bundle: no key signs it. esc goes back to the session.", width)
+		return m.theme.HintLines(m.theme.Key.Render("enter")+" writes the bundle: no key signs it. "+m.theme.Key.Render("esc")+" goes back to the session.", width)
 	}
 	return m.start.steps.prompt.View(m.theme, width)
 }
@@ -717,15 +717,15 @@ func (m Model) resultHint() string {
 	s := m.start.steps
 	switch {
 	case s.failure != "":
-		hint := "enter reviews the step again: a new run needs a new approval. a aborts the session."
+		hint := m.theme.Key.Render("enter") + " reviews the step again: a new run needs a new approval. " + m.theme.Key.Render("a") + " aborts the session."
 		if _, ok := m.destroyable(); ok {
-			hint += " d destroys a key the session left over."
+			hint += " " + m.theme.Key.Render("d") + " destroys a key the session left over."
 		}
-		return hint + " esc goes back to the session."
+		return hint + " " + m.theme.Key.Render("esc") + " goes back to the session."
 	case m.allDone():
-		return "Every step is done. enter closes the session: its results are checked, and it is sealed. esc goes back to the session."
+		return "Every step is done. " + m.theme.Key.Render("enter") + " closes the session: its results are checked, and it is sealed. " + m.theme.Key.Render("esc") + " goes back to the session."
 	}
-	return "enter reviews the next step. esc goes back to the session. ctrl+l shows or hides the log."
+	return m.theme.Key.Render("enter") + " reviews the next step. " + m.theme.Key.Render("esc") + " goes back to the session. " + m.theme.Key.Render("ctrl+l") + " shows or hides the log."
 }
 
 // resultRoom is the number of lines of the result a body shows.

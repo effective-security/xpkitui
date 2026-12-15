@@ -71,6 +71,9 @@ func SetLogLevel(level string, seq int) tea.Cmd {
 // shows Text in the header and gives the message to every workspace, so
 // that one that shows keys or tokens reads them again.
 type ProviderMsg struct {
+	// Active is set by the root for the visible workspace, which may
+	// have opened while the connection was still in progress.
+	Active bool
 	// Text names the default provider; empty when no provider is open. It
 	// is sanitized when it is drawn.
 	Text string

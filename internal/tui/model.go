@@ -439,7 +439,12 @@ func (m Model) broadcast(msg tea.Msg) (tea.Model, tea.Cmd) {
 	workspaces := make([]kit.Workspace, len(m.workspaces))
 	cmds := make([]tea.Cmd, len(m.workspaces))
 	for i, w := range m.workspaces {
-		workspaces[i], cmds[i] = w.Update(msg)
+		delivery := msg
+		if change, ok := msg.(kit.ProviderMsg); ok {
+			change.Active = i == m.active
+			delivery = change
+		}
+		workspaces[i], cmds[i] = w.Update(delivery)
 	}
 	m.workspaces = workspaces
 	return m, tea.Batch(cmds...)
@@ -477,7 +482,11 @@ func (m Model) content() string {
 		frame.Body = open.View(kit.BodySize(m.width, m.height))
 		frame.Keys = open.Keys()
 	}
-	frame.GlobalKeys = []key.Binding{m.keys.Help, m.workspaceKeys(), m.keys.Quit}
+	if m.help {
+		frame.GlobalKeys = []key.Binding{m.keys.Quit}
+	} else {
+		frame.GlobalKeys = []key.Binding{m.keys.Help, m.workspaceKeys(), m.keys.Quit}
+	}
 	if m.notice.Text != "" {
 		style := m.theme.OK
 		if m.notice.Error {
@@ -546,24 +555,26 @@ func (m Model) helpView() string {
 	lines := []string{""}
 	if len(m.workspaces) > 0 {
 		open := m.workspaces[m.active]
-		lines = append(lines, " "+m.theme.Title.Render("Keys of "+open.Title()), "")
+		lines = append(lines, " "+m.theme.Title.Render("Shortcuts for "+open.Title()), "")
 		for _, binding := range open.Keys() {
-			if help := binding.Help(); help.Key != "" {
+			if help := binding.Help(); binding.Enabled() && help.Key != "" {
 				lines = append(lines, line(help.Key, help.Desc))
 			}
 		}
 		lines = append(lines, "")
 	}
-	lines = append(lines, " "+m.theme.Title.Render("Everywhere"), "")
+	lines = append(lines, " "+m.theme.Title.Render("Global shortcuts"), "")
 	if len(m.workspaces) > 1 {
-		lines = append(lines,
-			line(m.keys.Next.Help().Key+", "+m.keys.Prev.Help().Key, "the next and the previous workspace"),
-			line(m.span(m.keys.Places), "the workspace at that place on the bar"),
-			line(m.span(m.keys.AltPlaces)+", "+m.span(m.keys.Functions), "the same; they also work in a form and a typed line"),
-		)
+		if !m.kept() {
+			lines = append(lines,
+				line(m.keys.Next.Help().Key+", "+m.keys.Prev.Help().Key, "Next or previous workspace"),
+				line(m.span(m.keys.Places), "Go to a workspace by number"),
+			)
+		}
+		lines = append(lines, line(m.span(m.keys.AltPlaces)+", "+m.span(m.keys.Functions), "Switch workspaces even while typing"))
 	}
 	lines = append(lines,
-		line("? or f1", "this list; f1 while a field is typed in"),
+		line("? or f1", "Show shortcuts (use f1 while typing)"),
 		line(m.keys.Quit.Help().Key, m.keys.Quit.Help().Desc),
 	)
 	return strings.Join(lines, "\n")

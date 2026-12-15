@@ -247,7 +247,7 @@ func TestFrameTabsWindow(t *testing.T) {
 		Theme:  NewTheme(true),
 		Width:  80,
 		Height: 24,
-		Tabs:   []string{"Home", "Ceremony", "Providers", "Keys", "Inspect", "CSR Profiles", "Sign", "Logs", "About"},
+		Tabs:   []string{"Home", "Providers", "Keys", "Inspect", "CSR Profiles", "Sign", "Ceremony", "Logs", "About"},
 	}
 	var bars []string
 	for i := range f.Tabs {
@@ -277,8 +277,8 @@ func TestFrameTabsWindow(t *testing.T) {
 
 	// on a screen that has room the whole bar is shown, without a mark
 	f.Width, f.Active = 120, 6
-	assert.Equal(t, "  1 Home    2 Ceremony    3 Providers    4 Keys    5 Inspect    6 CSR Profiles   [7 Sign]   8 Logs    9 About", bar(f))
-	// the bar of the program: eight workspaces
+	assert.Equal(t, "  1 Home    2 Providers    3 Keys    4 Inspect    5 CSR Profiles    6 Sign   [7 Ceremony]   8 Logs    9 About", bar(f))
+	// a shorter bar: eight workspaces
 	f.Width, f.Active = 80, 7
 	f.Tabs = []string{"Home", "Providers", "Keys", "Inspect", "CSR Profiles", "Sign", "Logs", "About"}
 	assert.Equal(t, "< 3 Keys    4 Inspect    5 CSR Profiles    6 Sign    7 Logs   [8 About]", bar(f))

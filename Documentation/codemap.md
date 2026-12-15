@@ -134,6 +134,8 @@ the parity test of `ops`, a `_test.go` file.
 | What a workspace is                                                                                                                                         | `internal/tui/kit/workspace.go`                                                                            | `Workspace`                                                                                                                                                                                                                                      |
 | Layout of the screen, minimum size                                                                                                                          | `internal/tui/kit/frame.go`                                                                                | `Frame`, `BodySize`, `TooSmall`, `MinWidth`                                                                                                                                                                                                      |
 | Keys that mean the same on every screen                                                                                                                     | `internal/tui/kit/keys.go`                                                                                 | `DefaultKeyMap`, `KeyMap`                                                                                                                                                                                                                        |
+| First-run guide and aligned shortcut rows | `internal/tui/screens/home/home.go`, `internal/tui/kit/text.go` | `Model.View`, `Theme.Shortcut` (also in Providers and Ceremony), `Theme.Progress`, `Theme.NeedProvider` |
+| Missing PKCS#11 token guidance | `internal/tui/screens/providers/providers.go` | `Model.changed`, `Model.tokenIssue`, `Model.View` |
 | Colors, ASCII borders                                                                                                                                       | `internal/tui/kit/theme.go`                                                                                | `NewTheme`, `Theme`                                                                                                                                                                                                                              |
 | One-line message in the footer                                                                                                                              | `internal/tui/kit/notice.go`                                                                               | `NoticeMsg`, `Notify`, `NotifyError`                                                                                                                                                                                                             |
 | The line an approval is typed in                                                                                                                            | `internal/tui/kit/prompt.go`                                                                               | `Prompt`, `NewPrompt`, `Prompt.ID`, `PromptMsg`, `PromptCancelledMsg`, `Prompt.Refuse`                                                                                                                                                           |
@@ -172,6 +174,7 @@ the parity test of `ops`, a `_test.go` file.
 | Release builds                                                                                                                                              | `Makefile`, `.github/workflows/release.yml`, `scripts/sign-release.sh`                                     | `make release`, `RELEASE_VERSION`; `TestReleaseDir`                                                                                                                                                                                              |
 | Import rules                                                                                                                                                | `scripts/check-imports.sh`                                                                                 | `make check-imports`, a part of `make lint`                                                                                                                                                                                                      |
 | Reading a configuration before anything is loaded                                                                                                           | `internal/provider/plan.go`                                                                                | `Manager.Inspect`, `Source`, `Plan`, `Token`, `Plan.Modules`                                                                                                                                                                                     |
+| SoftHSM development store | `internal/provider/module.go`, `session.go` | `withModuleConfig` serializes PKCS#11 initialization and temporarily sets an absent `SOFTHSM2_CONF` only for the installed development module |
 | The file of a PKCS#11 module: owner, mode, digest                                                                                                           | `internal/provider/module.go`                                                                              | `Module`, `describeModule`, `Module.OthersCanWrite`; owner in `module_unix.go`                                                                                                                                                                   |
 | Opening the providers: PINs, confirmed modules, one login                                                                                                   | `internal/provider/session.go`                                                                             | `Manager.Open`, `Answers`, `Plan.Confirm`, `Manager.load`, `pinned`                                                                                                                                                                              |
 | The providers that are open                                                                                                                                 | `internal/provider/session.go`                                                                             | `Manager.Session`, `Session`, `Info`, `Ref`, `Session.Tokens`, `Session.Close`                                                                                                                                                                   |
@@ -376,8 +379,8 @@ program, and a wrapper of the root model that reads its frames
   kinds of providers of the build, and `evidence.ReadHost`). The session is closed when the screen is gone and before the log is
   (`disconnect`), which does not wait longer than `closeTimeout` for a
   device that does not answer.
-- The workspaces are Home, Ceremony, Providers, Keys, Inspect, CSR
-  Profiles, Sign, Logs and About, in the order of the bar (DESIGN.md,
+- The workspaces are Home, Providers, Keys, Inspect, CSR Profiles,
+  Sign, Ceremony, Logs and About, in the order of the bar (DESIGN.md,
   section 5.2). Ceremony gets the redactor of the log, for a PIN that is
   written in a token configuration of a plan. Sign is after the workspaces
   of the files it takes, and opens no action without an open provider
@@ -490,10 +493,10 @@ that runs; a workspace owns everything else.
   the order of the keys, and a command only reports or saves.
 
 - `?` and `f1` show the list of the keys in place of the workspace
-  (`Model.helpView`): every key of `Workspace.Keys()` in the state the
-  workspace is in, and the keys that work everywhere. The footer shows only
-  the keys that fit; the list shows all. Any key closes the list and is not
-  given to the workspace.
+  (`Model.helpView`): every enabled shortcut of `Workspace.Keys()` in the state the
+  workspace is in and the available global shortcuts. Forms and typed
+  input hide ordinary tab and digit navigation. The Help footer shows
+  dismissal and quit. A dismissal key never reaches the workspace.
 - While the open workspace is a `kit.Typist` that is typing, `?` is text
   and goes to the workspace; `f1` still opens the list.
 - `ctrl+c` quits when nothing runs and no session is open.
@@ -948,9 +951,10 @@ key, its result, the question before a key is destroyed.
 - The workspace decides nothing about a key. It fills a request of `ops`,
   starts it as a `kit.Operation` with the number of the operation, and
   draws the typed result. A late result is dropped; `esc` cancels.
-- The keys are read when the workspace is shown (`kit.ShownMsg`) and a
-  provider is open, not when a provider is opened: a listing can cost a
-  request for every key. `kit.ProviderMsg` makes it forget what it shows.
+- Keys reads the list on `kit.ShownMsg` when a provider is open.
+  `kit.ProviderMsg` clears the old list and reloads it only if the root
+  marks this workspace visible (`ProviderMsg.Active`). A hidden workspace
+  waits because a listing can cost a request for every key.
 - **Pages.** A page is `ops.DefaultPageSize` keys unless the filter says
   otherwise. `Model.marks` has the token of every page that was seen, so
   `b` goes back; `n` asks for the next while there is one. While an

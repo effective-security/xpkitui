@@ -91,9 +91,9 @@ func (m Model) View(width, height int) string {
 	}
 	switch {
 	case m.busy != "":
-		lines = append(lines, "", " "+m.theme.Warn.Render(m.busy+": in progress. esc cancels."))
+		lines = append(lines, "", " "+m.theme.Progress(m.busy))
 	case m.reading:
-		lines = append(lines, "", " "+m.theme.Warn.Render("Reading. esc goes back."))
+		lines = append(lines, "", " "+m.theme.Warn.Render("Reading.")+" "+m.theme.Key.Render("esc")+" goes back.")
 	}
 	return strings.Join(lines, "\n")
 }
@@ -158,7 +158,7 @@ func (m Model) pasteView(width int) []string {
 	lines = append(lines, m.theme.HintLines("Paste the text of a certificate or a chain, a certificate request, a CRL or an OCSP response, in PEM. It is shown as a file of its kind.", width)...)
 	lines = append(lines, "")
 	lines = append(lines, m.theme.HintLines("A private key is not shown. What is pasted is not written anywhere, and is dropped when its view is left.", width)...)
-	return append(lines, "", " esc goes back to the folder.")
+	return append(lines, "", " "+m.theme.Key.Render("esc")+" goes back to the folder.")
 }
 
 // kindTitle names what a view shows.
@@ -335,9 +335,9 @@ func (m Model) confirmView(width int) []string {
 	lines = append(lines, value("Timeout", timeout.String()+" for a request")...)
 	if !m.asked.ocsp && len(m.asked.crl.Certs) > 1 {
 		lines = append(lines, "")
-		hint := "a asks for the CRL of every certificate of the view."
+		hint := m.theme.Key.Render("a") + " asks for the CRL of every certificate of the view."
 		if m.asked.crl.All {
-			hint = "The CRL of every certificate of the view that names one is asked for. a asks for the one of this certificate only."
+			hint = "The CRL of every certificate of the view that names one is asked for. " + m.theme.Key.Render("a") + " asks for the one of this certificate only."
 		}
 		lines = append(lines, m.theme.HintLines(hint, width)...)
 	}

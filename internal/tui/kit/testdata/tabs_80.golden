@@ -1,9 +1,9 @@
- [1 Home]   2 Ceremony    3 Providers    4 Keys    5 Inspect                   >
-  1 Home   [2 Ceremony]   3 Providers    4 Keys    5 Inspect                   >
-  1 Home    2 Ceremony   [3 Providers]   4 Keys    5 Inspect                   >
-< 2 Ceremony    3 Providers   [4 Keys]   5 Inspect    6 CSR Profiles           >
-< 3 Providers    4 Keys   [5 Inspect]   6 CSR Profiles    7 Sign    8 Logs     >
-< 4 Keys    5 Inspect   [6 CSR Profiles]   7 Sign    8 Logs    9 About
-< 4 Keys    5 Inspect    6 CSR Profiles   [7 Sign]   8 Logs    9 About
-< 4 Keys    5 Inspect    6 CSR Profiles    7 Sign   [8 Logs]   9 About
-< 4 Keys    5 Inspect    6 CSR Profiles    7 Sign    8 Logs   [9 About]
+ [1 Home]   2 Providers    3 Keys    4 Inspect    5 CSR Profiles    6 Sign     >
+  1 Home   [2 Providers]   3 Keys    4 Inspect    5 CSR Profiles    6 Sign     >
+  1 Home    2 Providers   [3 Keys]   4 Inspect    5 CSR Profiles    6 Sign     >
+  1 Home    2 Providers    3 Keys   [4 Inspect]   5 CSR Profiles    6 Sign     >
+< 3 Keys    4 Inspect   [5 CSR Profiles]   6 Sign    7 Ceremony    8 Logs      >
+< 4 Inspect    5 CSR Profiles   [6 Sign]   7 Ceremony    8 Logs    9 About
+< 4 Inspect    5 CSR Profiles    6 Sign   [7 Ceremony]   8 Logs    9 About
+< 4 Inspect    5 CSR Profiles    6 Sign    7 Ceremony   [8 Logs]   9 About
+< 4 Inspect    5 CSR Profiles    6 Sign    7 Ceremony    8 Logs   [9 About]

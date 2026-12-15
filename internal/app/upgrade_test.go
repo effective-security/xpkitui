@@ -267,7 +267,7 @@ func TestUpgradeSessionOpen(t *testing.T) {
 			assert.Contains(t, res.errOut, filepath.Base(open.Dir()), cs.name)
 			assert.NotContains(t, res.errOut, filepath.Base(sealed.Dir()), "a sealed session is no refusal")
 			assert.NotContains(t, res.errOut, "\x1b", "a path comes out escaped")
-			assert.Contains(t, res.errOut, "Resume it in the Ceremony workspace (2) and close or abort it, "+
+			assert.Contains(t, res.errOut, "Resume it in the Ceremony workspace (7) and close or abort it, "+
 				"then run xpkitui upgrade again.\nThe executable was not changed.\n", cs.name)
 		}
 		got, err := os.ReadFile(path)

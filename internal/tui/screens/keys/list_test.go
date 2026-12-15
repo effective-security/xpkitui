@@ -28,7 +28,7 @@ func TestNoProvider(t *testing.T) {
 	assert.Equal(t, "Keys", w.Title())
 	assert.Nil(t, w.Init())
 	assert.Contains(t, f.view(w), "No provider is open.")
-	assert.Contains(t, f.view(w), "Open a configuration in Providers.")
+	assert.Contains(t, f.view(w), "Open Providers to connect")
 	assert.Nil(t, w.Keys())
 	assert.False(t, w.(kit.Typist).Typing())
 	assert.False(t, w.(kit.Modal).Modal())
@@ -60,6 +60,11 @@ func TestList(t *testing.T) {
 	)
 	assert.Contains(t, f.view(hidden), "The keys are not listed yet. r lists them.")
 	assert.Equal(t, []string{"g generate", "/ label", "f filter", "r reload"}, helps(hidden.Keys()))
+
+	// If the operator switched to Keys during connect, no second
+	// ShownMsg will arrive to trigger the first listing.
+	visible, _ := screentest.Drive(t, hidden, kit.ProviderMsg{Active: true})
+	assert.Contains(t, f.view(visible), "Page 1, 0 keys.")
 
 	// an empty token
 	w := f.workspace()

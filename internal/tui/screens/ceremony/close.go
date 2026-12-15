@@ -171,10 +171,10 @@ func (m Model) closeLines(width int) []string {
 	if n := len(m.start.leftOver); n > 0 {
 		lines = append(lines, "")
 		lines = append(lines, m.theme.HintLines(fmt.Sprintf("The session left %d keys over: they stay in their providers "+
-			"and are listed in its report. esc goes back, and d on the page of the session destroys one.", n), width)...)
+			"and are listed in its report. "+m.theme.Key.Render("esc")+" goes back, and "+m.theme.Key.Render("d")+" on the page of the session destroys one.", n), width)...)
 	}
 	lines = append(lines, "")
-	return append(lines, m.theme.HintLines("enter closes and seals the session. esc goes back.", width)...)
+	return append(lines, m.theme.HintLines(m.theme.Key.Render("enter")+" closes and seals the session. "+m.theme.Key.Render("esc")+" goes back.", width)...)
 }
 
 // sealSession points the log back at the files of the run and ends the
@@ -350,7 +350,7 @@ func (m Model) sealedLines(width int) []string {
 	lines = append(lines, "")
 	return append(lines, m.theme.HintLines("The witnesses keep the head of the transcript and the digest of the manifest: "+
 		"they are printed again when the program ends, and xpkitui ceremony verify with the folder of the session "+
-		"checks it against them. v verifies it now. esc goes back to the plan.", width)...)
+		"checks it against them. "+m.theme.Key.Render("v")+" verifies it now. "+m.theme.Key.Render("esc")+" goes back to the plan.", width)...)
 }
 
 // sealedKeys are the keys of the page of a sealed session.
@@ -466,7 +466,7 @@ func (m Model) verifiedLines(width int) []string {
 	}
 	return append(lines, m.theme.HintLines("Compare the head of the transcript and the digest of the manifest with "+
 		"the values the witnesses kept: without them a session that verifies only agrees with itself. "+
-		"xpkitui ceremony verify --crypto also reads the keys back from their providers. esc goes back.", width)...)
+		"xpkitui ceremony verify --crypto also reads the keys back from their providers. "+m.theme.Key.Render("esc")+" goes back.", width)...)
 }
 
 // verifiedKey handles a key of the page of a verification.

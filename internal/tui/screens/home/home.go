@@ -445,7 +445,21 @@ func (m Model) View(width, height int) string {
 	if remembered || len(used) > 0 {
 		b.WriteString(m.theme.Muted.Render("A remembered file is opened when you ask for it, not at the start."))
 	} else {
-		b.WriteString(m.theme.Muted.Render("Nothing is picked yet. Press enter to pick a file, or o to browse a folder."))
+		b.WriteString(m.theme.Title.Render("Get started") + "\n")
+		for _, line := range []string{
+			m.theme.Shortcut("2", "Providers     Connect a provider or try temporary keys with "+m.theme.Key.Render("m")+"."),
+			m.theme.Shortcut("3", "Keys          List or generate keys on the open provider."),
+			m.theme.Shortcut("4", "Inspect       Read certificates and requests offline."),
+			m.theme.Shortcut("5", "CSR Profiles  Check a request profile or CA configuration."),
+			m.theme.Shortcut("6", "Sign          Create a request or issue a certificate."),
+			m.theme.Shortcut("7", "Ceremony      Create a plan and rehearse it in memory."),
+		} {
+			b.WriteString(line + "\n")
+		}
+		if m.base == "" {
+			b.WriteString("\n")
+		}
+		b.WriteString(" Press " + m.theme.Key.Render("enter") + " to pick the highlighted item, or " + m.theme.Key.Render("o") + " to browse a folder.")
 	}
 	return b.String()
 }
@@ -455,12 +469,13 @@ func (m Model) View(width, height int) string {
 // write.
 func (m Model) line(cursor bool, name, path string, width int) string {
 	const missing = "  [missing]"
-	indent := "   "
+	const padding = "   "
+	indent := padding
 	if cursor {
-		indent = " > "
+		indent = " " + m.theme.Title.Render(">") + " "
 	}
 	label := indent + m.theme.Label.Render(name) + strings.Repeat(" ", max(nameWidth-len(name), 1))
-	room := width - len(indent) - max(nameWidth, len(name)+1) - 1
+	room := width - len(padding) - max(nameWidth, len(name)+1) - 1
 	switch {
 	case path == "":
 		return label + m.theme.Muted.Render("(none)")

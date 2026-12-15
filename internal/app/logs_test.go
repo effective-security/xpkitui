@@ -21,7 +21,7 @@ import (
 )
 
 // The keys of the workspaces, as a terminal sends them. The bar is Home,
-// Ceremony, Providers, Keys, Inspect, CSR Profiles, Sign, Logs, About. A
+// Providers, Keys, Inspect, CSR Profiles, Sign, Ceremony, Logs, About. A
 // workspace has several keys, because a terminal may keep some of them for
 // itself, and the tests use them all.
 const (

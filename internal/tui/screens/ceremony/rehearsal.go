@@ -326,7 +326,7 @@ func (m Model) rehearsalLines(width int) (lines []string, at, end int) {
 		lines = append(lines, m.wrapped(err.Error(), width)...)
 		lines = append(lines, "")
 		lines = append(lines, m.theme.HintLines("A rehearsal that was there before is kept as it was. "+
-			"h rehearses the plan again; esc goes back to the plan.", width)...)
+			m.theme.Key.Render("h")+" rehearses the plan again; "+m.theme.Key.Render("esc")+" goes back to the plan.", width)...)
 		return lines, 0, 0
 	}
 	if m.report != nil {
@@ -376,12 +376,12 @@ func (m Model) rehearsalLines(width int) (lines []string, at, end int) {
 	// the head of the table is a line before the rows
 	at = len(lines) + 1 + r.cursor
 	lines = append(lines, strings.Split(table.View(width, len(steps)+1), "\n")...)
-	hint := "h rehearses the plan again; esc goes back to the plan."
+	hint := m.theme.Key.Render("h") + " rehearses the plan again; " + m.theme.Key.Render("esc") + " goes back to the plan."
 	if r.cursor < len(steps) {
 		lines = append(lines, "")
 		lines = append(lines, m.stepLines(steps[r.cursor], width)...)
 		if steps[r.cursor].file != "" {
-			hint = "enter opens the certificate of the step in Inspect. " + hint
+			hint = m.theme.Key.Render("enter") + " opens the certificate of the step in Inspect. " + hint
 		}
 	}
 	end = len(lines)

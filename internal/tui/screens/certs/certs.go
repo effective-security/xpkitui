@@ -881,5 +881,8 @@ func (m Model) Keys() []key.Binding {
 	case stageResult:
 		return []key.Binding{doneKey, scrollKey, pageUpKey}
 	}
+	if len(m.infos) == 0 {
+		return nil
+	}
 	return []key.Binding{openKey, upKey}
 }

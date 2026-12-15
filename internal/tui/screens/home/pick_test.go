@@ -461,11 +461,11 @@ func TestInTheFrame(t *testing.T) {
 	// the list of the keys has the ones the footer has no room for
 	m = press(t, m, "?")
 	text := tuitest.Plain(m.View().Content)
-	assert.Contains(t, text, "Keys of Home")
+	assert.Contains(t, text, "Shortcuts for Home")
 	for _, line := range []string{"s                pick folder", "g                go to", "esc              close", "left             parent", "/                filter", ".                hidden"} {
 		assert.Contains(t, text, "   "+line)
 	}
-	assert.Equal(t, " any key back  ? help  tab next workspace  ctrl+c quit", last())
+	assert.Equal(t, " any key back  ctrl+c quit", last())
 	m = press(t, m, "esc")
 	assert.Contains(t, tuitest.Plain(m.View().Content), "Pick the folder for the files that are written", "the key that closed the list did nothing else")
 
@@ -473,11 +473,12 @@ func TestInTheFrame(t *testing.T) {
 	m = press(t, m, "g", "ctrl+u", "?")
 	text = tuitest.Plain(m.View().Content)
 	assert.Contains(t, text, "Go to: ?")
-	assert.NotContains(t, text, "Keys of Home")
+	assert.NotContains(t, text, "Shortcuts for Home")
 	m = press(t, m, "f1")
 	text = tuitest.Plain(m.View().Content)
-	assert.Contains(t, text, "Keys of Home")
+	assert.Contains(t, text, "Shortcuts for Home")
 	assert.Contains(t, text, "   tab              complete")
+	assert.NotContains(t, text, "Next or previous workspace")
 	m = press(t, m, "x")
 	assert.Contains(t, tuitest.Plain(m.View().Content), "Go to: ?", "the key that closed the list was not typed")
 

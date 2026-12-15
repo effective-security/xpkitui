@@ -50,8 +50,14 @@ func (t Theme) ValueLines(name, value string, nameWidth, width int) []string {
 // a body of the given width.
 func (t Theme) HintLines(text string, width int) []string {
 	var lines []string
+	// A hint with inline keys uses normal contrast. Faint applied to the
+	// whole string would also dim the keys and end at the first reset.
+	styled := strings.Contains(text, "\x1b")
 	for line := range strings.SplitSeq(ansi.Wrap(text, max(width-2, 1), ""), "\n") {
-		lines = append(lines, " "+t.Muted.Render(line))
+		if !styled {
+			line = t.Muted.Render(line)
+		}
+		lines = append(lines, " "+line)
 	}
 	return lines
 }
@@ -63,4 +69,26 @@ func Scroll(lines []string, top, height int) ([]string, int) {
 	height = max(height, 1)
 	top = max(min(top, len(lines)-height), 0)
 	return lines[top:min(top+height, len(lines))], top
+}
+
+// Shortcut aligns a keyboard shortcut with its action on a start page.
+func (t Theme) Shortcut(keys, action string) string {
+	const column = 10
+	return "   " + t.Key.Render(keys) + strings.Repeat(" ", max(column-len(keys), 1)) + action
+}
+
+// Progress shows an operation and the key that cancels it.
+func (t Theme) Progress(title string) string {
+	return t.Warn.Render(title+": in progress.") + " " + t.Key.Render("esc") + " cancels."
+}
+
+// NeedProvider shows the way to a provider from Keys and Sign.
+func (t Theme) NeedProvider(title string) []string {
+	return []string{
+		"", " " + t.Title.Render(title), "",
+		" " + t.Warn.Render("No provider is open."), "",
+		t.Shortcut("2", "Open Providers to connect or retry a failed connection."),
+		"",
+		" In Providers, press " + t.Key.Render("o") + " to browse configurations or " + t.Key.Render("m") + " for temporary keys.",
+	}
 }

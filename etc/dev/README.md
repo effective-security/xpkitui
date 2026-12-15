@@ -53,23 +53,28 @@ destroyed at its end.
 
 ```sh
 make build
-export SOFTHSM2_CONF=~/.xpkitui/softhsm2pqc/softhsm2.conf
 export AWS_ACCESS_KEY_ID=notusedbyemulator AWS_SECRET_ACCESS_KEY=notusedbyemulator
 bin/xpkitui etc/dev
 ```
 
-`SOFTHSM2_CONF` points SoftHSM at the token of the fixture, and not at the
-tokens of a SoftHSM the system has. Then:
+For the module installed in `~/.xpkitui/softhsm2pqc`, xpkitui uses the
+`softhsm2.conf` in that directory when `SOFTHSM2_CONF` is unset. Other
+modules keep their normal configuration. To check the token without the
+emulators, pick `ceremony/softhsm.json` in Providers, verify the module,
+press `y` and then `3` for Keys. If the token is missing, check whether
+`SOFTHSM2_CONF` points to a different store.
 
-- **Providers** (`3`): `o` and pick `crypto/crypto.yaml`, confirm the
+To use all three providers, start the emulators and follow these steps.
+
+- **Providers** (`2`): `o` and pick `crypto/crypto.yaml`, confirm the
   module with `y`. The token and both emulators open; the PIN is read from
   its file. `m` opens the provider in memory instead, whose keys are
   written in plain to their files: for a try, never for a real CA.
-- **Keys** (`4`): the keys of the open providers; `s` goes to the next
+- **Keys** (`3`): the keys of the open providers; `s` goes to the next
   provider, `g` generates a key.
-- **CSR Profiles** (`6`): open a file of `certs/` to see its findings and
+- **CSR Profiles** (`5`): open a file of `certs/` to see its findings and
   its fields, and `p` to preview the certificate it makes.
-- **Sign** (`7`): Issue with `certs/csr_profile/root.yaml` and the profile
+- **Sign** (`6`): Issue with `certs/csr_profile/root.yaml` and the profile
   `ROOT` makes a root; New request with `l1_ca.yaml`, then Sign a request
   with the root and `L1_CA`, makes the first CA; and so on down to a
   server. Sign opens no action until a provider is open.
@@ -91,7 +96,7 @@ comment on each field" of New plan, which writes them with a name, the
 description, where the keys are and the provider of each key; and `i` in
 the Ceremony workspace shows the comment of each field.
 
-The Ceremony workspace (`2`) checks, rehearses and runs a plan. A
+The Ceremony workspace (`7`) checks, rehearses and runs a plan. A
 rehearsal is written next to the plan, and a session in the folder above
 it by default, so copy the plan out of the checkout first, with the
 configuration of the token that `make hsmconfig` put in it:
@@ -103,7 +108,7 @@ bin/xpkitui /tmp
 
 With the variables of "In the program" above, and the fixtures started:
 
-- **Ceremony** (`2`): `o` and pick `dev-ca/ceremony.yaml`. The page shows
+- **Ceremony** (`7`): `o` and pick `dev-ca/ceremony.yaml`. The page shows
   the plan, its entries and its findings; `enter` on an entry opens its
   CSR profile in CSR Profiles.
 - `h` rehearses the whole plan in memory; `enter` on a step opens its

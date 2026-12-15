@@ -410,7 +410,11 @@ func (m Model) Update(msg tea.Msg) (kit.Workspace, tea.Cmd) {
 		return m, nil
 
 	case kit.ProviderMsg:
-		return m.providers(), nil
+		m = m.providers()
+		if msg.Active && m.busy == "" && len(m.infos) > 0 {
+			return m.list(0)
+		}
+		return m, nil
 
 	case kit.ShownMsg:
 		if m.stage == stageList && m.busy == "" && !m.loaded && len(m.infos) > 0 {
