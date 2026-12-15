@@ -49,7 +49,7 @@ func Look(dir string) (*Glance, error) {
 		return nil, errors.WithMessage(err, "open the folder of the session")
 	}
 	defer func() { _ = root.Close() }()
-	data, err := root.ReadFile(TranscriptFile)
+	data, err := readRegular(root, TranscriptFile)
 	if err != nil {
 		return nil, errors.WithMessage(err, "read the transcript")
 	}

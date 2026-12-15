@@ -527,3 +527,49 @@ func TestUpgradeManual(t *testing.T) {
 	assert.Zero(t, srv.Downloads.Load(), "nothing is downloaded")
 	assertUntouched(t, path)
 }
+
+// TestUpgradeReady checks that Ready is asked before anything is
+// downloaded, and again just before the rename: its error stops the
+// upgrade and leaves the executable and nothing next to it.
+func TestUpgradeReady(t *testing.T) {
+	t.Parallel()
+	s := upgradetest.NewSigner(t)
+	files := upgradetest.Release(t, s, newVersion, newBinary, platform)
+	refused := errors.New("a session is open")
+	for _, refuse := range []int{1, 2} {
+		srv, c := serve(t, newVersion, files)
+		path := executable(t)
+		in := installer(path, s)
+		asked := 0
+		in.Ready = func() error {
+			asked++
+			if asked == refuse {
+				return refused
+			}
+			return nil
+		}
+		_, err := in.Upgrade(context.Background(), c, oldVersion)
+		assert.ErrorIs(t, err, refused, refuse)
+		assert.Equal(t, refuse, asked)
+		if refuse == 1 {
+			assert.Zero(t, srv.Downloads.Load(), "nothing is downloaded")
+		}
+		assertUntouched(t, path)
+	}
+
+	// asked twice when the upgrade is done; not when there is nothing to do
+	_, c := serve(t, newVersion, files)
+	path := executable(t)
+	in := installer(path, s)
+	asked := 0
+	in.Ready = func() error {
+		asked++
+		return nil
+	}
+	_, err := in.Upgrade(context.Background(), c, newVersion)
+	assert.ErrorIs(t, err, ErrUpToDate)
+	assert.Zero(t, asked)
+	_, err = in.Upgrade(context.Background(), c, oldVersion)
+	require.NoError(t, err)
+	assert.Equal(t, 2, asked)
+}

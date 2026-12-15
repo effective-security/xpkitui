@@ -137,6 +137,12 @@ type Installer struct {
 	// Report is told what the upgrade does, one line at a time: the
 	// release and the files it downloads. Nil says nothing.
 	Report func(line string)
+	// Ready is asked whether the upgrade may go on: when the release is
+	// known to be newer, before anything is downloaded or copied, and
+	// again under the lock of the folder just before the rename, so that
+	// what it checks (the ceremony sessions of the executable) has not
+	// changed meanwhile. Its error stops the upgrade. Nil lets it go on.
+	Ready func() error
 }
 
 // Result is what an upgrade did.
@@ -172,6 +178,14 @@ func NewInstaller() (*Installer, error) {
 	}, nil
 }
 
+// ready asks Ready whether the upgrade may go on.
+func (in *Installer) ready() error {
+	if in.Ready == nil {
+		return nil
+	}
+	return in.Ready()
+}
+
 // report tells a line, when the installer has someone to tell.
 func (in *Installer) report(line string) {
 	if in.Report != nil {
@@ -200,6 +214,9 @@ func (in *Installer) Upgrade(ctx context.Context, c *Client, build string) (*Res
 	}
 	if err := newer(build, rel.Version); err != nil {
 		return nil, in.manual(err, rel.Version)
+	}
+	if err := in.ready(); err != nil {
+		return nil, err
 	}
 	if err := in.writable(); err != nil {
 		return nil, in.manual(err, rel.Version)
@@ -342,6 +359,9 @@ func (in *Installer) install(ctx context.Context, sums release.Checksums, archiv
 	}
 	if !os.SameFile(running, now) {
 		return "", errors.WithStack(ErrReplaced)
+	}
+	if err := in.ready(); err != nil {
+		return "", err
 	}
 	return replace(in.Path, binary.Name())
 }

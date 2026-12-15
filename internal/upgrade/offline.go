@@ -53,6 +53,9 @@ func (in *Installer) InstallFrom(ctx context.Context, build, archive, checksums 
 	if err := newer(build, tag); err != nil {
 		return nil, offlineManual(in.manual(err, tag), archive, checksums)
 	}
+	if err := in.ready(); err != nil {
+		return nil, err
+	}
 	if err := in.writable(); err != nil {
 		return nil, offlineManual(in.manual(err, tag), archive, checksums)
 	}

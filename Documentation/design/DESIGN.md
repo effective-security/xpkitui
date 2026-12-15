@@ -1369,8 +1369,12 @@ and contains nothing but the call into `internal/app`.
 - It refuses when the executable is not writable (installed by a package
   manager) and prints the manual steps, and it refuses while a ceremony
   session is open: the version of the tool is part of the evidence.
-  Built in M8.4. Before anything is asked of the network, the sessions
-  the program knows are looked at (`evidence.Look`): the session of the
+  Built in M8.4. When the release is known to be newer, before anything
+  is downloaded or copied, and again under the lock of the folder just
+  before the rename, so that a session opened meanwhile is found
+  (`upgrade.Installer.Ready`), the sessions the program knows are looked
+  at (`evidence.Look`, which reads a transcript only as a regular file,
+  without waiting): the session of the
   state file, the recent ones, and every session in their folders and in
   the folder of the sessions. A session is resumed only by the executable
   that opened it (`evidence.ErrOtherTool`), so an upgrade would leave one
@@ -1390,7 +1394,10 @@ and contains nothing but the call into `internal/app`.
   and the trusted comment it must print, `sha256sum` (`shasum -a 256` on
   macOS), `tar xzf`, and the executable the binary goes in place of. Every refusal leaves the
   executable and ends with a status of 1; a build that is the release
-  is no refusal (0).
+  is no refusal (0), even with a session open. A session opened by
+  another process of the program between the last look and the rename,
+  a matter of a millisecond, is not found: the program does not take the
+  lock of the folder when it opens a session.
 
 ## 14. Requests to xpki
 

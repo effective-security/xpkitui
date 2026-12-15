@@ -105,7 +105,7 @@ func Resume(opts ResumeOptions) (_ *Session, _ *Resumption, err error) {
 		return nil, nil, errors.Wrapf(ErrSealed, "%s has its manifest", filepath.Base(opts.Dir))
 	}
 
-	data, err := root.ReadFile(TranscriptFile)
+	data, err := readRegular(root, TranscriptFile)
 	if err != nil {
 		return nil, nil, errors.WithMessage(err, "read the transcript")
 	}

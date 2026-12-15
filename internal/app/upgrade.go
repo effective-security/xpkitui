@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/cockroachdb/errors"
@@ -63,8 +64,19 @@ type upgradeCmd struct {
 // terminal that is closed, stops it, and the executable stays as it was.
 // The settings of the network are those of the state file.
 func runUpgrade(cfg config, cmd upgradeCmd) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
 	var in *upgrade.Installer
 	fail := func(err error) int {
+		var open *sessionsOpen
+		if errors.As(err, &open) {
+			for _, dir := range open.dirs {
+				_, _ = fmt.Fprintln(cfg.errOut, sessionOpenText+kit.SanitizeLine(dir))
+			}
+			_, _ = fmt.Fprintln(cfg.errOut, sessionsText)
+			_, _ = fmt.Fprintln(cfg.errOut, notChangedText)
+			return exitError
+		}
 		_, _ = fmt.Fprintln(cfg.errOut, upgradePrefix+kit.SanitizeLine(err.Error()))
 		if errors.Is(err, upgrade.ErrHalfway) {
 			// the error names where the executable is
@@ -92,28 +104,28 @@ func runUpgrade(cfg config, cmd upgradeCmd) int {
 		_, _ = fmt.Fprintln(cfg.out, kit.SanitizeLine(line))
 	}
 
-	// the sessions the program opened, and the settings of the network;
-	// before ctrl+c is the one of the upgrade, as nothing is written yet
+	// the sessions the program opened, and the settings of the network
 	store, notice := openState(cfg.statePath)
 	if notice != "" {
 		_, _ = fmt.Fprintln(cfg.errOut, "xpkitui:", kit.SanitizeLine(notice))
 		_, _ = fmt.Fprintln(cfg.errOut, noSessionsText)
 	}
-	mine, others := openSessions(store, in.Path)
-	for _, dir := range others {
-		_, _ = fmt.Fprintln(cfg.errOut, otherSessionText+kit.SanitizeLine(dir))
-	}
-	if len(mine) > 0 {
-		for _, dir := range mine {
-			_, _ = fmt.Fprintln(cfg.errOut, sessionOpenText+kit.SanitizeLine(dir))
+	// asked when the release is newer, before a download, and again just
+	// before the rename: a session opened meanwhile is found then
+	named := map[string]bool{}
+	in.Ready = func() error {
+		mine, others := openSessions(store, in.Path)
+		for _, dir := range others {
+			if !named[dir] {
+				named[dir] = true
+				_, _ = fmt.Fprintln(cfg.errOut, otherSessionText+kit.SanitizeLine(dir))
+			}
 		}
-		_, _ = fmt.Fprintln(cfg.errOut, sessionsText)
-		_, _ = fmt.Fprintln(cfg.errOut, notChangedText)
-		return exitError
+		if len(mine) > 0 {
+			return &sessionsOpen{dirs: mine}
+		}
+		return nil
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer stop()
 
 	var res *upgrade.Result
 	if cmd.From != "" {
@@ -146,6 +158,17 @@ func runUpgrade(cfg config, cmd upgradeCmd) int {
 	}
 	_, _ = fmt.Fprintln(cfg.out, "Start xpkitui again to use "+to+".")
 	return exitOK
+}
+
+// sessionsOpen is the refusal of an upgrade while ceremony sessions of the
+// executable are not sealed: their folders.
+type sessionsOpen struct {
+	dirs []string
+}
+
+// Error names the folders.
+func (e *sessionsOpen) Error() string {
+	return "a ceremony session is not sealed: " + strings.Join(e.dirs, ", ")
 }
 
 // openSessions returns the folders of the ceremony sessions that the
@@ -252,8 +275,13 @@ func printManual(w io.Writer, m *upgrade.Manual, key release.PublicKey) {
 	if m.From != "" {
 		// sha256sum finds the archive by its name, next to the checksums
 		sums = kit.SanitizeLine(filepath.Base(m.Checksums))
-		_, _ = fmt.Fprintln(w, "  1. Go to "+kit.SanitizeLine(filepath.Dir(m.Checksums))+", with "+archive+" and "+
-			sums+release.SignatureSuffix+" in it.")
+		dir := kit.SanitizeLine(filepath.Dir(m.Checksums))
+		if filepath.Dir(m.From) == filepath.Dir(m.Checksums) && filepath.Base(m.From) == m.Archive {
+			_, _ = fmt.Fprintln(w, "  1. Go to "+dir+", with "+archive+" and "+sums+release.SignatureSuffix+" in it.")
+		} else {
+			_, _ = fmt.Fprintln(w, "  1. Copy "+kit.SanitizeLine(m.From)+" to "+dir+" as "+archive+
+				", next to "+sums+" and "+sums+release.SignatureSuffix+", and go to "+dir+".")
+		}
 	} else {
 		_, _ = fmt.Fprintln(w, "  1. Download "+archive+", "+release.ChecksumsFile+" and "+release.SignatureFile+
 			" from "+kit.SanitizeLine(upgrade.ReleasePage(m.Release)))

@@ -201,13 +201,15 @@ func oldDigest() string {
 
 // TestUpgradeSessionOpen checks that the upgrade is refused while a
 // ceremony session that the executable opened is not sealed, before
-// anything is asked of the network: the session of the state file, a
-// recent one, or one in the folder of the sessions. A session of another
-// executable, which this one cannot resume, is named and is no refusal.
+// anything is downloaded: the session of the state file, a recent one, or
+// one in the folder of the sessions. A session of another executable,
+// which this one cannot resume, is named and is no refusal; nor is an
+// open session when there is nothing to upgrade.
 func TestUpgradeSessionOpen(t *testing.T) {
 	t.Parallel()
 	signer := upgradetest.NewSigner(t)
 	files := upgradetest.Release(t, signer, "v0.1.40", upgradetest.Binary("v0.1.40"), upgrade.Platform())
+	srv := upgradetest.NewServer(t, upgradetest.Options{Tag: "v0.1.40", Files: files})
 	media := t.TempDir()
 	for name, content := range files {
 		require.NoError(t, os.WriteFile(filepath.Join(media, name), content, 0o600))
@@ -257,9 +259,10 @@ func TestUpgradeSessionOpen(t *testing.T) {
 		require.NoError(t, store.Save())
 
 		for _, args := range [][]string{nil, offline} {
-			res := runUpgradeIn(t, statePath, noAPI(t), "v0.1.33", path, signer, args...)
+			res := runUpgradeIn(t, statePath, srv.URL, "v0.1.33", path, signer, args...)
 			assert.Equal(t, exitError, res.code, cs.name)
-			assert.Empty(t, res.out, cs.name)
+			assert.NotContains(t, res.out, "Downloading", cs.name)
+			assert.NotContains(t, res.out, "Copying", cs.name)
 			assert.Contains(t, res.errOut, "xpkitui: upgrade: a ceremony session is not sealed: ", cs.name)
 			assert.Contains(t, res.errOut, filepath.Base(open.Dir()), cs.name)
 			assert.NotContains(t, res.errOut, filepath.Base(sealed.Dir()), "a sealed session is no refusal")
@@ -270,6 +273,13 @@ func TestUpgradeSessionOpen(t *testing.T) {
 		got, err := os.ReadFile(path)
 		require.NoError(t, err)
 		assert.Equal(t, oldOne, string(got), cs.name)
+
+		// nothing to upgrade is no refusal
+		for _, args := range [][]string{nil, offline} {
+			res := runUpgradeIn(t, statePath, srv.URL, "v0.1.40", path, signer, args...)
+			assert.Equal(t, exitOK, res.code, res.errOut)
+			assert.Contains(t, res.out, "there is nothing to upgrade.\n", cs.name)
+		}
 
 		// sealed, the session is no refusal
 		_, err = open.Abort("sealed before the upgrade")
@@ -356,6 +366,15 @@ func TestUpgradeCommandManual(t *testing.T) {
 		assert.Contains(t, res.errOut, "The executable was not changed.\n"+
 			"To install v0.1.40 by hand, as a user who can write in "+dir+":\n"+steps)
 	}
+	// an archive that is not next to the checksum file is copied there
+	elsewhere := filepath.Join(t.TempDir(), archive)
+	require.NoError(t, os.WriteFile(elsewhere, files[archive], 0o600))
+	res = runUpgradeOf(t, noAPI(t), "v0.1.41", path, signer,
+		"--from", elsewhere, "--checksums", filepath.Join(media, "checksums.txt"))
+	assert.Equal(t, exitError, res.code)
+	assert.Contains(t, res.errOut, "do it by hand:\n  1. Copy "+elsewhere+" to "+filepath.Dir(media)+"/media\\x1b[2J as "+archive+
+		", next to checksums.txt and checksums.txt.minisig, and go to "+filepath.Dir(media)+"/media\\x1b[2J.\n"+checks("checksums.txt"))
+
 	assert.Zero(t, srv.Downloads.Load(), "nothing is downloaded")
 	got, err := os.ReadFile(path)
 	require.NoError(t, err)

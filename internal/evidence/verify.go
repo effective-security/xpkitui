@@ -204,7 +204,7 @@ func openVerifier(dir string) *verifier {
 		return v
 	}
 
-	data, err := root.ReadFile(TranscriptFile)
+	data, err := readRegular(root, TranscriptFile)
 	if err != nil {
 		v.out.fail(VerifyTranscript, "%s cannot be read: %s", TranscriptFile, err.Error())
 		return v
