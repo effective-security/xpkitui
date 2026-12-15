@@ -228,7 +228,9 @@ func TestExampleTemplate(t *testing.T) {
 		report, err := Lint(d.Path, s.options())
 		require.NoError(t, err)
 		assert.Equal(t, d.Report.Digest, report.Digest)
+		output := t.TempDir()
 		rehearsal, err := Rehearse(context.Background(), report, RehearseOptions{
+			Output:   output,
 			Folder:   t.TempDir(),
 			Redactor: &logcapture.Redactor{},
 			Clock:    func() time.Time { return testNow },

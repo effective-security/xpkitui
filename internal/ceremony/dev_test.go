@@ -65,10 +65,12 @@ func newDevCeremony(t *testing.T, plan devCeremony, manager *provider.Manager) *
 		dir:      dir,
 		planDir:  filepath.Join(dir, "plan"),
 		sessions: filepath.Join(dir, "sessions"),
+		output:   filepath.Join(dir, "output"),
 		now:      time.Now(),
 		manager:  manager,
 	}
 	require.NoError(t, os.MkdirAll(e.sessions, 0o700))
+	require.NoError(t, os.MkdirAll(e.output, 0o700))
 	require.NoError(t, filepath.WalkDir(devPlan, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -131,7 +133,7 @@ func newDevCeremony(t *testing.T, plan devCeremony, manager *provider.Manager) *
 func runDevCeremony(t *testing.T, e *engine) ([]*evidence.Verified, []*x509.Certificate) {
 	t.Helper()
 	e.rehearse()
-	expect, err := ReadRehearsal(e.report)
+	expect, err := ReadRehearsal(e.report, e.output)
 	require.NoError(t, err)
 	var rehearsed []string
 	run := func(s stepper) {
@@ -316,7 +318,7 @@ func runDevFixtures(t *testing.T, plan devCeremony, root, l1, l2 provider.Ref, s
 		assert.Equal(t, ref.Model, uri.Model(), step)
 	}
 	files := 0
-	for _, dir := range []string{filepath.Join(e.planDir, RehearsalFolder), e.sessions} {
+	for _, dir := range []string{RehearsalPath(e.output, e.report), e.sessions} {
 		files += scanOutputs(t, dir, secrets...)
 	}
 	assert.Greater(t, files, 30, "the rehearsal and the evidence of two sessions")

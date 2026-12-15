@@ -1,11 +1,11 @@
 package pkiconf
 
 import (
+	"bytes"
 	"crypto/x509"
 	"encoding/asn1"
 	"fmt"
 	"maps"
-	"os"
 	"reflect"
 	"regexp"
 	"slices"
@@ -153,6 +153,9 @@ type CSROptions struct {
 	// Use is what the request is for, when it is known: a CA and a root
 	// have rules of their own.
 	Use Use
+	// Lookup has the values of the variables of the file, ${NAME}; nil is
+	// the environment of the process.
+	Lookup Lookup
 }
 
 // CSRProfileReport is the result of the check of a CSR profile.
@@ -166,6 +169,12 @@ type CSRProfileReport struct {
 	// Refused says that the library refuses the file as it is: no
 	// request is made with it.
 	Refused bool
+	// Content is the content that was checked: the one of the file with
+	// the value of each variable in its place, on the same lines. It is
+	// nil when a variable is not set, or the file is not parsed.
+	// Variables are the ones it had.
+	Content   []byte
+	Variables []Variable
 	// Findings are what is wrong with the file.
 	Findings Findings
 }
@@ -199,6 +208,17 @@ func LintCSRProfileData(path string, data []byte, opts CSROptions) *CSRProfileRe
 		return report
 	}
 	findings = doc.unknownKeys(reflect.TypeFor[csr.CertificateRequest](), refused)
+
+	data, vars, unset := doc.expand(opts.Lookup, csr.ExpandProfile)
+	if len(unset) == 0 && !bytes.Equal(data, doc.data) {
+		doc, unset = parse(path, data)
+	}
+	if len(unset) > 0 {
+		report.Refused = true
+		report.Findings = sorted(append(findings, unset...))
+		return report
+	}
+	report.Content, report.Variables = data, vars
 
 	// the library, with its refusal of a key it does not know
 	var strict csr.CertificateRequest
@@ -371,6 +391,13 @@ type CAOptions struct {
 	// issuer_label of a profile that names none is a warning. A file
 	// with issuers of its own is checked by the library.
 	Issuers []string
+	// Lookup has the values of the variables of the file, ${NAME}; nil is
+	// the environment of the process.
+	Lookup Lookup
+	// Plan says that the file is of a plan, whose digest is of its
+	// content: a value that is taken from the environment when the file
+	// is used, env://NAME, is an error.
+	Plan bool
 }
 
 // ProfileInfo is one certificate profile of a CA configuration.
@@ -392,6 +419,9 @@ type CAConfigReport struct {
 	// Profiles are the certificate profiles of the file, by name, also
 	// of a file the library refuses for another reason than its syntax.
 	Profiles []ProfileInfo
+	// Content and Variables are as in CSRProfileReport.
+	Content   []byte
+	Variables []Variable
 	// Findings are what is wrong with the file.
 	Findings Findings
 }
@@ -433,12 +463,6 @@ func LintCAConfigData(path string, data []byte, opts CAOptions) *CAConfigReport 
 		return report
 	}
 	findings = doc.unknownKeys(reflect.TypeFor[authority.Config](), ignored)
-
-	var cfg authority.Config
-	if err := decode(path, data, &cfg); err != nil {
-		report.Findings = sorted(append(findings, doc.rejected(err)))
-		return report
-	}
 	// A value the loader would fetch from another file or from a store of
 	// secrets: the loader is not run, so that the check of a file reads
 	// no other, and nothing of another place gets into a finding.
@@ -446,8 +470,34 @@ func LintCAConfigData(path string, data []byte, opts CAOptions) *CAConfigReport 
 		report.Findings = sorted(append(findings, outside...))
 		return report
 	}
-	// the variables of the environment, as the loader of the library
-	// replaces them; what it cannot replace is its error below
+	// what is said of a variable in a URL is said of the file as it is
+	aia := aiaRules(doc)
+
+	data, vars, unset := doc.expand(opts.Lookup, authority.ExpandConfig)
+	if len(unset) == 0 && !bytes.Equal(data, doc.data) {
+		doc, unset = parse(path, data)
+	}
+	if len(unset) > 0 {
+		report.Findings = sorted(slices.Concat(findings, aia, unset))
+		return report
+	}
+	report.Content, report.Variables = data, vars
+	// the same for what a variable has
+	if outside := doc.outsideValues(); len(outside) > 0 {
+		report.Findings = sorted(slices.Concat(findings, aia, outside))
+		return report
+	}
+	if opts.Plan {
+		findings = append(findings, doc.fromEnvironment()...)
+	}
+
+	var cfg authority.Config
+	if err := decode(path, data, &cfg); err != nil {
+		report.Findings = sorted(append(findings, doc.rejected(err)))
+		return report
+	}
+	// what is left of the environment, env://NAME, as the loader of the
+	// library replaces it; what it cannot replace is its error below
 	_ = configloader.ExpandAll(&cfg)
 
 	// Each profile is validated by itself: the library stops at the
@@ -479,7 +529,7 @@ func LintCAConfigData(path string, data []byte, opts CAOptions) *CAConfigReport 
 		}
 		findings = append(findings, profileRules(doc, &cfg, name, profile, at, opts)...)
 	}
-	findings = append(findings, aiaRules(doc)...)
+	findings = append(findings, aia...)
 
 	// the library itself; it does not survive a profile without content
 	if !empty {
@@ -505,12 +555,12 @@ var outsideSources = []string{configloader.FileSource, configloader.SecretSource
 // outsideValues returns a finding for every key and value of the file that
 // the loader of the library would take from another place: a file the
 // value names, or a store of secrets. The loader replaces the variables
-// of the environment first, so a value is looked at before and after that.
+// of the environment first, so a file is looked at before and after that.
 func (d *document) outsideValues() Findings {
 	var findings Findings
 	d.scalars(d.root, 0, func(n *yaml.Node) {
 		for _, source := range outsideSources {
-			if !strings.Contains(n.Value, source) && !strings.Contains(os.ExpandEnv(n.Value), source) {
+			if !strings.Contains(n.Value, source) {
 				continue
 			}
 			findings = append(findings, d.finding(Error, RuleOutsideValue, n,
@@ -612,7 +662,8 @@ func contentOnly() *configloader.Expander {
 // ParseCAConfig returns the CA configuration with the content data, as the
 // library reads it (authority.ParseConfig): name is the name of its file,
 // whose extension says the format, and which is not read. The variables of
-// the environment are replaced, as authority.LoadConfig replaces them; a
+// the environment are replaced, and one that is not set is an error
+// (authority.ExpandConfig), where authority.LoadConfig has an empty text; a
 // value the library would take from a file or from a store of secrets is
 // an *OutsideValueError, and no other file is read. So the configuration
 // is the content and the environment of the process, and a digest of the
@@ -623,6 +674,9 @@ func ParseCAConfig(name string, data []byte) (cfg *authority.Config, err error) 
 			cfg, err = nil, errors.Errorf("the library fails on the file: %v", r)
 		}
 	}()
+	if data, err = expandCAConfig(name, data); err != nil {
+		return nil, err
+	}
 	cfg, err = authority.ParseConfig(name, data, contentOnly())
 	var outside *OutsideValueError
 	if errors.As(err, &outside) {

@@ -8,6 +8,7 @@
    Issuing CA under an existing root
    Root only
    Request for an external CA
+   Sign the request of another machine
    The example, with a comment on each field
 
    A root, a Level 1 CA the root signs, and a Level 2 CA the Level 1 CA signs

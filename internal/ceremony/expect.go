@@ -9,9 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -28,8 +26,9 @@ import (
 var ErrNotRehearsed = errors.New("the plan was not rehearsed")
 
 const (
-	// RehearsalFolder is the folder of the plan a rehearsal writes, and
-	// ExpectFile and DigestFile its files beside the certificates.
+	// RehearsalFolder is the folder of the rehearsals in an output folder,
+	// where each plan has one of its name (RehearsalPath), and ExpectFile
+	// and DigestFile are its files beside the certificates.
 	RehearsalFolder = "rehearsal"
 	ExpectFile      = "expect.json"
 	DigestFile      = "plan.digest"
@@ -339,26 +338,33 @@ func (c *core) rehearsalCheck(st *stepState, requestFile, certFile, issuerFile s
 }
 
 // ReadRehearsal returns ExpectFile of the rehearsal of the plan of a
-// report, as a session takes it (Options.Rehearsal). It is ErrNotRehearsed
-// when the plan has no rehearsal, or when the plan changed since: its
-// digest is not the one of the plan that was rehearsed. The folder of the
-// rehearsal is read through the folder of the plan: a link that leads out
-// of it is not followed.
-func ReadRehearsal(r *Report) ([]byte, error) {
+// report in an output folder, as a session takes it (Options.Rehearsal). It
+// is ErrNotRehearsed when the plan has no rehearsal there, or when the plan
+// changed since: its digest is not the one of the plan that was rehearsed.
+// The folder of the rehearsal is read through the output folder: a link that
+// leads out of it is not followed.
+func ReadRehearsal(r *Report, output string) ([]byte, error) {
 	if r == nil || r.Plan == nil || r.Digest == "" {
 		return nil, errors.Wrap(ErrPlanBlocked, "the plan was not read")
 	}
-	root, err := os.OpenRoot(filepath.Dir(r.Path))
+	dir := rehearsalDir(r)
+	if output == "" || dir == "" {
+		return nil, errors.Wrap(ErrNotRehearsed, "there is no output folder with a rehearsal")
+	}
+	root, err := openOutput(output)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, errors.Wrapf(ErrNotRehearsed, "there is no output folder %s", output)
+	}
 	if err != nil {
-		return nil, errors.WithMessage(err, "open the folder of the plan")
+		return nil, err
 	}
 	defer func() { _ = root.Close() }()
 	read := func(name string) ([]byte, error) {
-		data, err := pkiconf.ReadFileIn(root, path.Join(RehearsalFolder, name))
+		data, err := pkiconf.ReadFileIn(root, path.Join(dir, name))
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, errors.Wrapf(ErrNotRehearsed, "%s has no %s", filepath.Dir(r.Path), path.Join(RehearsalFolder, name))
+			return nil, errors.Wrapf(ErrNotRehearsed, "%s has no %s", output, path.Join(dir, name))
 		}
-		return data, errors.WithMessagef(err, "read %s", path.Join(RehearsalFolder, name))
+		return data, errors.WithMessagef(err, "read %s", path.Join(dir, name))
 	}
 	digest, err := read(DigestFile)
 	if err != nil {

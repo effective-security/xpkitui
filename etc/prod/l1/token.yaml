@@ -1,0 +1,7 @@
+# The token of the Level 1 CA. Every value is an example: put in those of the HSM.
+manufacturer: Example HSM
+model: l1
+# the PKCS#11 module of the HSM on the machine of the ceremony
+path: /opt/example-hsm/lib/libpkcs11.so
+token_label: example-l1
+# no pin: the program asks for it

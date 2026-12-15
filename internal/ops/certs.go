@@ -30,6 +30,7 @@ import (
 	"github.com/effective-security/xpki/v2/csr"
 	"github.com/effective-security/xpki/v2/oid"
 
+	"github.com/effective-security/xpkitui/internal/pkiconf"
 	"github.com/effective-security/xpkitui/internal/provider"
 )
 
@@ -792,7 +793,7 @@ func (r *Runner) planKey(ctx context.Context, in *inputs, spec keySpec, extensio
 	creq := &csr.CertificateRequest{
 		KeyRequest: csr.NewKeyRequest(plan.provider, label, defaultKeyAlgo, defaultKeySize, csr.SigningKey),
 	}
-	if err := csr.DecodeProfile(spec.profile, data, creq); err != nil {
+	if err := pkiconf.DecodeCSRProfile(spec.profile, data, creq); err != nil {
 		return nil, errors.WithMessagef(err, "invalid CSR profile %s", spec.profile)
 	}
 	if creq.KeyRequest == nil {

@@ -234,6 +234,12 @@ func (m Model) chosen() []string {
 	return out
 }
 
+// needsInput reports whether the entries that were chosen take a file from
+// a sealed session.
+func (m Model) needsInput() bool {
+	return m.start.typ == evidence.SessionSigning && plan.NeedsInput(m.report.Plan, m.chosen())
+}
+
 // setup shows the session that is open, or the start of a session of the
 // open plan.
 func (m Model) setup() (Model, tea.Cmd) {
@@ -254,8 +260,7 @@ func (m Model) setup() (Model, tea.Cmd) {
 	if len(types) == 0 {
 		return m, kit.Notify(noTypeText)
 	}
-	// the sessions are made where the last one was, or next to the folder
-	// of the plan
+	// the sessions are made where the last one was, or in the output folder
 	folder := m.sessionsFolder()
 	m.start = start{
 		typ:     types[0],
@@ -390,7 +395,7 @@ func (m Model) inspectProviders() (Model, tea.Cmd) {
 	switch {
 	case m.start.resume == nil && len(m.chosen()) == 0:
 		return m, kit.Notify(noEntryText)
-	case m.start.typ == evidence.SessionSigning && len(m.start.inputs) == 0:
+	case len(m.start.inputs) == 0 && m.needsInput():
 		return m, kit.Notify(noInputText)
 	case m.manager == nil:
 		return m, kit.Notify(noManagerText)
@@ -565,6 +570,7 @@ func (m Model) openSession(answers provider.Answers) (Model, tea.Cmd) {
 		network:   m.network,
 		log:       m.logSource,
 		providers: m.start.providers,
+		output:    m.output(),
 		answers:   answers,
 		typ:       m.start.typ,
 		options: plan.Options{
@@ -608,6 +614,8 @@ type openJob struct {
 	answers   provider.Answers
 	typ       evidence.SessionType
 	options   plan.Options
+	// output is the output folder, with the rehearsal of the plan.
+	output string
 	// resume is the folder of a session that goes on; empty for a new one.
 	resume string
 }
@@ -650,7 +658,7 @@ func (j openJob) run(ctx context.Context, seq int) tea.Msg {
 	opts := j.options
 	opts.Report = report
 	opts.Providers = loaded
-	opts.Rehearsal, err = plan.ReadRehearsal(report)
+	opts.Rehearsal, err = plan.ReadRehearsal(report, j.output)
 	if errors.Is(err, plan.ErrNotRehearsed) {
 		// the operator acknowledges it in the preflight
 		opts.Rehearsal, err = nil, nil
@@ -857,8 +865,12 @@ func (m Model) setupLines(width int) (lines []string, at int) {
 
 	if s.typ == evidence.SessionSigning {
 		lines = append(lines, "", " "+m.theme.Title.Render("Input sessions"))
-		if len(s.inputs) == 0 {
+		switch {
+		case len(s.inputs) > 0:
+		case m.needsInput():
 			lines = append(lines, m.theme.HintLines("None: "+m.theme.Key.Render("a")+" adds a sealed session the requests and the certificates of the issuers come from.", width)...)
+		default:
+			lines = append(lines, m.theme.HintLines("None, and none is needed: the requests and the issuers of these entries are files of the plan.", width)...)
 		}
 		for i, path := range s.inputs {
 			mark := "  "

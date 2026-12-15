@@ -145,7 +145,11 @@ func (l *linter) key(e entry, providerName, csrProfile, label string, san []stri
 	}
 
 	if path, data, ok := l.file(csrProfile, keyCSRProfile, l.at(e, keyCSRProfile)); ok {
-		report := pkiconf.LintCSRProfileData(path, data, pkiconf.CSROptions{Use: use})
+		report := pkiconf.LintCSRProfileData(path, data, pkiconf.CSROptions{
+			Use:    use,
+			Lookup: l.opts.Lookup,
+		})
+		l.expanded(path, report.Content, report.Variables)
 		l.addAll(report.Findings)
 		if req := report.Request; req != nil {
 			key.algo, key.size, key.purpose = pkiconf.DefaultKeyAlgo, pkiconf.DefaultKeySize, csr.SigningKey

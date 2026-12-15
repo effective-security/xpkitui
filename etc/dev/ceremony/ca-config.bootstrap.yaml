@@ -1,7 +1,7 @@
 # CA profiles for the bootstrap ceremony. L2 issues the end-entity certificates.
 profiles:
   ROOT:
-    expiry: 43800h
+    expiry: 175200h
     backdate: 30m
     usages:
       - cert sign
@@ -12,7 +12,7 @@ profiles:
 
   L1_CA:
     issuer_label: ROOT
-    expiry: 43800h
+    expiry: 87600h
     backdate: 30m
     usages:
       - cert sign

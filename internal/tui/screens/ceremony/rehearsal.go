@@ -24,6 +24,7 @@ import (
 const (
 	blockedText   = "The plan has an error a rehearsal meets: put it right, then rehearse it."
 	noRehearsal   = "The plan has no rehearsal: h rehearses it."
+	rehearsedText = "Rehearsed the plan: its certificates are in the folder that is shown."
 	notInspected  = "The step has no certificate of its own: a request is signed in the signing session."
 	rehearsingTxt = "Rehearsing the plan in memory. esc cancels it."
 )
@@ -38,7 +39,7 @@ var (
 
 // rehearsal is the rehearsal the workspace shows.
 type rehearsal struct {
-	// found is the rehearsal next to the plan.
+	// found is the rehearsal of the plan in the output folder.
 	found *plan.Found
 	// ran says that the last run made it; earlier is the rehearsal that
 	// was there before it, and changes what differs from that one.
@@ -58,7 +59,7 @@ type rehearsedMsg struct {
 	// report is the check of the plan the rehearsal ran: the plan is
 	// checked again first, and rehearsed as it is then.
 	report *plan.Report
-	// found is the rehearsal next to the plan after the run, and findErr
+	// found is the rehearsal of the plan after the run, and findErr
 	// why it was not read.
 	found   *plan.Found
 	findErr error
@@ -72,7 +73,12 @@ type rehearsedMsg struct {
 // rehearsalJob is what an operation of a rehearsal needs: the model is not
 // read on the goroutine of the operation.
 type rehearsalJob struct {
-	path     string
+	path string
+	// output is the output folder, dir the folder of the rehearsal in it
+	// the operator was shown, and replace says that it had a rehearsal.
+	output   string
+	dir      string
+	replace  bool
 	lint     plan.LintOptions
 	scratch  string
 	redactor *logcapture.Redactor
@@ -89,20 +95,28 @@ func (j rehearsalJob) run(ctx context.Context, seq int) tea.Msg {
 		return msg
 	}
 	msg.report = report
+	if report.Plan != nil && plan.RehearsalPath(j.output, report) != j.dir {
+		// the operator confirmed the folder of another name
+		msg.found, msg.findErr = plan.FindRehearsal(report, j.output)
+		msg.err = errPlanRenamed
+		return msg
+	}
 	// what was there is read before the rehearsal replaces it; one that
 	// cannot be read is no earlier rehearsal
-	msg.earlier, _ = plan.FindRehearsal(report)
+	msg.earlier, _ = plan.FindRehearsal(report, j.output)
 	out, err := plan.Rehearse(ctx, report, plan.RehearseOptions{
+		Output:   j.output,
+		Replace:  j.replace,
 		Folder:   j.scratch,
 		Redactor: j.redactor,
 		Clock:    j.now,
 	})
 	if err != nil {
 		msg.err = err
-		msg.found, msg.findErr = plan.FindRehearsal(report)
+		msg.found, msg.findErr = plan.FindRehearsal(report, j.output)
 		return msg
 	}
-	msg.found, msg.findErr = plan.FindRehearsal(report)
+	msg.found, msg.findErr = plan.FindRehearsal(report, j.output)
 	switch {
 	case msg.findErr != nil:
 		// the folder was changed between the write and the read
@@ -118,14 +132,9 @@ func (j rehearsalJob) run(ctx context.Context, seq int) tea.Msg {
 	return msg
 }
 
-// rehearse starts the rehearsal of the open plan, as an operation.
-func (m Model) rehearse() (Model, tea.Cmd) {
-	switch {
-	case m.report == nil || m.report.Plan == nil:
-		return m, kit.Notify(notReadText)
-	case m.report.BlocksRehearsal():
-		return m, kit.Notify(blockedText)
-	}
+// runRehearsal starts the rehearsal of the open plan, as an operation: it
+// is written to the folder the operator confirmed.
+func (m Model) runRehearsal() (Model, tea.Cmd) {
 	m.seq++
 	m.busy = rehearsingTxt
 	seq := m.seq
@@ -133,6 +142,9 @@ func (m Model) rehearse() (Model, tea.Cmd) {
 	m, mark := m.marked()
 	job := rehearsalJob{
 		path:     m.report.Path,
+		output:   m.placement.output,
+		dir:      m.placement.place.Dir,
+		replace:  m.placement.place.There,
 		lint:     m.lintOptions(),
 		scratch:  m.scratch,
 		redactor: m.redactor,
@@ -162,7 +174,7 @@ func (m Model) rehearsed(msg rehearsedMsg) (Model, tea.Cmd) {
 	}
 	// the cursor stays on its step when the plan is rehearsed again
 	cursor := 0
-	if m.stage == stageRehearsal {
+	if m.placement.back == stageRehearsal {
 		cursor = m.rehearsal.cursor
 	}
 	m.rehearsal = rehearsal{
@@ -177,10 +189,11 @@ func (m Model) rehearsed(msg rehearsedMsg) (Model, tea.Cmd) {
 	if msg.err != nil {
 		return m, tea.Batch(mark, kit.NotifyError(errors.WithMessage(msg.err, "the rehearsal failed")))
 	}
-	return m, tea.Batch(mark, kit.Notify("Rehearsed the plan: its certificates are in the folder "+plan.RehearsalFolder+" next to it."))
+	return m, tea.Batch(mark, kit.Notify(rehearsedText))
 }
 
-// showRehearsal shows the rehearsal next to the open plan, as it is.
+// showRehearsal shows the rehearsal of the open plan in the output folder, as
+// it is.
 func (m Model) showRehearsal() (Model, tea.Cmd) {
 	if m.found == nil {
 		return m, kit.Notify(noRehearsal)
@@ -276,7 +289,8 @@ func (m Model) steps() []step {
 	return out
 }
 
-// rehearsalState says what the rehearsal next to a plan is to it.
+// rehearsalState says what the rehearsal of a plan in the output folder is to
+// it.
 func (m Model) rehearsalState(found *plan.Found, findErr error) string {
 	switch {
 	case findErr != nil:
@@ -329,9 +343,7 @@ func (m Model) rehearsalLines(width int) (lines []string, at, end int) {
 			m.theme.Key.Render("h")+" rehearses the plan again; "+m.theme.Key.Render("esc")+" goes back to the plan.", width)...)
 		return lines, 0, 0
 	}
-	if m.report != nil {
-		lines = append(lines, m.theme.ValueLine("Folder", filepath.Join(filepath.Dir(m.report.Path), plan.RehearsalFolder), labelWidth, width))
-	}
+	lines = append(lines, m.theme.ValueLine("Folder", r.found.Dir, labelWidth, width))
 	lines = append(lines, m.labeled("State", m.rehearsalState(r.found, nil)))
 	if r.ran {
 		lines = append(lines, m.labeled("Earlier", m.earlierText()))

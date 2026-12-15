@@ -270,7 +270,7 @@ func TestBrowse(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	var w kit.Workspace = New(kit.NewTheme(false), Options{Store: f.store, Dir: f.dir})
-	assert.Equal(t, "CSR Profiles", w.Title())
+	assert.Equal(t, "Profiles", w.Title())
 	assert.Nil(t, w.Init())
 	// no folder is read before the workspace is shown
 	w, _ = screentest.Drive(t, w, f.size)
@@ -326,7 +326,7 @@ func TestFile(t *testing.T) {
 	w := f.opened(serverFile)
 	f.golden("file", w)
 	assert.Equal(t,
-		[]string{"e", "t", "p", "s", "up/down", "ctrl+e", "u", "pgup/pgdn", "r", "k", "esc"},
+		[]string{"e", "t", "p", "s", "up/down", "ctrl+e", "u", "pgup/pgdn", "r", "esc"},
 		helps(w.(Model).Keys()))
 	assert.False(t, w.(Model).Typing())
 	assert.False(t, w.(Model).Modal())
@@ -349,17 +349,6 @@ func TestFile(t *testing.T) {
 	assert.Contains(t, f.view(w), ">   3 names:")
 	w, _ = f.press(w, "u")
 	assert.Contains(t, f.view(w), "checked as the profile of any certificate")
-
-	// the kind of a file the content does not tell is said by the operator
-	w, _ = f.press(w, "k")
-	view = f.view(w)
-	assert.Contains(t, view, "CA configuration")
-	assert.NotContains(t, view, "checked as the profile of")
-	assert.NotContains(t, helps(w.(Model).Keys()), "u")
-	w, _ = f.press(w, "u")
-	assert.Equal(t, pkiconf.UseUnknown, w.(Model).use)
-	w, _ = f.press(w, "k")
-	assert.Equal(t, filekind.CSRProfile, w.(Model).kind)
 
 	// the file is read again
 	f.write(serverFile, otherText)
@@ -1014,9 +1003,9 @@ func TestLeave(t *testing.T) {
 
 // handOver returns the message Open gives the workspace, through the root
 // model, which opens it.
-func handOver(t *testing.T, path string, line int, use pkiconf.Use) tea.Msg {
+func handOver(t *testing.T, path string, kind filekind.Kind, line int, use pkiconf.Use) tea.Msg {
 	t.Helper()
-	msgs := tuitest.Run(Open(path, line, use))
+	msgs := tuitest.Run(Open(path, kind, line, use))
 	require.Len(t, msgs, 1)
 	show, ok := msgs[0].(kit.ShowMsg)
 	require.True(t, ok, "%T", msgs[0])
@@ -1032,7 +1021,7 @@ func TestOpen(t *testing.T) {
 	f := newFixture(t)
 	w := f.workspace()
 
-	w, msgs := screentest.Drive(t, w, handOver(t, f.path(serverFile), 5, pkiconf.UseRoot))
+	w, msgs := screentest.Drive(t, w, handOver(t, f.path(serverFile), filekind.CSRProfile, 5, pkiconf.UseRoot))
 	texts, failed := screentest.Notices(msgs)
 	require.False(t, failed, texts)
 	m := w.(Model)
@@ -1044,14 +1033,17 @@ func TestOpen(t *testing.T) {
 	assert.Contains(t, view, ">   5     O: Example", "the finding of the line is chosen")
 
 	// a line without a finding is shown
-	w, _ = screentest.Drive(t, w, handOver(t, f.path(configFile), 30, pkiconf.UseUnknown))
+	w, _ = screentest.Drive(t, w, handOver(t, f.path(configFile), filekind.CAConfig, 30, pkiconf.UseUnknown))
 	m = w.(Model)
 	assert.Equal(t, filekind.CAConfig, m.kind)
 	assert.Zero(t, m.cursor)
 	assert.Positive(t, m.top)
+	assert.Contains(t, f.view(w), ">  30 ", "the line that was asked for is marked")
+	w, _ = f.press(w, "down")
+	assert.NotContains(t, f.view(w), ">  30 ", "a finding is chosen")
 
 	// a file that cannot be read is said, and the open one stays as it was
-	w, msgs = screentest.Drive(t, w, handOver(t, f.path("missing.yaml"), 0, pkiconf.UseCA))
+	w, msgs = screentest.Drive(t, w, handOver(t, f.path("missing.yaml"), filekind.CSRProfile, 0, pkiconf.UseCA))
 	_, failed = screentest.Notices(msgs)
 	assert.True(t, failed)
 	assert.Equal(t, f.path(configFile), w.(Model).path)
@@ -1061,12 +1053,12 @@ func TestOpen(t *testing.T) {
 	w = f.opened(serverFile)
 	w, _ = f.press(w, "t")
 	w = f.typed(w, "#")
-	w, msgs = screentest.Drive(t, w, handOver(t, f.path(rootFile), 0, pkiconf.UseRoot))
+	w, msgs = screentest.Drive(t, w, handOver(t, f.path(rootFile), filekind.CSRProfile, 0, pkiconf.UseRoot))
 	texts, _ = screentest.Notices(msgs)
 	assert.Equal(t, []string{openFormText}, texts)
 	assert.Equal(t, stageSource, w.(Model).stage)
 	w, _ = f.press(w, "esc")
-	w, msgs = screentest.Drive(t, w, handOver(t, f.path(rootFile), 0, pkiconf.UseRoot))
+	w, msgs = screentest.Drive(t, w, handOver(t, f.path(rootFile), filekind.CSRProfile, 0, pkiconf.UseRoot))
 	texts, _ = screentest.Notices(msgs)
 	assert.Equal(t, []string{unsavedOtherText}, texts)
 	assert.Equal(t, f.path(serverFile), w.(Model).path)
@@ -1075,9 +1067,74 @@ func TestOpen(t *testing.T) {
 	w = f.workspace()
 	w, _ = w.Update(kit.PickedMsg{ID: browseID, Path: f.path(serverFile)})
 	require.True(t, w.(Model).reading)
-	_, cmd := w.Update(handOver(t, f.path(rootFile), 0, pkiconf.UseRoot))
+	_, cmd := w.Update(handOver(t, f.path(rootFile), filekind.CSRProfile, 0, pkiconf.UseRoot))
 	texts, _ = screentest.Notices(tuitest.Run(cmd))
 	assert.Equal(t, []string{busyText}, texts)
+}
+
+// The kind of a file is asked for only when nothing tells it: a CA
+// configuration is not checked as a CSR profile, whose check finds no key of
+// it known.
+func TestKind(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	const unknown = `unknown key "profiles"`
+
+	w := f.opened(configFile)
+	before := f.view(w)
+	assert.NotContains(t, helps(w.(Model).Keys()), "k")
+	w, _ = f.press(w, "k")
+	assert.Equal(t, filekind.CAConfig, w.(Model).kind)
+	assert.Equal(t, before, f.view(w), "k changes nothing")
+	assert.NotContains(t, f.view(w), unknown)
+
+	// the kind of a file the content does not tell is said by the operator
+	f.write(serverFile, "bogus: 1\n")
+	w = f.opened(serverFile)
+	assert.Contains(t, helps(w.(Model).Keys()), "k")
+	w, _ = f.press(w, "k")
+	view := f.view(w)
+	assert.Contains(t, view, "CA configuration")
+	assert.NotContains(t, view, "checked as the profile of")
+	assert.NotContains(t, helps(w.(Model).Keys()), "u")
+	w, _ = f.press(w, "u")
+	assert.Equal(t, pkiconf.UseUnknown, w.(Model).use)
+	w, _ = f.press(w, "r")
+	assert.Equal(t, filekind.CAConfig, w.(Model).kind, "read again, it is what the operator said")
+	w, _ = f.press(w, "k")
+	assert.Equal(t, filekind.CSRProfile, w.(Model).kind)
+
+	// the content of a broken file does not tell its kind: the one another
+	// workspace names is kept, also when the file is read again
+	f.write(configFile, "profiles: [\n")
+	for _, keys := range [][]string{{}, {"k"}, {"r"}} {
+		w, _ = screentest.Drive(t, f.workspace(), handOver(t, f.path(configFile), filekind.CAConfig, 0, pkiconf.UseUnknown))
+		w, _ = f.press(w, keys...)
+		m := w.(Model)
+		assert.Equal(t, filekind.CAConfig, m.kind, keys)
+		assert.True(t, m.checked.findings.HasErrors(), keys)
+		assert.NotContains(t, f.view(w), unknown, keys)
+		assert.NotContains(t, helps(m.Keys()), "k", keys)
+	}
+
+	// what the content tells is the kind
+	f.write(configFile, f.text(rootFile))
+	w, _ = f.press(w, "r")
+	assert.Equal(t, filekind.CSRProfile, w.(Model).kind)
+}
+
+// The profile whose line another workspace asks for is the one e offers
+// first.
+func TestOpenProfile(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	report, err := pkiconf.LintCAConfig(f.path(configFile), pkiconf.CAOptions{})
+	require.NoError(t, err)
+	require.Greater(t, len(report.Profiles), 1)
+	last := report.Profiles[len(report.Profiles)-1]
+	w, _ := screentest.Drive(t, f.workspace(), handOver(t, f.path(configFile), filekind.CAConfig, last.Line, pkiconf.UseUnknown))
+	w, _ = f.press(w, "e")
+	assert.Contains(t, f.view(w), " > "+last.Name)
 }
 
 // TestLate gives the workspace results of commands it does not wait for

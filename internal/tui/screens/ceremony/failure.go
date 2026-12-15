@@ -112,9 +112,10 @@ type sessionsMsg struct {
 }
 
 // sessionsFolder is the folder sessions are made in and listed from: the
-// one of the last session, or the one the folder of the plan is in.
+// one of the last session, the output folder, or the one the folder of the
+// plan is in.
 func (m Model) sessionsFolder() string {
-	return cmp.Or(m.store.Folder(state.KindSession), filepath.Dir(filepath.Dir(m.report.Path)))
+	return cmp.Or(m.store.Folder(state.KindSession), m.output(), filepath.Dir(filepath.Dir(m.report.Path)))
 }
 
 // askAbort asks for the reason of an abort.

@@ -36,14 +36,16 @@ const (
 	// standInLabel is the label of the key that stands in for a CA from
 	// outside the plan.
 	standInLabel = "rehearsal-issuer"
-	// newFolder and oldFolder are the names RehearsalFolder has while it
-	// is replaced.
-	newFolder = ".rehearsal-new"
-	oldFolder = ".rehearsal-old"
 )
 
-// RehearseOptions say where a rehearsal runs.
+// RehearseOptions say where a rehearsal runs, and where it is written.
 type RehearseOptions struct {
+	// Output is the output folder: the rehearsal is written to its
+	// RehearsalPath.
+	Output string
+	// Replace says that a rehearsal that is there may be replaced
+	// (FindPlace). Without it, it is ErrRehearsalThere.
+	Replace bool
 	// Folder is where the sessions of the rehearsal are made, and removed
 	// at its end; the folder of temporary files when it is empty.
 	Folder string
@@ -59,7 +61,7 @@ type RehearseOptions struct {
 
 // Rehearsal is what a rehearsal wrote.
 type Rehearsal struct {
-	// Dir is RehearsalFolder of the plan.
+	// Dir is its folder (RehearsalPath).
 	Dir string
 	// Expect is ExpectFile.
 	Expect *Expect
@@ -68,9 +70,9 @@ type Rehearsal struct {
 	Certificates []string
 }
 
-// Rehearse runs the whole plan of a report in memory, and writes
-// RehearsalFolder next to the plan: the certificates, ExpectFile and
-// DigestFile. It runs a request session and a signing session, as the
+// Rehearse runs the whole plan of a report in memory, and writes its
+// RehearsalPath in the output folder: the certificates, ExpectFile and
+// DigestFile. The folder of the plan is not changed. It runs a request session and a signing session, as the
 // ceremony does, with the same profiles, the same operations and the same
 // checks, in a folder that is removed at the end. Their providers are its
 // own: one provider in memory takes the place of every provider of the
@@ -88,6 +90,10 @@ func Rehearse(ctx context.Context, r *Report, opts RehearseOptions) (*Rehearsal,
 		return nil, errors.Wrapf(ErrPlanBlocked, "the check of %s has an error a rehearsal meets", r.Path)
 	case len(r.Files) == 0 || r.Digest == "":
 		return nil, errors.Wrapf(ErrPlanBlocked, "the files of %s were not all read", r.Path)
+	}
+	// what cannot be written is said before the plan runs
+	if err := opts.place(r); err != nil {
+		return nil, err
 	}
 	providers := newRehearsalProviders(r.Providers)
 	files, err := providers.standIns(ctx, r)
@@ -142,14 +148,33 @@ func Rehearse(ctx context.Context, r *Report, opts RehearseOptions) (*Rehearsal,
 		signingDir = s.Dir()
 	}
 
-	out, err := rehearsalOf(r, requestDir, signingDir)
+	out, err := rehearsalOf(r, RehearsalPath(opts.Output, r), requestDir, signingDir)
 	if err != nil {
 		return nil, err
 	}
-	if err := out.write(r); err != nil {
+	if err := out.write(r, opts); err != nil {
 		return nil, err
 	}
 	return out.Rehearsal, nil
+}
+
+// place checks that the rehearsal of a plan can be written.
+func (o RehearseOptions) place(r *Report) error {
+	place, err := FindPlace(o.Output, r)
+	if err != nil {
+		return err
+	}
+	if place.There && !o.Replace {
+		return errors.Wrapf(ErrRehearsalThere, "%s is not replaced", place.Dir)
+	}
+	// what an interrupted replacement left is removed as well
+	dir := rehearsalDir(r)
+	for _, at := range []string{dir, newDir(dir), oldDir(dir)} {
+		if err := outsideOf(filepath.Join(o.Output, filepath.FromSlash(at)), r); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // hasKinds reports a plan with an entry a session type runs.
@@ -209,12 +234,13 @@ type rehearsalFiles struct {
 	certs map[string][]byte
 }
 
-// rehearsalOf reads what the sessions of a rehearsal made.
-func rehearsalOf(r *Report, requestDir, signingDir string) (*rehearsalFiles, error) {
+// rehearsalOf reads what the sessions of a rehearsal made, which is written
+// to target.
+func rehearsalOf(r *Report, target, requestDir, signingDir string) (*rehearsalFiles, error) {
 	p := r.Plan
 	out := &rehearsalFiles{
 		Rehearsal: &Rehearsal{
-			Dir: filepath.Join(filepath.Dir(r.Path), RehearsalFolder),
+			Dir: target,
 			Expect: &Expect{
 				Version:    ExpectVersion,
 				Plan:       p.Name,
@@ -301,95 +327,99 @@ func issuerOf(p *Plan, e entry, requestDir, signingDir string) (*x509.Certificat
 	return crt, err
 }
 
-// write replaces RehearsalFolder of the plan with the files of the
-// rehearsal. They are written to a new folder, through the folder of the
-// plan, which then takes the place of the one that was there: that one is
-// moved aside first, put back when the new one cannot take its place, and
-// removed after. What an earlier replacement that was interrupted left is
-// put right first: a rehearsal that was moved aside and has no successor
-// is put back, and the rest is removed. No other reader runs meanwhile:
-// the program runs one operation at a time.
-func (out *rehearsalFiles) write(r *Report) (err error) {
-	root, err := os.OpenRoot(filepath.Dir(r.Path))
-	if err != nil {
-		return errors.WithMessage(err, "open the folder of the plan")
-	}
-	defer func() { _ = root.Close() }()
-	if err := reservedFree(root, r); err != nil {
-		return err
-	}
-
+// write replaces the folder of the rehearsal with its files. They are
+// written to a new folder, through the output folder, which then takes the
+// place of the one that was there: that one is moved aside first, put back
+// when the new one cannot take its place, and removed after. What an
+// earlier replacement that was interrupted left is put right first: a
+// rehearsal that was moved aside and has no successor is put back, and the
+// rest is removed. Nothing is removed that a rehearsal does not write
+// (leftIn), and the files that mark a rehearsal are written first. No other reader runs meanwhile: the program runs one operation
+// at a time.
+func (out *rehearsalFiles) write(r *Report, opts RehearseOptions) (err error) {
 	expect, err := json.MarshalIndent(out.Expect, "", "  ")
 	if err != nil {
 		return errors.WithMessage(err, "encode the rehearsal")
 	}
-	files := map[string][]byte{
+	marks := map[string][]byte{
 		ExpectFile: append(expect, '\n'),
 		DigestFile: []byte(r.Digest + "\n"),
 	}
-	maps.Copy(files, out.certs)
 
-	if err := recoverRehearsal(root); err != nil {
+	// the plan ran since it was looked at
+	if err := opts.place(r); err != nil {
 		return err
 	}
-	if err := root.Mkdir(newFolder, dirMode); err != nil {
+	root, err := openOutput(opts.Output)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	dir := rehearsalDir(r)
+	fresh, aside := newDir(dir), oldDir(dir)
+	if err := root.MkdirAll(path.Dir(dir), dirMode); err != nil {
+		return errors.WithMessagef(err, "create %s", path.Dir(dir))
+	}
+	if err := recoverRehearsal(root, dir); err != nil {
+		return err
+	}
+	if err := root.Mkdir(fresh, dirMode); err != nil {
 		return errors.WithMessage(err, "create the folder of the rehearsal")
 	}
 	defer func() {
 		if err != nil {
-			_ = root.RemoveAll(newFolder)
+			_ = removeFiles(root, fresh)
 		}
 	}()
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		if err := writeNew(root, path.Join(newFolder, name), files[name]); err != nil {
-			return err
+	for _, files := range []map[string][]byte{marks, out.certs} {
+		for _, name := range slices.Sorted(maps.Keys(files)) {
+			if err := writeNew(root, path.Join(fresh, name), files[name]); err != nil {
+				return err
+			}
 		}
 	}
 
-	moved, err := exists(root, RehearsalFolder)
+	moved, err := exists(root, dir)
 	if err != nil {
 		return err
 	}
 	if moved {
-		if err := root.Rename(RehearsalFolder, oldFolder); err != nil {
+		if err := root.Rename(dir, aside); err != nil {
 			return errors.WithMessage(err, "move the earlier rehearsal aside")
 		}
 	}
-	if err := root.Rename(newFolder, RehearsalFolder); err != nil {
+	if err := root.Rename(fresh, dir); err != nil {
 		if moved {
-			if backErr := root.Rename(oldFolder, RehearsalFolder); backErr != nil {
+			if backErr := root.Rename(aside, dir); backErr != nil {
 				err = errors.Join(err, errors.WithMessage(backErr, "put the earlier rehearsal back"))
 			}
 		}
 		return errors.WithMessage(err, "put the rehearsal in place")
 	}
-	if err := root.RemoveAll(oldFolder); err != nil {
-		return errors.WithMessage(err, "remove the earlier rehearsal")
-	}
-	return nil
+	return errors.WithMessage(removeFiles(root, aside), "remove the earlier rehearsal")
 }
 
-// recoverRehearsal puts right what an interrupted replacement of
-// RehearsalFolder left: a rehearsal that was moved aside and has no
-// successor is put back; a new folder that was not put in place, and a
-// rehearsal that was moved aside and has one, are removed.
-func recoverRehearsal(root *os.Root) error {
-	current, err := exists(root, RehearsalFolder)
+// recoverRehearsal puts right what an interrupted replacement of the folder
+// of a rehearsal left: a rehearsal that was moved aside and has no successor
+// is put back; a new folder that was not put in place, and a rehearsal that
+// was moved aside and has one, are removed.
+func recoverRehearsal(root *os.Root, dir string) error {
+	current, err := exists(root, dir)
 	if err != nil {
 		return err
 	}
-	aside, err := exists(root, oldFolder)
+	aside, err := exists(root, oldDir(dir))
 	if err != nil {
 		return err
 	}
 	if aside && !current {
-		if err := root.Rename(oldFolder, RehearsalFolder); err != nil {
+		if err := root.Rename(oldDir(dir), dir); err != nil {
 			return errors.WithMessage(err, "put back the rehearsal that was moved aside")
 		}
 	}
-	for _, name := range []string{newFolder, oldFolder} {
-		if err := root.RemoveAll(name); err != nil {
-			return errors.WithMessagef(err, "remove %s of an earlier rehearsal", name)
+	for _, name := range []string{newDir(dir), oldDir(dir)} {
+		if err := removeFiles(root, name); err != nil {
+			return errors.WithMessage(err, "put an earlier rehearsal right")
 		}
 	}
 	return nil
@@ -405,42 +435,6 @@ func exists(root *os.Root, name string) (bool, error) {
 		return false, nil
 	}
 	return false, errors.WithMessagef(err, "find %s", name)
-}
-
-// reservedFolders are the folders of a plan a rehearsal writes and
-// removes; no file of a plan is in them.
-var reservedFolders = []string{RehearsalFolder, newFolder, oldFolder}
-
-// reserved reports a path of a plan, with "/", in a folder a rehearsal
-// writes.
-func reserved(name string) bool {
-	first, _, _ := strings.Cut(path.Clean(name), "/")
-	return slices.Contains(reservedFolders, first)
-}
-
-// reservedFree checks that no file of a plan is in a folder a rehearsal
-// writes and removes, by its path or by a link that leads there: the lint
-// refuses the path, and a link in the folder of the plan is followed when
-// it is read. The links are resolved by the system, inside the folder.
-func reservedFree(root *os.Root, r *Report) error {
-	dir, err := filepath.EvalSymlinks(root.Name())
-	if err != nil {
-		return errors.WithMessage(err, "find the folder of the plan")
-	}
-	for _, f := range r.Files {
-		if reserved(f.Path) {
-			return errors.Wrapf(ErrPlanBlocked, "%s is in a folder a rehearsal writes", f.Path)
-		}
-		at, err := filepath.EvalSymlinks(filepath.Join(dir, filepath.FromSlash(f.Path)))
-		if err != nil {
-			return errors.WithMessagef(err, "find %s", f.Path)
-		}
-		rel, err := filepath.Rel(dir, at)
-		if err == nil && filepath.IsLocal(rel) && reserved(filepath.ToSlash(rel)) {
-			return errors.Wrapf(ErrPlanBlocked, "%s is a link to %s, in a folder a rehearsal writes", f.Path, filepath.ToSlash(rel))
-		}
-	}
-	return nil
 }
 
 // writeNew writes a file that is not there, through a folder.

@@ -2,7 +2,7 @@
 common_name: "localhost"
 names:
   - c: US
-    l: WA
+    st: WA
     o: xpkitui dev
 san:
   - localhost

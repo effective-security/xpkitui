@@ -1,0 +1,29 @@
+# The ceremony of the root, on its offline machine: one request session,
+# which makes the key of the root and its self-signed certificate. The root
+# signs the Level 1 CA later, in a ceremony of its own (../README.md).
+# The paths are relative to this file, and every file is in this folder.
+version: 1
+name: root
+description: The root CA of Example Org
+
+# The HSM of the root. No other CA has a key on it.
+crypto: crypto.yaml
+
+# What the root signs, and nothing else. The root keeps this file: the
+# ceremony that signs the Level 1 CA takes it.
+ca_config: ca-config.root.yaml
+
+# The session writes example_root.pem, .csr and .key (the URI of the key).
+output:
+  prefix: example_
+
+options:
+  # the machine has no network
+  network: false
+
+roots:
+  - id: root
+    provider: default
+    csr_profile: csr/root.yaml
+    key_label: example_root*
+    profile: ROOT

@@ -259,7 +259,7 @@ func TestRunAndQuit(t *testing.T) {
 	assert.Contains(t, screen, "xpkitui "+version.Current().Build)
 	// nine workspaces do not fit 80 columns: the bar shows the ones
 	// around the open one, and a mark where it has more
-	assert.Contains(t, screen, " [1 Home]   2 Providers    3 Keys    4 Inspect    5 CSR Profiles", "the bar has the workspaces and their digits")
+	assert.Contains(t, screen, " [1 Home]   2 Providers    3 Keys    4 Inspect    5 Profiles", "the bar has the workspaces and their digits")
 	assert.NotContains(t, screen, "7 Ceremony")
 	assert.Contains(t, screen, "/etc/pki/crypto-of-the-test.yaml", "the state of the last run is shown")
 	assert.Contains(t, screen, "┌")
@@ -330,7 +330,7 @@ func TestOpenState(t *testing.T) {
 	assert.Empty(t, store.Path())
 }
 
-// TestRunProfiles opens the CSR Profiles workspace of the program: it
+// TestRunProfiles opens the Profiles workspace of the program: it
 // lists the folder the program was started with.
 func TestRunProfiles(t *testing.T) {
 	dir := t.TempDir()
@@ -342,7 +342,7 @@ func TestRunProfiles(t *testing.T) {
 	}, dir)
 	require.Equal(t, exitOK, res.code, res.errOut)
 	screen := tuitest.Plain(res.screen)
-	assert.Contains(t, screen, "[5 CSR Profiles]")
+	assert.Contains(t, screen, "[5 Profiles]")
 	assert.Contains(t, screen, "Open a CSR profile or a CA configuration")
 }
 

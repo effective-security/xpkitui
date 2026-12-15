@@ -16,15 +16,15 @@ import (
 func TestFindRehearsal(t *testing.T) {
 	t.Parallel()
 	e := newEngine(t, false)
-	found, err := FindRehearsal(e.report)
+	found, err := FindRehearsal(e.report, e.output)
 	require.NoError(t, err)
 	assert.Nil(t, found, "no rehearsal")
-	found, err = FindRehearsal(nil)
+	found, err = FindRehearsal(nil, e.output)
 	require.NoError(t, err)
 	assert.Nil(t, found)
 
 	out := e.rehearse()
-	found, err = FindRehearsal(e.report)
+	found, err = FindRehearsal(e.report, e.output)
 	require.NoError(t, err)
 	require.NotNil(t, found)
 	assert.True(t, found.Current)
@@ -36,7 +36,7 @@ func TestFindRehearsal(t *testing.T) {
 		return string(data)
 	}
 	assert.JSONEq(t, asJSON(out.Expect), asJSON(found.Expect))
-	dir := filepath.Join(e.planDir, RehearsalFolder)
+	dir := RehearsalPath(e.output, e.report)
 	assert.Equal(t, map[string]string{
 		"root":     filepath.Join(dir, "t_root.pem"),
 		"l1":       filepath.Join(dir, "t_l1.pem"),
@@ -48,7 +48,7 @@ func TestFindRehearsal(t *testing.T) {
 	e.write("csr/l1.yaml", csrProfile("Test Level 1 CA, changed", "ECDSA", "256"))
 	changed, err := Lint(filepath.Join(e.planDir, PlanFile), LintOptions{})
 	require.NoError(t, err)
-	found, err = FindRehearsal(changed)
+	found, err = FindRehearsal(changed, e.output)
 	require.NoError(t, err)
 	require.NotNil(t, found)
 	assert.False(t, found.Current)
@@ -64,7 +64,7 @@ func TestFindRehearsal(t *testing.T) {
 	renamed, err := Lint(filepath.Join(e.planDir, PlanFile), LintOptions{})
 	require.NoError(t, err)
 	require.Equal(t, "n_", renamed.Plan.Output.Prefix)
-	found, err = FindRehearsal(renamed)
+	found, err = FindRehearsal(renamed, e.output)
 	require.NoError(t, err)
 	require.NotNil(t, found)
 	assert.True(t, found.Stale)
@@ -75,7 +75,7 @@ func TestFindRehearsal(t *testing.T) {
 
 	// a certificate that is gone is not one of them
 	require.NoError(t, os.Remove(filepath.Join(dir, "t_l2.pem")))
-	found, err = FindRehearsal(e.report)
+	found, err = FindRehearsal(e.report, e.output)
 	require.NoError(t, err)
 	assert.NotContains(t, found.Certificates, "l2")
 	assert.Contains(t, found.Certificates, "root")
@@ -83,7 +83,7 @@ func TestFindRehearsal(t *testing.T) {
 	// an expectation of another version of the program
 	expect := filepath.Join(dir, ExpectFile)
 	require.NoError(t, os.WriteFile(expect, []byte(`{"version":2}`), 0o600))
-	found, err = FindRehearsal(e.report)
+	found, err = FindRehearsal(e.report, e.output)
 	require.NoError(t, err)
 	require.NotNil(t, found)
 	assert.Nil(t, found.Expect)
@@ -92,16 +92,23 @@ func TestFindRehearsal(t *testing.T) {
 	assert.Contains(t, found.Problem, "version 2")
 	assert.Len(t, found.Certificates, 3, "the certificates of the plan, with its prefix")
 
-	// a link out of the folder of the plan is not followed
+	// a link out of the output folder is not followed
 	outside := filepath.Join(e.dir, "expect.json")
 	require.NoError(t, os.WriteFile(outside, []byte(`{}`), 0o600))
 	require.NoError(t, os.Remove(expect))
 	require.NoError(t, os.Symlink(outside, expect))
-	_, err = FindRehearsal(e.report)
+	_, err = FindRehearsal(e.report, e.output)
 	require.Error(t, err)
 
-	// a plan in a folder that is gone
-	_, err = FindRehearsal(&Report{Path: filepath.Join(e.dir, "gone", PlanFile), Plan: e.report.Plan})
+	// no output folder, and one that is gone or is a file
+	for _, output := range []string{"", filepath.Join(e.dir, "gone")} {
+		found, err = FindRehearsal(e.report, output)
+		require.NoError(t, err)
+		assert.Nil(t, found)
+		_, err = ReadRehearsal(e.report, output)
+		require.ErrorIs(t, err, ErrNotRehearsed)
+	}
+	_, err = FindRehearsal(e.report, outside)
 	require.Error(t, err)
 }
 

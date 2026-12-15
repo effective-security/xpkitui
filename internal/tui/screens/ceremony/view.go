@@ -1,6 +1,7 @@
 package ceremony
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -30,17 +31,32 @@ type row struct {
 	// where is the provider of a root or a request, the issuer of a
 	// signing, the certificates of a bundle.
 	where string
-	// profile is the certificate profile of a root or a signing.
-	profile string
-	// name is the file the plan names for it: the CSR profile of a root
-	// or a request, the CA configuration of a signing. file is its path,
-	// which CSR Profiles opens; empty for a bundle.
-	name string
-	file string
-	// csrProfile says that the file is a CSR profile, and use what its
+	// request is the request a signing signs, and issuer the CA that
+	// signs it.
+	request string
+	issuer  string
+	// csrProfile is the CSR profile of a root or a request as the plan
+	// names it, file its path, which Profiles opens, and use what its
 	// certificate is for.
-	csrProfile bool
+	csrProfile string
+	file       string
 	use        pkiconf.Use
+	// profile is the certificate profile of a root or a signing, and line
+	// its line in the CA configuration; 0 when it is not there.
+	profile string
+	line    int
+}
+
+// session is the type of the session that runs the entry; empty for a
+// bundle, which the signing session writes.
+func (r row) session() evidence.SessionType {
+	switch r.kind {
+	case evidence.KindRoot, evidence.KindRequest:
+		return evidence.SessionRequest
+	case evidence.KindSigning:
+		return evidence.SessionSigning
+	}
+	return ""
 }
 
 // rowsOf returns the entries of a plan in the order of the plan file:
@@ -65,11 +81,11 @@ func rowsOf(report *plan.Report) []row {
 			kind:       evidence.KindRoot,
 			id:         r.ID,
 			where:      r.Provider,
-			profile:    r.Profile,
-			name:       r.CSRProfile,
+			csrProfile: r.CSRProfile,
 			file:       in(r.CSRProfile),
-			csrProfile: true,
 			use:        report.RequestUse(r.ID),
+			profile:    r.Profile,
+			line:       report.ProfileLine(r.Profile),
 		})
 	}
 	for _, r := range p.Requests {
@@ -81,9 +97,8 @@ func rowsOf(report *plan.Report) []row {
 			kind:       evidence.KindRequest,
 			id:         r.ID,
 			where:      where,
-			name:       r.CSRProfile,
+			csrProfile: r.CSRProfile,
 			file:       in(r.CSRProfile),
-			csrProfile: true,
 			use:        report.RequestUse(r.ID),
 		})
 	}
@@ -96,9 +111,10 @@ func rowsOf(report *plan.Report) []row {
 			kind:    evidence.KindSigning,
 			id:      s.ID,
 			where:   where,
+			request: cmp.Or(s.CSR, "of "+s.ID),
+			issuer:  s.Issuer.String(),
 			profile: s.Profile,
-			name:    p.CAConfig,
-			file:    in(p.CAConfig),
+			line:    report.ProfileLine(s.Profile),
 		})
 	}
 	for _, b := range p.Bundles {
@@ -145,6 +161,8 @@ func (m Model) View(width, height int) string {
 	case stageRehearsal:
 		all, at, end := m.rehearsalLines(width)
 		lines = previewWindow(all, at, end, height)
+	case stagePlace:
+		lines = m.placeLines(width)
 	case stageSetup:
 		all, at := m.setupLines(width)
 		lines = window(all, at, height)
@@ -306,40 +324,104 @@ func placeIn(dir string) func(f pkiconf.Finding) string {
 	}
 }
 
+// group is the entries of a plan that are made in one place.
+type group struct {
+	title string
+	// first is the row of its first entry.
+	first int
+	table kit.Table
+}
+
+// groups are the entries of the open plan by the session that runs them, and
+// the bundles. A CSR profile says who a certificate is for and what its key
+// is, and is of the request session; a certificate profile says what the
+// issuer lets it be, and is of the signature: a root, which signs itself,
+// has both.
+func (m Model) groups() []group {
+	var out []group
+	// the rows are in the order of the plan: the entries of a session are
+	// next to each other
+	for first := 0; first < len(m.rows); {
+		last, typ := first, m.rows[first].session()
+		for last < len(m.rows) && m.rows[last].session() == typ {
+			last++
+		}
+		rows := m.rows[first:last]
+		table := kit.Table{
+			Theme:  m.theme,
+			Cursor: -1,
+		}
+		var title string
+		switch typ {
+		case evidence.SessionRequest:
+			title = "Request session: creates the keys"
+			// the file is what enter opens: it gets its room
+			fileWidth := len("CSR profile")
+			for _, r := range rows {
+				fileWidth = max(fileWidth, min(len(r.csrProfile), maxFileColumn))
+			}
+			table.Columns = []kit.Column{
+				{Title: "Kind", Width: 8},
+				{Title: "ID", Width: 10},
+				{Title: "Key in", Max: 30},
+				{Title: "CSR profile", Width: fileWidth},
+				{Title: "Cert profile", Width: 12},
+			}
+			for _, r := range rows {
+				table.Rows = append(table.Rows, []string{r.kind, r.id, r.where, r.csrProfile, r.profile})
+			}
+		case evidence.SessionSigning:
+			title = "Signing session: signs the requests"
+			table.Columns = []kit.Column{
+				{Title: "ID", Width: 10},
+				{Title: "Request", Max: 30},
+				{Title: "Signed by", Max: 30},
+				{Title: "Cert profile", Width: 12},
+			}
+			for _, r := range rows {
+				table.Rows = append(table.Rows, []string{r.id, r.request, r.issuer, r.profile})
+			}
+		default:
+			title = "Bundles: files of certificates"
+			table.Columns = []kit.Column{
+				{Title: "ID", Width: 10},
+				{Title: "Certificates"},
+			}
+			for _, r := range rows {
+				table.Rows = append(table.Rows, []string{r.id, r.where})
+			}
+		}
+		out = append(out, group{
+			title: title,
+			first: first,
+			table: table,
+		})
+		first = last
+	}
+	return out
+}
+
 // planLines are the lines of an open plan, and the line the item under
 // the cursor starts at.
 func (m Model) planLines(width int) (lines []string, at int) {
 	lines = m.planHead(width)
-	if len(m.rows) > 0 {
-		lines = append(lines, "", " "+m.theme.Title.Render("Entries"))
-		// the file is what enter opens: it gets its room, and where an
-		// entry is made what is left
-		fileWidth := len("File")
-		for _, r := range m.rows {
-			fileWidth = max(fileWidth, min(len(r.name), maxFileColumn))
-		}
-		table := kit.Table{
-			Theme: m.theme,
-			Columns: []kit.Column{
-				{Title: "Kind", Width: 8},
-				{Title: "ID", Width: 10},
-				{Title: "Where", Max: 30},
-				{Title: "Profile", Width: 10},
-				{Title: "File", Width: fileWidth},
-			},
-			Cursor: -1,
-		}
-		if m.cursor < len(m.rows) {
-			table.Cursor = m.cursor
+	for _, g := range m.groups() {
+		lines = append(lines, "", " "+m.theme.Title.Render(g.title))
+		if m.cursor >= g.first && m.cursor < g.first+len(g.table.Rows) {
+			g.table.Cursor = m.cursor - g.first
 			// the head of the table is a line before the rows
-			at = len(lines) + 1 + m.cursor
+			at = len(lines) + 1 + g.table.Cursor
 		}
-		for _, r := range m.rows {
-			table.Rows = append(table.Rows, []string{r.kind, r.id, r.where, r.profile, r.name})
-		}
-		lines = append(lines, strings.Split(table.View(width, len(m.rows)+1), "\n")...)
+		lines = append(lines, strings.Split(g.table.View(width, len(g.table.Rows)+1), "\n")...)
 	}
 
+	if list := m.variableLines(width); len(list) > 0 {
+		if _, ok := m.variable(); ok {
+			// after the empty line, the title and the head of the table
+			at = len(lines) + 3 + m.cursor - len(m.rows)
+		}
+		lines = append(lines, list...)
+	}
 	lines = append(lines, "", " "+m.theme.Title.Render("Findings")+"  "+findings.Summary(m.theme, m.report.Findings))
 	if len(m.report.Findings) == 0 {
 		lines = append(lines, m.theme.HintLines("Nothing is wrong with the plan and the files it names.", width)...)
@@ -347,7 +429,7 @@ func (m Model) planLines(width int) (lines []string, at int) {
 	place := placeIn(filepath.Dir(m.report.Path))
 	for i, f := range m.report.Findings {
 		block := findings.Finding(m.theme, f, width, place)
-		if len(m.rows)+i == m.cursor {
+		if m.firstFinding()+i == m.cursor {
 			at = len(lines)
 			if len(block) > 0 && strings.HasPrefix(block[0], "  ") {
 				block[0] = " >" + block[0][2:]
@@ -365,20 +447,56 @@ func (m Model) planLines(width int) (lines []string, at int) {
 	return append(lines, m.theme.HintLines(hint, width)...), at
 }
 
+// variableLines are the variables of the files of the plan with the values
+// the plan has; none for a plan without one.
+func (m Model) variableLines(width int) []string {
+	if len(m.report.Variables) == 0 {
+		return nil
+	}
+	table := kit.Table{
+		Theme: m.theme,
+		Columns: []kit.Column{
+			{Title: "Name", Max: 24},
+			{Title: "Value", Max: 40},
+			{Title: "File", Max: maxFileColumn},
+		},
+		Cursor: -1,
+	}
+	if _, ok := m.variable(); ok {
+		table.Cursor = m.cursor - len(m.rows)
+	}
+	for _, v := range m.report.Variables {
+		place := v.File
+		if v.Line > 0 {
+			place += ":" + strconv.Itoa(v.Line)
+		}
+		table.Rows = append(table.Rows, []string{v.Name, v.Value, place})
+	}
+	lines := []string{"", " " + m.theme.Title.Render("Variables: their values are in the plan and its digest")}
+	return append(lines, strings.Split(table.View(width, len(table.Rows)+1), "\n")...)
+}
+
 // planHint says what the keys of an open plan do with the item under the
 // cursor.
 func (m Model) planHint() string {
 	reread := " The plan is checked again when you come back to this workspace, and with " + m.theme.Key.Render("r") + "."
+	enter, ca := m.theme.Key.Render("enter"), m.theme.Key.Render("c")
 	if m.cursor < len(m.rows) {
 		r := m.rows[m.cursor]
-		switch {
-		case r.file == "":
-			return "A bundle has no file of its own." + reread
-		case r.csrProfile:
-			return fmt.Sprintf(m.theme.Key.Render("enter")+" opens the CSR profile of %s in CSR Profiles, checked as the profile of %s; "+m.theme.Key.Render("c")+" opens the CA configuration.",
-				kit.SanitizeLine(r.id), r.use) + reread
+		profile := "the certificate profile " + kit.SanitizeLine(r.profile)
+		switch r.kind {
+		case evidence.KindRoot:
+			return enter + " opens the CSR profile of " + kit.SanitizeLine(r.id) + " in Profiles, " + ca + " " + profile + "." + reread
+		case evidence.KindRequest:
+			return fmt.Sprintf("%s opens the CSR profile of %s in Profiles, checked as the profile of %s; %s opens the CA configuration.",
+				enter, kit.SanitizeLine(r.id), r.use, ca) + reread
+		case evidence.KindSigning:
+			return enter + " opens " + profile + " in the CA configuration." + reread
 		}
-		return m.theme.Key.Render("enter") + " opens the CA configuration of the plan in CSR Profiles." + reread
+		return "A bundle has no file of its own." + reread
 	}
-	return m.theme.Key.Render("enter") + " opens the file of the finding in CSR Profiles when it is a CSR profile or the CA configuration." + reread
+	if v, ok := m.variable(); ok {
+		return enter + " opens " + kit.SanitizeLine(v.File) + " in Profiles, at " + kit.SanitizeLine(v.Name) + "." + reread
+	}
+	return m.theme.Key.Render("enter") + " opens the file of the finding in Profiles when it is a CSR profile or the CA configuration." + reread
 }

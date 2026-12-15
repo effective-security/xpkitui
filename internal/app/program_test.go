@@ -173,7 +173,7 @@ func openPlan() []step {
 }
 
 // onPlan is true on the page of the plan.
-var onPlan = shows("s starts a request or a signing session")
+var onPlan = shows("Request session: creates the keys")
 
 // The questions of the preflight of the plan of the tests, which has
 // warnings and is rehearsed.
@@ -258,17 +258,19 @@ func TestProgramCeremony(t *testing.T) {
 	statePath := filepath.Join(base, state.FileName)
 	store := state.New(statePath)
 	store.Select(state.KindPlan, planPath)
+	store.Select(state.KindOutput, plans)
 	require.NoError(t, store.Save())
 
 	// the rehearsal
 	steps := append(openPlan(),
 		step{until: onPlan, keys: "h"},
+		step{until: shows("The folder has no rehearsal"), keys: keyEnter},
 		step{until: shows("h rehearses the plan again"), keys: keyEscape},
 		step{until: both(onPlan, shows("of this plan")), keys: keyCtrlC},
 	)
 	res := runProgram(t, statePath, steps)
 	require.Equal(t, exitOK, res.code, res.errOut)
-	rehearsal, err := os.ReadDir(filepath.Join(filepath.Dir(planPath), "rehearsal"))
+	rehearsal, err := os.ReadDir(filepath.Join(plans, "rehearsal", programPlan))
 	require.NoError(t, err)
 	assert.NotEmpty(t, rehearsal)
 
@@ -295,8 +297,9 @@ func TestProgramCeremony(t *testing.T) {
 		step{until: onPlan, keys: "s"},
 		step{until: shows("its preflight is next"), keys: "t"},
 		step{until: shows("signing: signs the requests"), keys: "a"},
-		// the browser lists the sealed session, under the cursor: enter
-		// picks it
+		// the browser lists the rehearsals, then the sealed session, which
+		// enter picks
+		step{until: both(shows("Pick a sealed session"), shows(">  rehearsal/")), keys: keyDown},
 		step{until: both(shows("Pick a sealed session"), shows(">* "+filepath.Base(request))), keys: keyEnter},
 		step{until: both(shows("Input sessions"), shows(filepath.Base(request))), keys: keyEnter},
 	)

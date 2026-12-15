@@ -1,0 +1,34 @@
+# The plan of a key ceremony (xpkitui), made from the template
+# "sign": sign the request of another machine.
+# The paths are relative to this file, and every file is in this folder.
+version: 1
+name: sign-l1
+description: Sign l1.csr with the CA of root.pem
+
+# Where the keys are: a crypto configuration, a token configuration, or inmem.
+crypto: crypto.yaml
+
+# The certificate profiles of the CA that signs, as it keeps them.
+ca_config: issuer/ca-config.root.yaml
+
+# A session writes <prefix><id>.pem.
+output:
+  prefix: sign-l1_
+
+options:
+  # no request for a CRL, an OCSP response or a certificate during a session
+  network: false
+
+# A signing session signs the request with the key of its issuer. It makes no key.
+signings:
+  - id: ca
+    # the request, whose key was made on another machine: compare its digest with the one it came with
+    csr: request/l1.csr
+    # a CA that is not made by this plan: its certificate, and the pkcs11: URI of its key
+    issuer:
+      cert: issuer/root.pem
+      key: issuer/root.key
+    # a profile of the CA configuration
+    profile: L1_CA
+    # the issuers follow the certificate in its file, without the root
+    chain: true

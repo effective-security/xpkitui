@@ -123,6 +123,7 @@ func TestProgramCeremonyOnSoftHSM(t *testing.T) {
 
 	store := state.New(filepath.Join(base, state.FileName))
 	store.Select(state.KindPlan, planPath)
+	store.Select(state.KindOutput, plans)
 	require.NoError(t, store.Save())
 
 	for _, stage := range []string{runRehearsal, runRequest, runSigning} {
@@ -182,6 +183,7 @@ func softHSMChild(dir, stage string) int {
 		// the rehearsal, in memory
 		steps = append(openPlan(),
 			step{until: onPlan, keys: "h"},
+			step{until: shows("The folder has no rehearsal"), keys: keyEnter},
 			step{until: shows("h rehearses the plan again"), keys: keyEscape},
 			step{until: both(onPlan, shows("of this plan")), keys: keyCtrlC},
 		)
@@ -210,6 +212,7 @@ func softHSMChild(dir, stage string) int {
 			step{until: onPlan, keys: "s"},
 			step{until: shows("its preflight is next"), keys: "t"},
 			step{until: shows("signing: signs the requests"), keys: "a"},
+			step{until: both(shows("Pick a sealed session"), shows(">  rehearsal/")), keys: keyDown},
 			step{until: both(shows("Pick a sealed session"), shows(">* "+request)), keys: keyEnter},
 			step{until: both(shows("Input sessions"), shows(request)), keys: keyEnter},
 		)

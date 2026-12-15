@@ -28,11 +28,16 @@ const (
 	// TemplateIssuingCA is an issuing CA that a root signs which exists
 	// and is not made by the plan.
 	TemplateIssuingCA Template = "issuing-ca"
-	// TemplateRoot is a root and nothing else.
+	// TemplateRoot is a root and nothing else, with the CA configuration
+	// the root signs with later.
 	TemplateRoot Template = "root"
 	// TemplateRequest is the key and the certificate request of a CA that
-	// somebody else signs: a plan with a request and no signing.
+	// is signed on another machine: a plan with a request and no signing,
+	// and the CA configuration the CA signs with later.
 	TemplateRequest Template = "request"
+	// TemplateSign is the signature of a request from another machine
+	// with a CA that exists: a plan with a signing and no key to make.
+	TemplateSign Template = "sign"
 	// TemplateExample is the example of etc/dev/ceremony as it is, with a
 	// comment on each field: a root and two issuing CAs. Only its names,
 	// where the keys are and the provider of each key are asked.
@@ -66,21 +71,29 @@ const (
 
 // The names of the files a template writes, in the folder of the plan.
 const (
-	// CAConfigFile has the certificate profiles.
-	CAConfigFile = "ca-config.yaml"
+	// CAConfigFile has the certificate profiles of a plan with several
+	// CAs. RootConfigFile and L1ConfigFile have those of one CA: what it
+	// signs, and nothing else.
+	CAConfigFile   = "ca-config.yaml"
+	RootConfigFile = "ca-config.root.yaml"
+	L1ConfigFile   = "ca-config.l1.yaml"
 	// CSRProfileFolder has a CSR profile for each key, called after its
 	// entry.
 	CSRProfileFolder = "csr_profile"
 	// TokenFolder has the copies of the token configurations.
 	TokenFolder = "tokens"
 	// IssuerFolder has the certificate and the key reference of a CA that
-	// is not made by the plan.
+	// is not made by the plan, and the CA configuration it signs with.
 	IssuerFolder = "issuer"
+	// RequestFolder has the request of a CA whose key is made elsewhere.
+	RequestFolder = "request"
 
 	cryptoName = "crypto"
 	yamlExt    = ".yaml"
 	jsonExt    = ".json"
 	bundleID   = "cabundle"
+	// signID is the ID of the signing of TemplateSign.
+	signID = "ca"
 )
 
 // slot is a CA of a template: an entry of the plan it makes.
@@ -118,6 +131,16 @@ type templateSpec struct {
 	// made is what the plan makes of an organization, for its description.
 	made  string
 	slots []slot
+	// config is the file of the CA configuration the template writes;
+	// empty for a plan that has none, or that has the one of a CA that
+	// exists (sign).
+	config string
+	// later are the profiles of the CA configuration that the plan does
+	// not use: of the CAs its CA signs in a ceremony of their own.
+	later []slot
+	// sign says that the plan signs a request from another machine with a
+	// CA that exists. It has no slot: it makes no key.
+	sign bool
 	// bundle are the IDs of the certificates of the CA bundle, in its
 	// order; none for a plan without one.
 	bundle []string
@@ -175,6 +198,7 @@ var specs = []templateSpec{
 			},
 		},
 		bundle: []string{"l2_ca", "l1_ca"},
+		config: CAConfigFile,
 	},
 	{
 		name:        TemplateIssuingCA,
@@ -194,11 +218,12 @@ var specs = []templateSpec{
 			},
 		},
 		bundle: []string{"issuing_ca"},
+		config: CAConfigFile,
 	},
 	{
 		name:        TemplateRoot,
 		title:       "Root only",
-		description: "A root: its key and its self-signed certificate, in one request session",
+		description: "A root: its key and its self-signed certificate, in one request session. Its CA configuration has the profile of a Level 1 CA too, which the root signs in a ceremony of its own",
 		made:        "Root CA",
 		slots: []slot{
 			{
@@ -212,11 +237,20 @@ var specs = []templateSpec{
 				expiry:  expiryRoot,
 			},
 		},
+		config: RootConfigFile,
+		later: []slot{
+			{
+				title:   "Level 1 CA",
+				profile: profileL1,
+				pathLen: 1,
+				expiry:  expiryL1,
+			},
+		},
 	},
 	{
 		name:        TemplateRequest,
 		title:       "Request for an external CA",
-		description: "The key of a CA and its certificate request, for a CA of somebody else to sign: requests and no signing",
+		description: "The key of a CA and its certificate request, for a CA on another machine to sign: requests and no signing. Its CA configuration has the profile of a Level 2 CA, which this CA signs in a ceremony of its own",
 		made:        "Key and certificate request of the CA",
 		slots: []slot{
 			{
@@ -226,6 +260,21 @@ var specs = []templateSpec{
 				size:  sizeCAKey,
 			},
 		},
+		config: L1ConfigFile,
+		later: []slot{
+			{
+				title:   "Level 2 CA",
+				profile: profileL2,
+				pathLen: 0,
+				expiry:  expiryL2,
+			},
+		},
+	},
+	{
+		name:        TemplateSign,
+		title:       "Sign the request of another machine",
+		description: "The certificate of a CA whose key and request were made on another machine, signed by a CA that exists with a profile of its own CA configuration. It makes no key",
+		sign:        true,
 	},
 	{
 		name:        TemplateExample,
@@ -298,6 +347,11 @@ type TemplateInfo struct {
 	// reference of a CA that exists (NewPlanRequest.IssuerCert and
 	// IssuerKey).
 	ExistingIssuer bool
+	// Sign says that it signs a request from another machine: it needs
+	// the request, the CA configuration of the CA that signs and a
+	// profile of it too (NewPlanRequest.CSR, IssuerConfig and Profile),
+	// has no CA in CAs, and asks for no subject (TemplateSign).
+	Sign bool
 	// Example says that the plan is the example as it is: a request
 	// takes its folder, name, description and providers, and the provider
 	// of each CA, and nothing else (TemplateExample).
@@ -311,6 +365,9 @@ func (s *templateSpec) info() TemplateInfo {
 		Title:       s.title,
 		Description: s.description,
 		Example:     s.example,
+		Sign:        s.sign,
+
+		ExistingIssuer: s.sign,
 	}
 	for _, sl := range s.slots {
 		info.CAs = append(info.CAs, TemplateCA{
@@ -392,6 +449,13 @@ type NewPlanRequest struct {
 	// the plan.
 	IssuerCert string
 	IssuerKey  string
+	// CSR is the file of the request a plan of TemplateSign signs,
+	// IssuerConfig the CA configuration of the CA that signs, and Profile
+	// the certificate profile of it the certificate gets. Both files are
+	// copied into the plan. No other template takes them.
+	CSR          string
+	IssuerConfig string
+	Profile      string
 }
 
 // NewPlan returns a request for a plan of a template with what the
@@ -490,6 +554,9 @@ func (r *NewPlanRequest) Validate() error {
 	if spec.example {
 		return r.validateExample(spec)
 	}
+	if spec.sign {
+		return r.validateSign(spec)
+	}
 	for _, text := range []struct {
 		what     string
 		value    string
@@ -520,24 +587,67 @@ func (r *NewPlanRequest) Validate() error {
 		}
 	}
 
+	if err := r.refuseSign(); err != nil {
+		return err
+	}
 	external := slices.ContainsFunc(spec.slots, func(sl slot) bool { return sl.external })
 	switch {
 	case external:
-		if err := checkSource("the certificate of the CA that signs", r.IssuerCert); err != nil {
-			return err
-		}
-		if err := checkSource("the file with the key reference of the CA that signs", r.IssuerKey); err != nil {
-			return err
-		}
-		if filepath.Base(r.IssuerCert) == filepath.Base(r.IssuerKey) {
-			return errors.Errorf("the certificate and the key reference of the CA that signs are both called %q: the plan keeps them in one folder",
-				filepath.Base(r.IssuerCert))
-		}
+		return r.checkIssuer()
 	case r.IssuerCert != "" || r.IssuerKey != "":
 		return errors.Errorf("the template %q has no CA that is not in the plan: it takes no certificate and no key reference of one",
 			string(r.Template))
 	}
 	return nil
+}
+
+// checkIssuer reports the files of the CA that signs that cannot be ones.
+func (r *NewPlanRequest) checkIssuer() error {
+	if err := checkSource("the certificate of the CA that signs", r.IssuerCert); err != nil {
+		return err
+	}
+	if err := checkSource("the file with the key reference of the CA that signs", r.IssuerKey); err != nil {
+		return err
+	}
+	if filepath.Base(r.IssuerCert) == filepath.Base(r.IssuerKey) {
+		return errors.Errorf("the certificate and the key reference of the CA that signs are both called %q: the plan keeps them in one folder",
+			filepath.Base(r.IssuerCert))
+	}
+	return nil
+}
+
+// refuseSign reports an answer that only the template of a signature
+// takes.
+func (r *NewPlanRequest) refuseSign() error {
+	if r.CSR != "" || r.IssuerConfig != "" || r.Profile != "" {
+		return errors.Errorf("the template %q signs no request of another machine: it takes no request, and no CA configuration or profile to sign it with",
+			string(r.Template))
+	}
+	return nil
+}
+
+// validateSign reports a request of the template of a signature that
+// lacks one of its files, or has answers about a key it does not make.
+func (r *NewPlanRequest) validateSign(spec *templateSpec) error {
+	if r.Organization != "" || r.Country != "" || len(r.CAs) != 0 {
+		return errors.Errorf("the template %q makes no key and no subject: they are those of the request it signs", string(spec.name))
+	}
+	if err := checkText("the description", r.Description, false); err != nil {
+		return err
+	}
+	if err := r.checkCrypto(); err != nil {
+		return err
+	}
+	if err := checkSource("the request to sign", r.CSR); err != nil {
+		return err
+	}
+	if err := r.checkIssuer(); err != nil {
+		return err
+	}
+	if err := checkSource("the CA configuration of the CA that signs", r.IssuerConfig); err != nil {
+		return err
+	}
+	return checkText("the certificate profile", r.Profile, true)
 }
 
 // checkCrypto reports where the keys are when it is no place a plan can
@@ -569,6 +679,9 @@ func (r *NewPlanRequest) validateExample(spec *templateSpec) error {
 	case r.IssuerCert != "" || r.IssuerKey != "":
 		return errors.Errorf("the template %q has no CA that is not in the plan: it takes no certificate and no key reference of one",
 			string(r.Template))
+	}
+	if err := r.refuseSign(); err != nil {
+		return err
 	}
 	if err := checkText("the description", r.Description, false); err != nil {
 		return err
@@ -630,6 +743,9 @@ func (r *NewPlanRequest) complete(spec *templateSpec) *NewPlanRequest {
 	if spec.example {
 		// the example has its own description, prefix, subjects and labels
 		return &out
+	}
+	if out.Description == "" && spec.sign {
+		out.Description = fmt.Sprintf("Sign %s with the CA of %s", filepath.Base(out.CSR), filepath.Base(out.IssuerCert))
 	}
 	if out.Description == "" {
 		out.Description = fmt.Sprintf("%s of %s", spec.made, out.Organization)

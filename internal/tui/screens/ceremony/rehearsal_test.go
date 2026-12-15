@@ -19,14 +19,16 @@ import (
 // rehearsalDir is the folder of the rehearsal of the plan the fixture
 // makes.
 func (f *fixture) rehearsalDir() string {
-	return filepath.Join(f.dir, planName, plan.RehearsalFolder)
+	return filepath.Join(f.dir, plan.RehearsalFolder, planName)
 }
 
-// rehearsed returns the workspace after h, with the notices of the
-// rehearsal; the operation runs to its end.
+// rehearsed returns the workspace after h and the confirmation of the
+// folder, with the notices of the rehearsal; the operation runs to its end.
 func (f *fixture) rehearsed(w kit.Workspace) (kit.Workspace, []string) {
 	f.t.Helper()
 	w, texts := f.press(w, "h")
+	require.Equal(f.t, stagePlace, w.(Model).stage, texts)
+	w, texts = f.press(w, "enter")
 	require.Equal(f.t, stageRehearsal, w.(Model).stage, texts)
 	return w, texts
 }
@@ -43,7 +45,7 @@ func TestRehearsal(t *testing.T) {
 	assert.Equal(t, []string{noRehearsal}, texts)
 
 	w, texts = f.rehearsed(w)
-	assert.Equal(t, []string{"Rehearsed the plan: its certificates are in the folder rehearsal next to it."}, texts)
+	assert.Equal(t, []string{rehearsedText}, texts)
 	m := w.(Model)
 	assert.True(t, m.rehearsal.ran)
 	assert.Nil(t, m.rehearsal.earlier)
@@ -167,7 +169,8 @@ func TestRehearsalFails(t *testing.T) {
 	w := f.made()
 
 	// a run that fails: another operation runs
-	w, cmd := w.Update(tuitest.Key("h"))
+	w, _ = f.press(w, "h")
+	w, cmd := w.Update(tuitest.Key("enter"))
 	m := w.(Model)
 	assert.NotEmpty(t, m.busy)
 	assert.Equal(t, []string{"esc"}, helps(m.Keys()))
@@ -183,7 +186,7 @@ func TestRehearsalFails(t *testing.T) {
 	// keys wait, and esc cancels the operation
 	same, none := w.Update(tuitest.Key("v"))
 	assert.Nil(t, none)
-	assert.Equal(t, stagePlan, same.(Model).stage)
+	assert.Equal(t, stagePlace, same.(Model).stage)
 	_, cancel := w.Update(tuitest.Key("esc"))
 	assert.Equal(t, []tea.Msg{kit.CancelOperationMsg{}}, tuitest.Run(cancel))
 
@@ -252,7 +255,7 @@ func TestRehearsalChecksAgain(t *testing.T) {
 	texts, failed := screentest.Notices(msgs)
 	assert.Equal(t, []string{blockedText}, texts, "the open plan has an error")
 	assert.False(t, failed)
-	msg := rehearsalJob{path: gone, now: f.options().Now}.run(t.Context(), 1)
+	msg := rehearsalJob{path: gone, output: f.dir, now: f.options().Now}.run(t.Context(), 1)
 	assert.Error(t, msg.(rehearsedMsg).err)
 	assert.Nil(t, msg.(rehearsedMsg).report)
 }
