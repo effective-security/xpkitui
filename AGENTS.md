@@ -180,7 +180,7 @@ Do not start by grepping the tree.
   gated tests, and its configuration copied into `etc/dev`. It erases the
   token that was there
 - `make start-local-kms`: the local-kms containers of the gated tests, on
-  the ports 14565 and 14566; `make stop-local-kms` removes them
+  the ports 14565 and 24566; `make stop-local-kms` removes them
 - `etc/dev`: the provider configurations of the fixtures, profiles and a
   ceremony plan, which the end-to-end tests run (`etc/dev/README.md`)
 

@@ -1,9 +1,6 @@
-# An example of a ceremony plan: a root CA and two issuing CAs below it,
-# with the root on the SoftHSM token and the issuing CAs in AWS KMS (the
-# local-kms emulator). How to run it is in etc/dev/README.md; the rules of a
-# plan are in Documentation/design/ceremony.md, section 4. Every field has a
-# comment above it. A field this plan does not use is in a comment after the
-# entry it belongs to, as "field: what it does".
+# Bootstrap the development PKI with Root and L1 on kms1 and L2 on kms2.
+# See etc/dev/README.md for the SoftHSM alternative and
+# Documentation/design/ceremony.md, section 4 for the plan format.
 #
 # A plan is a folder: this file, ceremony.yaml, and every file it names,
 # with paths relative to this folder. A ceremony runs the plan in two
@@ -32,7 +29,7 @@ crypto: crypto.yaml
 # The certificate profiles that the roots and the signings name. A plan
 # with requests and no root or signing, for a CA outside it to sign, has
 # none.
-ca_config: ca-config.yaml
+ca_config: ca-config.bootstrap.yaml
 
 # How the files a session writes are named.
 output:
@@ -80,7 +77,7 @@ requests:
     # The label of the key in its provider, as for a root.
     key_label: dev_l1*
   - id: l2
-    provider: AWSKMS/kms1
+    provider: AWSKMS/kms2
     csr_profile: csr/l2_ca.yaml
     key_label: dev_l2*
     # san: replaces the subject alternative names of the CSR profile.

@@ -7,7 +7,7 @@
 # it. The fixtures are apart from those of xpki, so the tests of the two
 # repositories can run on one machine at once without seeing the keys of
 # the other or recreating its containers: `make start-local-kms` runs these
-# containers as the project xpkitui-kms on the ports 14565 and 14566 (xpki
+# containers as the project xpkitui-kms on the ports 14565 and 24566 (xpki
 # has xpki-kms on 14555 and 14556), and `make hsmconfig` makes the token
 # xpkitui_unittest under ~/.xpkitui (xpki has xpki_unittest under ~/.xpki).
 # The provider configurations of etc/dev/crypto name these ports. The
@@ -24,9 +24,9 @@ services:
   kms2:
     image: nsmithuk/local-kms:4.0.0-rc.2
     ports:
-      - "14566:14566" # KMS
+      - "24566:24566" # KMS
     environment:
-      - PORT=14566
+      - PORT=24566
 
   # SoftHSM v2 with the post-quantum algorithms ML-DSA, ML-KEM and SLH-DSA
   # (https://github.com/effective-security/softhsm2pqc). A PKCS#11 module is

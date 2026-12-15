@@ -20,8 +20,7 @@ const (
 	// maxBrowserEntries is the number of entries of a folder that are
 	// listed.
 	maxBrowserEntries = 2000
-	// maxBrowserDescribed is the number of entries whose content is looked
-	// at.
+	// maxBrowserDescribed bounds the content reads in one command.
 	maxBrowserDescribed = 500
 )
 
@@ -62,9 +61,12 @@ type BrowserOptions struct {
 	Dir string
 	// Focus is the name of the entry of Dir to put the cursor on.
 	Focus string
-	// Folders makes the browser pick a folder: the one it is in. It
-	// lists the folders only, as a file cannot be picked.
+	// Folders picks the current folder with s. Files are a read-only
+	// preview, with Wanted files first.
 	Folders bool
+	// ShowAll keeps unrelated files in a general-purpose browser (Home
+	// and Inspect). A file picker normally lists only Wanted files.
+	ShowAll bool
 	// Fixed is a browser that is not left: the first page of a workspace.
 	// The key that closes a browser does nothing in it and is not listed.
 	Fixed bool
@@ -116,8 +118,13 @@ type browserLoadedMsg struct {
 	seq     int
 	dir     string
 	entries []browserEntry
-	// more is the number of entries that were not listed.
-	more int
+	// more counts entries beyond the listing limit. In folder mode
+	// files have a separate limit so they cannot crowd out folders.
+	more       int
+	preview    []browserEntry
+	extraFiles int
+	// continued keeps the current filter while more files are checked.
+	continued bool
 	// focus is the name of the entry to put the cursor on.
 	focus string
 	err   error
@@ -145,12 +152,18 @@ type Browser struct {
 	theme Theme
 	opts  BrowserOptions
 
-	dir     string
-	entries []browserEntry
-	more    int
-	// shown has the indexes of the entries that pass the filter.
-	shown  []int
-	cursor int
+	dir        string
+	entries    []browserEntry
+	more       int
+	preview    []browserEntry
+	extraFiles int
+	// shown and files index the navigation list and the read-only preview.
+	shown       []int
+	files       []int
+	folders     int // number of folders at the start of shown
+	hiddenCount int
+	unchecked   int
+	cursor      int
 
 	filter    string
 	filtering bool
@@ -180,6 +193,7 @@ var (
 	browserInto   = key.NewBinding(key.WithKeys("right"))
 	browserParent = key.NewBinding(key.WithKeys("left", "backspace"), key.WithHelp("left", "parent"))
 	browserFilter = key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter"))
+	browserMore   = key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "check more files"))
 	browserHidden = key.NewBinding(key.WithKeys("."), key.WithHelp(".", "hidden"))
 	browserThis   = key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "pick folder"))
 	browserGo     = key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "go to"))
@@ -223,16 +237,16 @@ func (b Browser) Dir() string {
 
 // load returns the command that lists a folder.
 func (b Browser) load(dir, focus string) tea.Cmd {
-	id, seq, describe, folders := b.opts.ID, b.seq, b.opts.Describe, b.opts.Folders
+	opts, seq := b.opts, b.seq
 	return func() tea.Msg {
-		return listFolder(id, seq, dir, focus, describe, folders)
+		return listFolder(opts, seq, dir, focus)
 	}
 }
 
-// listFolder reads a folder and looks at its entries; with folders, at
-// the folders among them only.
-func listFolder(id string, seq int, dir, focus string, describe func(string) FileInfo, folders bool) browserLoadedMsg {
-	msg := browserLoadedMsg{id: id, seq: seq, focus: focus}
+// listFolder reads the navigation entries and, for a folder picker, a
+// separate preview that never participates in selection.
+func listFolder(opts BrowserOptions, seq int, dir, focus string) browserLoadedMsg {
+	msg := browserLoadedMsg{id: opts.ID, seq: seq, focus: focus}
 	if dir == "" {
 		dir = "."
 	}
@@ -247,42 +261,56 @@ func listFolder(id string, seq int, dir, focus string, describe func(string) Fil
 		msg.err = err
 		return msg
 	}
-	if !folders && len(list) > maxBrowserEntries {
+	if !opts.Folders && len(list) > maxBrowserEntries {
 		// an entry that is not shown is not looked at: a link is not
 		// followed to a mount that may be slow
 		msg.more = len(list) - maxBrowserEntries
 		list = list[:maxBrowserEntries]
 	}
-	entries := make([]browserEntry, 0, min(len(list), maxBrowserEntries))
+	msg.entries = make([]browserEntry, 0, min(len(list), maxBrowserEntries))
 	for _, e := range list {
-		entry := browserEntry{name: e.Name(), dir: e.IsDir()}
-		if e.Type()&os.ModeSymlink != 0 {
-			// a link to a folder is a folder
-			if stat, err := os.Stat(filepath.Join(abs, entry.name)); err == nil {
-				entry.dir = stat.IsDir()
-			}
+		entry := browserEntry{
+			name: e.Name(),
+			dir:  browserDirectory(abs, e),
 		}
-		if folders && !entry.dir {
+		if opts.Folders && !entry.dir {
+			if len(msg.preview) < maxBrowserEntries {
+				msg.preview = append(msg.preview, entry)
+			} else {
+				msg.extraFiles++
+			}
 			continue
 		}
-		if len(entries) == maxBrowserEntries {
+		if len(msg.entries) == maxBrowserEntries {
 			// only with folders: the folders after the limit are counted
 			msg.more++
 			continue
 		}
-		entries = append(entries, entry)
-	}
-	for i, entry := range entries {
-		path := filepath.Join(abs, entry.name)
-		switch {
-		case describe == nil:
-			entry.info.Wanted = !entry.dir
-			entry.described = true
-		case i < maxBrowserDescribed:
-			entry.info = describe(path)
-			entry.described = true
-		}
 		msg.entries = append(msg.entries, entry)
+	}
+	if opts.Folders {
+		// An output folder needs only names. A profile folder also
+		// identifies the profiles and puts them before other files.
+		if opts.Describe != nil {
+			describeBatch(abs, msg.preview, "", opts.Describe)
+		}
+		slices.SortStableFunc(msg.preview, func(a, b browserEntry) int {
+			if a.info.Wanted != b.info.Wanted {
+				if a.info.Wanted {
+					return -1
+				}
+				return 1
+			}
+			return strings.Compare(strings.ToLower(a.name), strings.ToLower(b.name))
+		})
+	} else if opts.Describe != nil {
+		describeBatch(abs, msg.entries, focus, opts.Describe)
+	}
+	if opts.Describe == nil || opts.Folders {
+		for i := range msg.entries {
+			msg.entries[i].described = true
+			msg.entries[i].info.Wanted = !msg.entries[i].dir
+		}
 	}
 	slices.SortStableFunc(msg.entries, func(a, b browserEntry) int {
 		if a.dir != b.dir {
@@ -296,6 +324,42 @@ func listFolder(id string, seq int, dir, focus string, describe func(string) Fil
 	return msg
 }
 
+// browserDirectory follows links to folders without statting ordinary files.
+func browserDirectory(dir string, e os.DirEntry) bool {
+	if e.Type()&os.ModeSymlink == 0 {
+		return e.IsDir()
+	}
+	stat, err := os.Stat(filepath.Join(dir, e.Name()))
+	return err == nil && stat.IsDir()
+}
+
+// describeBatch checks a bounded number of entries. A remembered or
+// explicitly typed file gets priority even at the end of a large folder.
+func describeBatch(dir string, entries []browserEntry, focus string, describe func(string) FileInfo) {
+	left := maxBrowserDescribed
+	check := func(e *browserEntry) {
+		e.info = describe(filepath.Join(dir, e.name))
+		e.described = true
+		left--
+	}
+	if focus != "" {
+		for i := range entries {
+			if entries[i].name == focus {
+				check(&entries[i])
+				break
+			}
+		}
+	}
+	for i := range entries {
+		if left == 0 {
+			break
+		}
+		if !entries[i].described {
+			check(&entries[i])
+		}
+	}
+}
+
 // Update handles a message.
 func (b Browser) Update(msg tea.Msg) (Browser, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -305,11 +369,17 @@ func (b Browser) Update(msg tea.Msg) (Browser, tea.Cmd) {
 		}
 		b.loading, b.going = false, false
 		b.dir, b.entries, b.more = msg.dir, msg.entries, msg.more
+		b.preview, b.extraFiles = msg.preview, msg.extraFiles
 		b.err = ""
 		if msg.err != nil {
 			b.err = msg.err.Error()
 		}
-		b.filter, b.filtering = "", false
+		if !msg.continued {
+			b.filter, b.filtering = "", false
+		}
+		if !b.opts.Folders && strings.HasPrefix(msg.focus, ".") {
+			b.hidden = true
+		}
 		b.refresh(msg.focus)
 		return b, nil
 
@@ -412,12 +482,12 @@ func (b Browser) updateGo(msg tea.KeyPressMsg) (Browser, tea.Cmd) {
 		}
 		b.seq++
 		b.loading = true
-		id, seq, dir, describe, folders := b.opts.ID, b.seq, b.dir, b.opts.Describe, b.opts.Folders
-		return b, func() tea.Msg { return goTo(id, seq, dir, typed, describe, folders) }
+		opts, seq, dir := b.opts, b.seq, b.dir
+		return b, func() tea.Msg { return goTo(opts, seq, dir, typed) }
 	case key.Matches(msg, browserGoComplete):
-		id, dir, typed, folders := b.opts.ID, b.dir, b.path.Value(), b.opts.Folders
+		opts, dir, typed := b.opts, b.dir, b.path.Value()
 		return b, func() tea.Msg {
-			return browserCompletedMsg{id: id, typed: typed, value: completePath(dir, typed, folders)}
+			return browserCompletedMsg{id: opts.ID, typed: typed, value: completePath(dir, typed, opts)}
 		}
 	}
 	return b.typed(msg)
@@ -441,22 +511,30 @@ func resolvePath(dir, typed string) string {
 
 // goTo lists the folder that was typed, or the folder of the file that was
 // typed, with the cursor on the file.
-func goTo(id string, seq int, dir, typed string, describe func(string) FileInfo, folders bool) tea.Msg {
+func goTo(opts BrowserOptions, seq int, dir, typed string) tea.Msg {
 	path := resolvePath(dir, typed)
 	stat, err := os.Stat(path)
 	switch {
 	case err != nil:
-		return browserGoFailedMsg{id: id, seq: seq, text: "There is no such file or folder: " + typed}
+		return browserGoFailedMsg{id: opts.ID, seq: seq, text: "There is no such file or folder: " + typed}
 	case stat.IsDir():
-		return listFolder(id, seq, path, "", describe, folders)
+		return listFolder(opts, seq, path, "")
 	}
-	return listFolder(id, seq, filepath.Dir(path), filepath.Base(path), describe, folders)
+	msg := listFolder(opts, seq, filepath.Dir(path), filepath.Base(path))
+	if !opts.Folders && !opts.ShowAll && msg.err == nil {
+		if !slices.ContainsFunc(msg.entries, func(e browserEntry) bool {
+			return e.name == msg.focus && e.info.Wanted
+		}) {
+			return browserGoFailedMsg{id: opts.ID, seq: seq, text: "That file is not available in this picker."}
+		}
+	}
+	return msg
 }
 
 // completePath completes the last name of a location that is being typed,
 // as far as the entries of its folder agree. A folder that is the only
 // match gets its separator. What cannot be completed comes back unchanged.
-func completePath(dir, typed string, folders bool) string {
+func completePath(dir, typed string, opts BrowserOptions) string {
 	sep := string(filepath.Separator)
 	head, name := typed, ""
 	if i := strings.LastIndex(typed, sep); i >= 0 {
@@ -476,17 +554,22 @@ func completePath(dir, typed string, folders bool) string {
 		return typed
 	}
 	var matches []string
+	checked := 0
 	for _, e := range list {
 		if !strings.HasPrefix(e.Name(), name) || name == "" && strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		if folders && !e.IsDir() {
-			// the type of the entry says it is not a folder, but for a
-			// link, which is a folder when its target is one
-			if e.Type()&os.ModeSymlink == 0 {
+		switch {
+		case opts.Folders:
+			if !browserDirectory(folder, e) {
 				continue
 			}
-			if stat, err := os.Stat(filepath.Join(folder, e.Name())); err != nil || !stat.IsDir() {
+		case !opts.ShowAll && opts.Describe != nil && !browserDirectory(folder, e):
+			if checked == maxBrowserDescribed {
+				return typed // too many candidates to complete safely
+			}
+			checked++
+			if !opts.Describe(filepath.Join(folder, e.Name())).Wanted {
 				continue
 			}
 		}
@@ -560,6 +643,22 @@ func (b Browser) updateKey(msg tea.KeyPressMsg) (Browser, tea.Cmd) {
 		b.filtering = true
 	case key.Matches(msg, browserGo):
 		return b.startGo()
+	case key.Matches(msg, browserMore) && b.unchecked > 0:
+		b.seq++
+		b.loading = true
+		return b, func() tea.Msg {
+			entries := slices.Clone(b.entries)
+			describeBatch(b.dir, entries, "", b.opts.Describe)
+			return browserLoadedMsg{
+				id:        b.opts.ID,
+				seq:       b.seq,
+				dir:       b.dir,
+				entries:   entries,
+				more:      b.more,
+				focus:     b.selectedName(),
+				continued: true,
+			}
+		}
 	case key.Matches(msg, browserHidden):
 		b.hidden = !b.hidden
 		b.refresh(b.selectedName())
@@ -569,7 +668,7 @@ func (b Browser) updateKey(msg tea.KeyPressMsg) (Browser, tea.Cmd) {
 			return b, nil
 		}
 		return b.open(parent, filepath.Base(b.dir))
-	case key.Matches(msg, browserThis) && b.opts.Folders:
+	case key.Matches(msg, browserThis) && b.opts.Folders && b.err == "":
 		return b, b.pick(b.dir, FileInfo{Wanted: true})
 	case key.Matches(msg, browserInto):
 		if e, ok := b.selected(); ok && e.dir {
@@ -599,8 +698,6 @@ func (b Browser) enter(e browserEntry) (Browser, tea.Cmd) {
 		return b, b.pick(path, e.info)
 	case e.dir:
 		return b.open(path, "")
-	case b.opts.Folders:
-		b.hint = "A folder is asked for: open it and press s."
 	default:
 		b.hint = "This file is not what is asked for. The entries with * are."
 	}
@@ -623,21 +720,38 @@ func (b Browser) pick(path string, info FileInfo) tea.Cmd {
 // entry with the given name, or on the first one.
 func (b *Browser) refresh(focus string) {
 	filter := strings.ToLower(b.filter)
-	shown := make([]int, 0, len(b.entries))
-	cursor := 0
-	for i, e := range b.entries {
-		if !b.hidden && strings.HasPrefix(e.name, ".") {
-			continue
+	b.hiddenCount, b.unchecked, b.folders, b.cursor = 0, 0, 0, 0
+	visible := func(name string) bool {
+		if !b.hidden && strings.HasPrefix(name, ".") {
+			b.hiddenCount++
+			return false
 		}
-		if filter != "" && !strings.Contains(strings.ToLower(e.name), filter) {
-			continue
-		}
-		if e.name == focus && focus != "" {
-			cursor = len(shown)
-		}
-		shown = append(shown, i)
+		return filter == "" || strings.Contains(strings.ToLower(name), filter)
 	}
-	b.shown, b.cursor = shown, cursor
+	b.shown, b.files = nil, nil
+	for i, e := range b.entries {
+		if !b.opts.Folders && !b.opts.ShowAll && !e.described {
+			b.unchecked++
+		}
+		if !e.dir && !b.opts.ShowAll && !e.info.Wanted {
+			continue
+		}
+		if !visible(e.name) {
+			continue
+		}
+		if e.dir {
+			b.folders++
+		}
+		if e.name == focus {
+			b.cursor = len(b.shown)
+		}
+		b.shown = append(b.shown, i)
+	}
+	for i, e := range b.preview {
+		if visible(e.name) {
+			b.files = append(b.files, i)
+		}
+	}
 }
 
 func (b Browser) selected() (browserEntry, bool) {
@@ -676,6 +790,9 @@ func (b Browser) Keys() []key.Binding {
 	if b.opts.Folders {
 		keys = []key.Binding{browserThis, browserGo, browserEnter}
 	}
+	if b.unchecked > 0 {
+		keys = append(keys, browserMore)
+	}
 	if !b.opts.Fixed {
 		keys = append(keys, browserClose)
 	}
@@ -690,6 +807,9 @@ func (b Browser) Typing() bool {
 
 // View draws the browser into the given size.
 func (b Browser) View(width, height int) string {
+	if height <= 0 || width <= 0 {
+		return ""
+	}
 	lines := make([]string, 0, height)
 	lines = append(lines, " "+b.theme.Title.Render(SanitizeLine(b.opts.Title)))
 
@@ -707,17 +827,84 @@ func (b Browser) View(width, height int) string {
 	}
 	lines = append(lines, folder, "")
 
-	rows := max(height-browserHeadLines-1, 1)
-	top := max(min(b.cursor-rows/2, len(b.shown)-rows), 0)
+	rows := max(height-browserHeadLines-1, 0)
 	nameWidth := min(max((width-browserKindWidth-6)/2, browserMinNameWidth), browserMaxNameWidth)
-	for i := top; i < len(b.shown) && i < top+rows; i++ {
-		lines = append(lines, b.row(b.entries[b.shown[i]], i == b.cursor, nameWidth, width))
+	if b.opts.ShowAll && !b.opts.Folders || rows < 4 {
+		lines = b.navigation(lines, 0, len(b.shown), rows, nameWidth, width)
+	} else if !b.loading && b.err == "" {
+		lines = b.sections(lines, rows, nameWidth, width)
 	}
-	for len(lines) < browserHeadLines+rows {
+	for len(lines) < height-1 {
 		lines = append(lines, "")
 	}
 	lines = append(lines, " "+b.status())
+	lines = lines[:height]
+	for i, line := range lines {
+		lines[i] = ansi.Truncate(line, width, CutMark)
+	}
 	return strings.Join(lines, "\n")
+}
+
+// sections keeps both lists visible, giving unused space to the longer
+// one. The cursor crosses the boundary only when files can be picked.
+func (b Browser) sections(lines []string, rows, nameWidth, width int) []string {
+	files := len(b.shown) - b.folders
+	if b.opts.Folders {
+		files = len(b.files)
+	}
+	if b.folders == 0 && files == 0 {
+		switch {
+		case b.filter != "":
+			return append(lines, " No matching names")
+		case b.opts.Folders && b.hiddenCount == 0:
+			return append(lines, " Empty folder")
+		case b.opts.Folders:
+			return append(lines, " Only hidden entries. Press . to show them.")
+		default:
+			return append(lines, " No matching files")
+		}
+	}
+	available := rows - 2 // section headings
+	if files == 0 && b.opts.Folders {
+		available++
+	}
+	folderRows := min(b.folders, max(available/2, available-files))
+	if b.folders > 0 {
+		lines = append(lines, " "+b.theme.Label.Render(fmt.Sprintf("Folders (%d)", b.folders)))
+		lines = b.navigation(lines, 0, b.folders, folderRows, nameWidth, width)
+	} else {
+		available++
+	}
+	if files == 0 && b.opts.Folders {
+		return lines
+	}
+	fileRows := available - folderRows
+	title := fmt.Sprintf("Files (%d)", files)
+	if b.opts.Folders {
+		if files > fileRows {
+			title = fmt.Sprintf("Files (%d of %d)", fileRows, files)
+		}
+		title += "  preview only"
+	}
+	lines = append(lines, " "+b.theme.Label.Render(title))
+	if !b.opts.Folders {
+		return b.navigation(lines, b.folders, files, fileRows, nameWidth, width)
+	}
+	for _, index := range b.files[:min(fileRows, files)] {
+		e := b.preview[index]
+		e.info.Wanted = false
+		lines = append(lines, b.row(e, false, nameWidth, width))
+	}
+	return lines
+}
+
+// navigation draws a window of selectable rows around the cursor.
+func (b Browser) navigation(lines []string, start, count, rows, nameWidth, width int) []string {
+	top := max(start, min(b.cursor-rows/2, start+count-rows))
+	for i := top; i < min(start+count, top+rows); i++ {
+		lines = append(lines, b.row(b.entries[b.shown[i]], i == b.cursor, nameWidth, width))
+	}
+	return lines
 }
 
 // row draws an entry: the cursor, the mark of an entry that can be picked,
@@ -734,8 +921,11 @@ func (b Browser) row(e browserEntry, selected bool, nameWidth, width int) string
 	if e.dir {
 		name += "/"
 	}
+	if b.opts.Folders && e.info.Kind == "" && e.info.Summary == "" {
+		nameWidth = max(width-5, 1)
+	}
 	name = fit(ansi.Truncate(name, nameWidth, CutMark), nameWidth)
-	kind := fit(ansi.Truncate(e.info.Kind, browserKindWidth, ""), browserKindWidth)
+	kind := fit(ansi.Truncate(SanitizeLine(e.info.Kind), browserKindWidth, ""), browserKindWidth)
 	room := max(width-4-nameWidth-1-browserKindWidth-2, 0)
 	summary := ansi.Truncate(SanitizeLine(e.info.Summary), room, CutMark)
 
@@ -765,35 +955,38 @@ func (b Browser) status() string {
 	case b.err != "":
 		return b.theme.Error.Render(SanitizeLine(b.err))
 	}
-	hidden := 0
-	if !b.hidden {
-		hidden = b.hiddenCount()
-	}
-	visible := len(b.entries) - hidden
 	var status string
 	switch {
-	case b.filter != "":
-		status = fmt.Sprintf("%d of %d entries", len(b.shown), visible)
-	case visible == 1:
+	case b.opts.Folders:
+		status = fmt.Sprintf("%s, %s", entryCount(len(b.entries)+b.more, "folder"), entryCount(len(b.preview)+b.extraFiles, "file"))
+		if b.filter != "" {
+			status += " total"
+		}
+	case b.unchecked > 0:
+		status = fmt.Sprintf("%d unchecked, m to check more", b.unchecked)
+	case b.filter != "" && b.opts.ShowAll:
+		status = fmt.Sprintf("%d of %d entries", len(b.shown), len(b.entries)-b.hiddenCount)
+	case len(b.shown) == 1:
 		status = "1 entry"
 	default:
-		status = fmt.Sprintf("%d entries", visible)
+		status = fmt.Sprintf("%d entries", len(b.shown))
 	}
-	if hidden > 0 {
-		status += fmt.Sprintf(", %d hidden", hidden)
+	if b.hiddenCount > 0 {
+		if b.opts.Folders {
+			status += fmt.Sprintf(" (%d hidden)", b.hiddenCount)
+		} else {
+			status += fmt.Sprintf(", %d hidden", b.hiddenCount)
+		}
 	}
-	if b.more > 0 {
-		status += fmt.Sprintf(", %d more are not listed", b.more)
+	if n := b.more + b.extraFiles; n > 0 {
+		status += fmt.Sprintf(", %d more are not listed", n)
 	}
 	return b.theme.Muted.Render(status)
 }
 
-func (b Browser) hiddenCount() int {
-	n := 0
-	for _, e := range b.entries {
-		if strings.HasPrefix(e.name, ".") {
-			n++
-		}
+func entryCount(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
 	}
-	return n
+	return fmt.Sprintf("%d %ss", n, noun)
 }

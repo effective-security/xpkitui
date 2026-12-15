@@ -36,7 +36,7 @@ const (
 	// docker-compose.yml (make start-local-kms), and LocalKMS2 that of the
 	// second. They are not the ports of the emulators of xpki.
 	LocalKMS  = "localhost:14565"
-	LocalKMS2 = "localhost:14566"
+	LocalKMS2 = "localhost:24566"
 	// LocalKMSName names the emulator in the message of a test that
 	// RequireTCP skips or fails.
 	LocalKMSName = "local-kms"

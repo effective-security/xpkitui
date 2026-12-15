@@ -336,6 +336,7 @@ func (m Model) browse(dir string) (Model, tea.Cmd) {
 		Title:    "Look at a certificate, a request, a CRL or an OCSP response",
 		Dir:      dir,
 		Fixed:    true,
+		ShowAll:  true,
 		Describe: describer(inspected...),
 	})
 	m.started = true

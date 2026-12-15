@@ -57,8 +57,9 @@ xpkitui <folder>   # every file is picked from this folder first
 ```
 
 Home remembers your selections. Use the arrows and `enter` to pick a file
-or folder. Press a workspace number to go there directly, even if the tab
-is off screen. Use `tab` and `shift+tab` to move between workspaces,
+or open a folder. Press `s` to pick the current folder. Press a workspace
+number to go there directly, even if the tab is off screen. Use
+`tab` and `shift+tab` to move between workspaces,
 `?` for shortcuts (`f1` while typing), and `ctrl+c` to quit. Shortcuts
 are underlined and use the terminal's yellow unless color is disabled
 (for example, by `NO_COLOR`).
@@ -107,10 +108,9 @@ Ceremony, Logs and About.
   resumed, a step that failed is tried again or the session aborted.
   `xpkitui ceremony verify` checks sealed sessions, without a screen.
 - Home shows the files in use: crypto configuration, CA configuration, CSR
-  profile folder, ceremony plan, output folder. Each is picked in a file
-  browser that says what every file is by its content (configuration,
-  profile, plan, certificate, request, CRL, OCSP response, key) and marks
-  the ones that fit.
+  profile folder, ceremony plan, output folder. File pickers list folders
+  and matching files. Folder pickers show a read-only preview of files
+  and counts that include hidden entries. Use `o` to browse all files.
 - With `xpkitui <folder>` every picker starts in that folder. In a picker,
   `g` takes a typed or pasted location.
 - What was picked is remembered in the state file and shown at the next
@@ -213,7 +213,7 @@ tests of both can run on one machine.
 
 ```sh
 make hsmconfig        # SoftHSM with a new token under ~/.xpkitui
-make start-local-kms  # the local-kms containers, on the ports 14565 and 14566
+make start-local-kms  # the local-kms containers, on the ports 14565 and 24566
 make stop-local-kms   # removes them
 ```
 
@@ -271,6 +271,7 @@ is opened by several keys. `?` lists the keys of the screen.
 | Browser    | `left`, `backspace`               | Parent folder                                                                                               |
 | Browser    | `g`                               | Go to: type or paste a location; `tab` completes                                                            |
 | Browser    | `/`                               | Filter by name                                                                                              |
+| Browser    | `m`                               | Check more entries when a file picker reports unchecked entries                                             |
 | Browser    | `.`                               | Show hidden files                                                                                           |
 | Browser    | `s`                               | Pick this folder, when a folder is asked for                                                                |
 | Browser    | `esc`                             | Close                                                                                                       |

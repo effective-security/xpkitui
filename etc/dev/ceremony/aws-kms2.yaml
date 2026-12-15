@@ -1,0 +1,7 @@
+# AWS KMS on the second local-kms emulator of docker-compose.yml
+# (make start-local-kms, the project xpkitui-kms). The emulator does not
+# check the credentials, but the SDK asks for some: set AWS_ACCESS_KEY_ID
+# and AWS_SECRET_ACCESS_KEY to any value (etc/dev/README.md).
+manufacturer: AWSKMS
+model: kms2
+attributes: Endpoint=http://localhost:24566,Region=us-west-2

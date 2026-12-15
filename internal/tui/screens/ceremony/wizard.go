@@ -467,7 +467,7 @@ func (m Model) exampleProviders(info plan.TemplateInfo, defaults *plan.NewPlanRe
 		}
 		if i == 0 {
 			field.Hint = "default, or a provider of the configuration: its manufacturer, or manufacturer/model. " +
-				"Keys in memory have default only. On the fixtures of xpkitui the CAs below the root are in AWSKMS/kms1."
+				"Use default for in-memory keys. The development plan uses AWSKMS/kms1 for Root and L1, AWSKMS/kms2 for L2."
 		}
 		fields = append(fields, field)
 	}

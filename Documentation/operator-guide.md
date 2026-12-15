@@ -70,7 +70,11 @@ The footer lists the keys of the page; `?` lists all of them.
   that is chosen, and starts at "No": `down` shows and chooses "Yes".
 - **The browser** lists a folder. `enter` opens a folder or picks the entry
   marked `*`, `left` goes to the parent, and `g` takes a typed location:
-  `ctrl+u` erases the one it starts with.
+  `ctrl+u` erases the one it starts with. File pickers list only matching
+  files. If the status shows unchecked entries, `m` checks more. When
+  picking the current folder, open it and check the path, file preview
+  and counts before pressing `s`. Use `.` to see hidden names and `/` to
+  narrow the lists. The preview files cannot be selected.
 - **A page longer than the screen** moves with `up` and `down`, `pgup`
   and `pgdown`: the review of a step, with the certificate of a root in
   full, the result of a step and a preflight are often longer than 24

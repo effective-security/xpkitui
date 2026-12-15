@@ -48,6 +48,7 @@ var selections = []selection{
 		kind:   state.KindCSRProfile,
 		name:   "CSR profile folder",
 		ask:    "Pick the folder with the CSR profiles",
+		wanted: []filekind.Kind{filekind.CSRProfile},
 		folder: true,
 	},
 	{
@@ -177,6 +178,7 @@ func (m Model) Look(dir, focus string) Model {
 		Title:    lookTitle,
 		Dir:      dir,
 		Focus:    focus,
+		ShowAll:  true,
 		Describe: describer(slices.Collect(maps.Keys(lookKinds))),
 	})
 	m.browsing, m.picking = true, lookAt
@@ -359,14 +361,17 @@ func (m Model) browse() (kit.Workspace, tea.Cmd) {
 	if current := m.store.Selected(s.kind); current != "" && filepath.Dir(current) == dir {
 		focus = filepath.Base(current)
 	}
-	m.browser = kit.NewBrowser(m.theme, kit.BrowserOptions{
-		ID:       browserID,
-		Title:    s.ask,
-		Dir:      dir,
-		Focus:    focus,
-		Folders:  s.folder,
-		Describe: describer(s.wanted),
-	})
+	opts := kit.BrowserOptions{
+		ID:      browserID,
+		Title:   s.ask,
+		Dir:     dir,
+		Focus:   focus,
+		Folders: s.folder,
+	}
+	if len(s.wanted) > 0 {
+		opts.Describe = describer(s.wanted)
+	}
+	m.browser = kit.NewBrowser(m.theme, opts)
 	m.browsing = true
 	return m, m.browser.Init()
 }

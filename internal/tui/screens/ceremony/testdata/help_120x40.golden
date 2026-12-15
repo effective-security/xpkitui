@@ -19,7 +19,7 @@
      The providers of the keys: a crypto configuration (crypto.yaml names the default provider and the others) or the
      configuration of one token. "inmem" is the provider that keeps its keys in memory, for a test: each key is then
      written in plain to its file.
- ca_config  ca-config.yaml
+ ca_config  ca-config.bootstrap.yaml
      The certificate profiles that the roots and the signings name. A plan with requests and no root or signing, for a
      CA outside it to sign, has none.
  output

@@ -14,9 +14,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -290,6 +292,14 @@ func certText(crt *x509.Certificate) string {
 	return text.String()
 }
 
+// print.Certificate computes these two durations from time.Now on every
+// call. Keep both absolute dates and the rest of the text in the comparison.
+var relativeTime = regexp.MustCompile("(?m)^(Issued: .+ \\(|Expires: .+ \\(in )-?[0-9hms]+( ago\\)|\\))$")
+
+func stableCertText(text string) string {
+	return relativeTime.ReplaceAllString(text, "$1...$2")
+}
+
 // previewed returns the certificate of a review.
 func previewed(t *testing.T, preview CertPreview) *x509.Certificate {
 	t.Helper()
@@ -297,8 +307,22 @@ func previewed(t *testing.T, preview CertPreview) *x509.Certificate {
 	require.NoError(t, err)
 	// the three forms of the preview are one certificate
 	assert.Equal(t, certInfo(crt), preview.Certificate)
-	assert.Equal(t, certText(crt), preview.Text)
+	assert.Equal(t, stableCertText(certText(crt)), stableCertText(preview.Text))
 	return crt
+}
+
+// TestPreviewAcrossMinute checks a preview read after the relative times
+// in the library's certificate text have changed.
+func TestPreviewAcrossMinute(t *testing.T) {
+	t.Parallel()
+	r := live(one{p: newHSM()})
+	crt := certificate(t, root(t, r, t.TempDir())+ExtCertificate)
+	synctest.Test(t, func(t *testing.T) {
+		preview := previewOf(crt)
+		time.Sleep(time.Minute)
+		require.NotEqual(t, preview.Text, certText(crt))
+		previewed(t, preview)
+	})
 }
 
 // agrees asserts that a certificate is the one its review showed, the

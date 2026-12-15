@@ -1,19 +1,22 @@
 # The development PKI
 
-Examples of every file `xpkitui` takes, for a PKI of three CAs: a root and
-two issuing CAs below it, with server and client certificates below the
-second. The end-to-end tests run them (`internal/ceremony/dev_test.go`),
-so they stay valid: `TestDevFiles` checks the profiles, the copies and the
-ports, and `TestDevCeremony*` runs the ceremony plan.
+The bootstrap ceremony creates three ML-DSA CA keys. Root (65) signs L1
+(44), and L1 signs L2 (44). After bootstrap, L2 can issue certificates for
+servers, clients and peers without access to the Root or L1 keys.
 
-| Folder      | What                                                                                                                                                                              |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `crypto/`   | The providers of the fixtures of `docker-compose.yml`: `aws-kms1.yaml` and `aws-kms2.yaml` (the two local-kms emulators), `softhsm.json` (the token), and `crypto.yaml` with all three |
-| `certs/`    | `ca-config.yaml`, the certificate profiles (`ROOT`, `L1_CA`, `L2_CA`, `server`, `client`, `peer`), and the CSR profiles of each certificate in `csr_profile/`                         |
-| `ceremony/` | A ceremony plan, `ceremony.yaml`, with a comment on each field, and the files it names: the root on the token, the issuing CAs in the first emulator                                 |
+| Key | Provider | Local endpoint |
+| --- | --- | --- |
+| Root and L1 | `AWSKMS/kms1` (default) | `http://localhost:14565` |
+| L2 | `AWSKMS/kms2` | `http://localhost:24566` |
 
-Each key of a CA is ML-DSA (65 for the root, 44 below it), which SoftHSM
-and the emulator both have; the server and the client are ECDSA P-256.
+- `ceremony/` contains the plan, the two KMS configurations, the three CA
+  requests in `csr/` and `ca-config.bootstrap.yaml` with profiles `ROOT`,
+  `L1_CA` and `L2_CA`.
+- `certs/` contains `ca-config.l2.yaml` and the corresponding ECDSA P-256
+  requests in `csr_profile/` for `server`, `client` and `peer`.
+- `crypto/` contains the two individual KMS configurations and a combined
+  `crypto.yaml` that also opens the optional SoftHSM token as the default.
+  The ceremony has its own `crypto.yaml` and requires only the two emulators.
 
 ## The fixtures
 
@@ -23,7 +26,7 @@ repositories can run on one machine.
 
 ```sh
 make hsmconfig        # a new token, xpkitui_unittest, under ~/.xpkitui
-make start-local-kms  # the emulators: localhost:14565 and localhost:14566
+make start-local-kms  # the emulators: localhost:14565 and localhost:24566
 make stop-local-kms   # removes the emulators, and their keys with them
 ```
 
@@ -42,12 +45,17 @@ empty. They do not check the credentials, but the SDK of AWS asks for some.
 XPKI_INTEGRATION=required make test
 ```
 
-With `XPKI_INTEGRATION=required` a test whose fixture is missing fails;
-without it, it is skipped. `TestDevCeremonyOnSoftHSMAndKMS` runs the plan
-of `ceremony/` on both fixtures, rehearsed, and verifies its sessions with
-every key read back; `TestDevCeremonyInMemory` runs it with every key in
-memory and needs no fixture. Their keys have a label of the run and are
-destroyed at its end.
+A missing fixture skips the affected test unless `XPKI_INTEGRATION=required`.
+Each run rehearses the plan, completes both sessions and verifies their
+evidence. The fixture tests check the provider of each key, scan outputs
+for secrets and remove the keys with the run's unique prefix.
+
+| Test | Root | L1 | L2 |
+| --- | --- | --- | --- |
+| `TestDevCeremonyOnKMS` | kms1 | kms1 | kms2 |
+| `TestDevCeremonyOnSoftHSM` | SoftHSM | SoftHSM | SoftHSM |
+| `TestDevCeremonyOnSoftHSMAndKMS` | SoftHSM | kms1 | kms2 |
+| `TestDevCeremonyInMemory` | in memory | in memory | in memory |
 
 ## In the program
 
@@ -74,10 +82,11 @@ To use all three providers, start the emulators and follow these steps.
   provider, `g` generates a key.
 - **CSR Profiles** (`5`): open a file of `certs/` to see its findings and
   its fields, and `p` to preview the certificate it makes.
-- **Sign** (`6`): Issue with `certs/csr_profile/root.yaml` and the profile
-  `ROOT` makes a root; New request with `l1_ca.yaml`, then Sign a request
-  with the root and `L1_CA`, makes the first CA; and so on down to a
-  server. Sign opens no action until a provider is open.
+- **Sign** (`6`) can issue end-entity certificates after bootstrap.
+  Open `crypto/aws-kms2.yaml` in Providers, then use the L2 certificate
+  and key reference from the ceremony, `certs/ca-config.l2.yaml` and the
+  matching CSR and certificate profile, for example
+  `certs/csr_profile/server.yaml` and `server`.
 
 ## The ceremony plan
 
@@ -86,8 +95,7 @@ a plan are in
 [Documentation/design/ceremony.md](../../Documentation/design/ceremony.md),
 section 4. A plan is a folder: copy `ceremony/` to make another, and change
 its names, its profiles and its providers. Every file it names is in the
-folder, the configuration of the token too, since a session copies the
-folder into its evidence.
+folder because a session copies the folder into its evidence.
 
 The program carries the plan, its CA configuration and its CSR profiles
 (`internal/ceremony/example`, which `TestExampleFiles` keeps the same as
@@ -98,22 +106,30 @@ the Ceremony workspace shows the comment of each field.
 
 The Ceremony workspace (`7`) checks, rehearses and runs a plan. A
 rehearsal is written next to the plan, and a session in the folder above
-it by default, so copy the plan out of the checkout first, with the
-configuration of the token that `make hsmconfig` put in it:
+it by default. Copy the plan out of the checkout first.
 
 ```sh
 cp -r etc/dev/ceremony /tmp/dev-ca
 bin/xpkitui /tmp
 ```
 
-With the variables of "In the program" above, and the fixtures started:
+For the default plan, start both emulators and set the AWS variables
+above. Keep both running through verification. Stopping the emulators
+discards their keys.
+
+To use **SoftHSM only**, start with a fresh copy that includes the generated
+`softhsm.json`. Set `crypto: softhsm.json` in the copy of `ceremony.yaml`
+and change both request providers to `default`. Confirm the module before
+opening the session. For verification use `--crypto <plan>/softhsm.json`.
+
+For either layout, follow these steps.
 
 - **Ceremony** (`7`): `o` and pick `dev-ca/ceremony.yaml`. The page shows
   the plan, its entries and its findings; `enter` on an entry opens its
   CSR profile in CSR Profiles.
 - `h` rehearses the whole plan in memory; `enter` on a step opens its
   certificate in Inspect, `esc` goes back.
-- `s` starts a request session: `enter`, confirm the module, then the
+- `s` starts a request session: `enter`, then the
   preflight (the operator, the witnesses, the time). `enter` reviews each
   step, and the word `approve` runs it. When every step is done, `enter`
   shows what the close checks and `enter` again closes and seals the

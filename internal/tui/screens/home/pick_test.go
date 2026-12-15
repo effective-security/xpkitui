@@ -127,16 +127,11 @@ func TestPickFile(t *testing.T) {
 	assert.Contains(t, text, "Pick a crypto configuration, or the configuration of one token")
 	assert.Contains(t, text, "* crypto.yaml")
 	assert.Contains(t, text, "* softhsm.yaml")
-	assert.Contains(t, text, "  ca-config.yaml")
+	assert.NotContains(t, text, "ca-config.yaml")
 	assert.NotContains(t, text, "4321-the-pin", "the PIN of a token configuration is not shown")
 	assert.Equal(t, "enter open or pick, g go to, esc close, left parent, / filter, . hidden, up/down move", footer(m))
 
-	// a CA configuration is not a crypto configuration
 	m = press(t, m, "down", "down", "enter")
-	assert.Contains(t, screen(m, dir), "This file is not what is asked for.")
-	assert.Empty(t, store.Selected(state.KindCrypto))
-
-	m = press(t, m, "down", "enter")
 	picked := filepath.Join(dir, "crypto.yaml")
 	assert.Equal(t, picked, store.Selected(state.KindCrypto))
 	text = screen(m, dir)
@@ -340,7 +335,7 @@ func TestWorkingFolder(t *testing.T) {
 	m = press(t, m, "esc", "up")
 
 	// the cursor is on the file in use
-	m = press(t, m, "enter", "left", "down", "down", "down", "enter")
+	m = press(t, m, "enter", "left", "down", "down", "enter")
 	require.Equal(t, filepath.Join(dir, "crypto.yaml"), store.Selected(state.KindCrypto))
 	m = press(t, m, "enter")
 	assert.Equal(t, dir, browserDir(t, m))
@@ -513,4 +508,43 @@ func TestInTheFrame(t *testing.T) {
 	m = press(t, m, "1")
 	assert.Equal(t, " [1 Home]   2 Home", bar())
 	assert.Contains(t, tuitest.Plain(m.View().Content), "Pick the folder for the files that are written", "the browser stayed open")
+}
+
+func TestPickCAConfig(t *testing.T) {
+	t.Parallel()
+	dir := workFolder(t)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "issuer.data"), []byte(caConfig), 0o600))
+	store := state.New("")
+	store.SetFolder(state.KindCAConfig, dir)
+	m := press(t, program(t, store), "down", "enter")
+	text := screen(m, dir)
+	assert.Contains(t, text, "profiles/")
+	assert.Contains(t, text, "Files (2)")
+	assert.Contains(t, text, "* ca-config.yaml")
+	assert.Contains(t, text, "* issuer.data")
+	for _, name := range []string{"crypto.yaml", "softhsm.yaml", "plan.yaml", "notes.txt"} {
+		assert.NotContains(t, text, name)
+	}
+	m = press(t, m, "end", "enter")
+	assert.Equal(t, filepath.Join(dir, "issuer.data"), store.Selected(state.KindCAConfig))
+	assert.Contains(t, screen(m, dir), "/work/issuer.data")
+}
+
+func TestPickProfileFolder(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for _, name := range []string{"client", "peer", "server"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name+".yaml"), []byte("common_name: "+name+"\n"), 0o600))
+	}
+	store := state.New("")
+	store.SetFolder(state.KindCSRProfile, dir)
+	m := press(t, program(t, store), "down", "down", "enter")
+	tuitest.Golden(t, "pick_profiles", screen(m, dir))
+	assert.Contains(t, screen(m, dir), "0 folders, 3 files")
+	assert.NotContains(t, screen(m, dir), "*")
+	m = press(t, m, "end", "enter", "right")
+	assert.Empty(t, store.Selected(state.KindCSRProfile))
+	assert.Equal(t, dir, browserDir(t, m))
+	press(t, m, "s")
+	assert.Equal(t, dir, store.Selected(state.KindCSRProfile))
 }

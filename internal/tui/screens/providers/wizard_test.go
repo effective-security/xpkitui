@@ -121,6 +121,7 @@ func TestWizardPKCS11(t *testing.T) {
 	w, _ = f.press(w, "enter")
 	assert.Contains(t, f.view(w), "Pick the PKCS#11 module")
 	assert.Contains(t, f.view(w), filepath.Base(f.module))
+	assert.NotContains(t, f.view(w), filepath.Base(f.config))
 	// and is left without a pick
 	w, _ = f.press(w, "esc")
 	require.Equal(t, stageWizard, stageOf(w))
@@ -884,4 +885,24 @@ func TestWizardWithoutPKCS11(t *testing.T) {
 	require.Equal(t, stageWizard, stageOf(w))
 	assert.Equal(t, pkiconf.ErrNoToken.Error(), noticeText(out))
 	assert.Zero(t, f.hsm.Listed())
+}
+
+func TestModuleCandidate(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for name, wanted := range map[string]bool{
+		"token.so":      true,
+		"token.so.1.2":  true,
+		"token.dylib":   true,
+		"token.DLL":     true,
+		"token.so.yaml": false,
+		"token.conf":    false,
+	} {
+		path := filepath.Join(dir, name)
+		require.NoError(t, os.WriteFile(path, nil, 0o600))
+		assert.Equal(t, wanted, moduleCandidate(path).Wanted, name)
+	}
+	folder := filepath.Join(dir, "folder.so")
+	require.NoError(t, os.Mkdir(folder, 0o700))
+	assert.False(t, moduleCandidate(folder).Wanted)
 }
