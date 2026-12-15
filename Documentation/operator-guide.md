@@ -130,18 +130,31 @@ The Linux binaries need glibc 2.35 or newer.
 
 1. In the Ceremony workspace (`7`), `n` writes a new plan from a template:
    a root and two levels of issuing CAs, an issuing CA under a root that
-   exists, a root only, or a request for a CA outside the plan. `i` says
+   exists, a root only, a request for a CA outside the plan, or the
+   signature of a request from another machine. With the CAs on machines
+   of their own, as in production, each machine has its own plans:
+   [`etc/prod`](../etc/prod/README.md) has them, and the order. `i` says
    what each field of a plan is. A plan names a configuration of its
    providers, which is made first in Providers (`2`, `n`); see 4.3.
 2. Open the plan (`o`). The page lists its entries and its findings. A
    plan with an error opens no session; a warning is acknowledged in the
-   preflight. `enter` on an entry opens its CSR profile in CSR Profiles,
-   where `p` previews the certificate; `7` comes back.
-3. Rehearse it (`h`). The page lists the steps, and the certificate of
+   preflight. The entries are in the groups of the two sessions. `enter`
+   on a root or a request opens its CSR profile in Profiles, on a signing
+   its certificate profile, and `c` on a root its certificate profile.
+   There `p` previews the certificate, and `7` comes back.
+   A CSR profile and the CA configuration may have variables of the
+   environment, as `o: ${ORG}`. Set them before the program is started; one
+   that is not set is an error of the plan. The page lists them with their
+   values, which are in the digest: the request and the signing session need
+   the same values, on every machine. Write them down with the digest.
+3. Rehearse it (`h`). The program shows the folder it writes the
+   rehearsal to, `rehearsal/<plan name>` in the output folder of Home, and
+   says when it replaces an earlier one; `enter` goes on, and `f` picks
+   another output folder. The page lists the steps, and the certificate of
    the step under the cursor; a request step has no certificate. `enter`
    opens the certificate in Inspect, and `7` comes back. Read every
-   subject, key, validity, usage and extension. The rehearsal is written
-   next to the plan, in `rehearsal/`.
+   subject, key, validity, usage and extension. The folder of the plan is
+   not written to.
    A certificate starts before the time it is signed, by the backdate of
    its profile (30 minutes in the templates), so that a clock a little
    behind does not make it valid only later.
@@ -152,9 +165,12 @@ The Linux binaries need glibc 2.35 or newer.
 5. Give the witnesses the plan and the rehearsal before the day, so that
    they know what the review pages must say.
 
-Copy the plan folder to the machine of the session as it is. A session is
-written, by default, in the folder the plan folder is in; that folder
-must be writable.
+Copy the plan folder to the machine of the session as it is. The rehearsal
+is not in it: rehearse the plan again on that machine, which needs no HSM,
+or copy `rehearsal/<plan name>` into the output folder there. Without it the
+preflight asks for an acknowledgment, and no result is compared with the
+rehearsal. A session is written, by default, in the output folder, and after
+the first one where the last session was; that folder must be writable.
 
 ### 4.3 The providers
 
@@ -290,11 +306,15 @@ request session folder, next to each other or anywhere you can pick them.
    bundles of the plan.
 3. `a` adds an input: pick the folder of the sealed request session
    (the browser marks it "ceremony session"). Add each session the
-   signings take a request or an issuer from. `enter`.
+   signings take a request or an issuer from. A plan that signs the
+   request of another machine has every file in its folder, and the page
+   says that none is needed. `enter`.
 4. Load the providers and answer the preflight as in a request session.
    The checks also verify each input session (its digests and its
    transcript), each request against the manifest of its session, and that
-   the key of each issuer is the key of its certificate.
+   the key of each issuer is the key of its certificate. The digest of a
+   request of another machine is asked for: type the SHA-256 that came with
+   it, by another way than the request itself.
 5. **Each signing.** The review shows the certificate to sign (subject,
    whether it is a CA and how many levels below it, validity, public key,
    the SHA-256 of the request, the profile) and the key that signs: its
@@ -473,7 +493,8 @@ xpkitui ~/practice/work
 - `enter` on the last field reviews, `enter` checks and shows the files,
   `enter` writes the plan. The page of the plan says "no findings".
 
-**4. Rehearse.** `h`. Six steps: the root, two requests, two signings and a
+**4. Rehearse.** `h`, pick the output folder when the program asks for one,
+then `enter`. Six steps: the root, two requests, two signings and a
 bundle. `down` moves to a step; `enter` opens its certificate in Inspect,
 and `7` comes back to Ceremony. The requests have no certificate. Read
 the subject of each.

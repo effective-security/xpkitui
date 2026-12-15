@@ -67,12 +67,12 @@ are underlined and use the terminal's yellow unless color is disabled
 - **Try temporary keys** with `2` (Providers), then `m`. Press `3` (Keys)
   to list or generate keys. Disconnecting discards the in-memory keys.
 - **Check files offline** with `4` (Inspect) for certificates and requests
-  or `5` (CSR Profiles) for a CSR profile or CA configuration.
+  or `5` (Profiles) for a CSR profile or CA configuration.
 - **Use a provider** with `2`, then `o` to browse configurations or `n`
   to create one. Once connected, `6` (Sign) opens the signing tools.
 - **Rehearse a ceremony** with `7`, then `n` for a template, `o` to browse
   plans or `enter` to check the selected plan. Press `h` to rehearse in
-  memory. A live session loads the providers specified in the plan.
+  memory; the result goes to `rehearsal/<plan name>` in the output folder. A live session loads the providers specified in the plan.
 
 To try the [development SoftHSM token](etc/dev/README.md) on its own,
 start `bin/xpkitui`, press `2`, then `o` and choose
@@ -88,16 +88,19 @@ ceremony, and its Appendix A is a whole ceremony on a SoftHSM token, alone.
 
 ## What it does
 
-Nine workspaces: Home, Providers, Keys, Inspect, CSR Profiles, Sign,
+Nine workspaces: Home, Providers, Keys, Inspect, Profiles, Sign,
 Ceremony, Logs and About.
 
 - **Ceremony** writes, checks, rehearses and runs a key ceremony. A plan
   is a folder with `ceremony.yaml` and the files it names; `n` writes one
   from a template (a root and two levels of issuing CAs, an issuing CA
   under a root that exists, a root only, a request for a CA outside the
-  plan). The plan is checked with its CA configuration and CSR profiles,
-  and rehearsed with keys in memory, which shows every certificate it
-  makes. A request session makes the keys on the HSM or KMS, and a root
+  plan, the signature of a request from another machine). `etc/prod` has
+  plans for CAs on machines of their own, to copy and change. CSR profiles
+  and the CA configuration may have variables of the environment,
+  `${NAME}`, whose values the plan has. The plan is checked with its CA
+  configuration and CSR profiles, and rehearsed with keys in memory, which
+  shows every certificate it makes. A request session makes the keys on the HSM or KMS, and a root
   certificate in the same step; a signing session, in another run, signs
   the requests with the keys of their issuers. Each session has a
   preflight (the program, the clock, the plan, the people present, the
@@ -157,7 +160,7 @@ Ceremony, Logs and About.
   issuer. The program makes no request the operator did not start, and
   follows a redirect only on the host that was asked. What was shown can
   be saved to a folder.
-- CSR Profiles opens a CSR profile or a CA configuration and checks it as the
+- Profiles opens a CSR profile or a CA configuration and checks it as the
   library reads it: a key the library does not know is shown at its line
   (a key in capitals, such as `O:`, is one), with the rules of a CA, of a
   root and of an ML-DSA key. The file is changed in a form of its usual
@@ -275,7 +278,7 @@ is opened by several keys. `?` lists the keys of the screen.
 | Browser    | `.`                               | Show hidden files                                                                                           |
 | Browser    | `s`                               | Pick this folder, when a folder is asked for                                                                |
 | Browser    | `esc`                             | Close                                                                                                       |
-| Ceremony   | `o`, `enter`                      | Open a plan; `enter` opens the plan in use, and on an entry its CSR profile in CSR Profiles                 |
+| Ceremony   | `o`, `enter`                      | Open a plan; `enter` opens the plan in use, and on an entry its CSR profile in Profiles                 |
 | Ceremony   | `n`                               | Write a new plan from a template; `i` says what each field of a plan is                                     |
 | Ceremony   | `h`, `v`                          | Rehearse the plan in memory; show the rehearsal. `enter` on a step opens its certificate in Inspect         |
 | Ceremony   | `s`                               | Start a session, or go back to the open one; `t` request or signing, `a` add an input session               |

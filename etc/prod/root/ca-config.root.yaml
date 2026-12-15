@@ -1,0 +1,23 @@
+# What the root signs, and nothing else.
+profiles:
+  # its own certificate, once: 20 years
+  ROOT:
+    expiry: 175200h
+    backdate: 30m
+    usages:
+      - cert sign
+      - crl sign
+    ca_constraint:
+      is_ca: true
+      max_path_len: -1
+
+  # a Level 1 CA: 10 years
+  L1_CA:
+    expiry: 87600h
+    backdate: 30m
+    usages:
+      - cert sign
+      - crl sign
+    ca_constraint:
+      is_ca: true
+      max_path_len: 1

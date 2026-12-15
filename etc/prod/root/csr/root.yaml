@@ -1,0 +1,9 @@
+# The subject and the key of the root.
+common_name: "Example Org Root CA"
+names:
+  - c: US
+    st: WA
+    o: Example Org
+key:
+  algo: ML-DSA
+  size: 65

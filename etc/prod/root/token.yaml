@@ -1,0 +1,7 @@
+# The token of the root. Every value is an example: put in those of the HSM.
+manufacturer: Example HSM
+model: root
+# the PKCS#11 module of the HSM on the machine of the ceremony
+path: /opt/example-hsm/lib/libpkcs11.so
+token_label: example-root
+# no pin: the program asks for it

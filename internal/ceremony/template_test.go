@@ -159,13 +159,13 @@ func golden(t *testing.T, name string, content []byte) {
 func TestTemplates(t *testing.T) {
 	t.Parallel()
 	list := Templates()
-	require.Len(t, list, 5)
+	require.Len(t, list, 6)
 	var got []Template
 	for _, info := range list {
 		got = append(got, info.Template)
 		assert.NotEmpty(t, info.Title)
 		assert.NotEmpty(t, info.Description)
-		assert.NotEmpty(t, info.CAs)
+		assert.Equal(t, info.Sign, len(info.CAs) == 0, "only a signature makes no key")
 
 		req, err := NewPlan(info.Template)
 		require.NoError(t, err)
@@ -180,7 +180,7 @@ func TestTemplates(t *testing.T) {
 		}
 	}
 	// the order of ceremony.md, section 4
-	assert.Equal(t, []Template{TemplateHierarchy, TemplateIssuingCA, TemplateRoot, TemplateRequest, TemplateExample}, got)
+	assert.Equal(t, []Template{TemplateHierarchy, TemplateIssuingCA, TemplateRoot, TemplateRequest, TemplateSign, TemplateExample}, got)
 
 	hierarchy := list[0]
 	assert.Equal(t, []TemplateCA{
@@ -209,6 +209,8 @@ func TestTemplates(t *testing.T) {
 			Title: "CA",
 		},
 	}, list[3].CAs)
+	assert.True(t, list[4].Sign)
+	assert.True(t, list[4].ExistingIssuer)
 
 	_, err := NewPlan("no-such")
 	require.ErrorIs(t, err, ErrNoTemplate)
@@ -258,7 +260,7 @@ var templates = []made{
 	},
 	{
 		template: TemplateRoot,
-		files:    []string{"ceremony.yaml", "ca-config.yaml", "csr_profile/root.yaml"},
+		files:    []string{"ceremony.yaml", "ca-config.root.yaml", "csr_profile/root.yaml"},
 		roots:    []string{"root"},
 		pathLen: map[string]int{
 			"root": -1,
@@ -266,7 +268,7 @@ var templates = []made{
 	},
 	{
 		template: TemplateRequest,
-		files:    []string{"ceremony.yaml", "csr_profile/ca.yaml"},
+		files:    []string{"ceremony.yaml", "ca-config.l1.yaml", "csr_profile/ca.yaml"},
 		requests: []string{"ca"},
 	},
 }
@@ -373,7 +375,9 @@ func TestTemplatePlans(t *testing.T) {
 			}
 
 			// the plan is rehearsed: the sessions make its CAs in memory
+			output := t.TempDir()
 			rehearsal, err := Rehearse(context.Background(), report, RehearseOptions{
+				Output:   output,
 				Folder:   t.TempDir(),
 				Redactor: &logcapture.Redactor{},
 				Clock:    func() time.Time { return testNow },
@@ -398,7 +402,7 @@ func TestTemplatePlans(t *testing.T) {
 					assert.Equal(t, pathLen, *crt.PathLength, id)
 				}
 			}
-			_, err = ReadRehearsal(report)
+			_, err = ReadRehearsal(report, output)
 			require.NoError(t, err)
 		})
 	}
@@ -543,7 +547,9 @@ func TestTemplateInMemory(t *testing.T) {
 
 			// the rehearsal writes no key, though the plan keeps its keys
 			// in plain
+			output := t.TempDir()
 			rehearsal, err := Rehearse(context.Background(), d.Report, RehearseOptions{
+				Output:   output,
 				Folder:   t.TempDir(),
 				Redactor: &logcapture.Redactor{},
 				Clock:    func() time.Time { return testNow },

@@ -2,7 +2,7 @@
 common_name: "XPKI TUI Dev Root CA"
 names:
   - c: US
-    l: WA
+    st: WA
     o: xpkitui dev
 key:
   algo: ML-DSA

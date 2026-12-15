@@ -1,0 +1,5 @@
+# The provider of the key of the Level 1 CA: one HSM, the default.
+default: token.yaml
+# The name the token configuration gives a module that is not SoftHSM.
+pkcs11_manufacturers:
+  - Example HSM

@@ -455,7 +455,7 @@ func (m Model) View(width, height int) string {
 			m.theme.Shortcut("2", "Providers     Connect a provider or try temporary keys with "+m.theme.Key.Render("m")+"."),
 			m.theme.Shortcut("3", "Keys          List or generate keys on the open provider."),
 			m.theme.Shortcut("4", "Inspect       Read certificates and requests offline."),
-			m.theme.Shortcut("5", "CSR Profiles  Check a request profile or CA configuration."),
+			m.theme.Shortcut("5", "Profiles      Check a CSR profile or CA configuration."),
 			m.theme.Shortcut("6", "Sign          Create a request or issue a certificate."),
 			m.theme.Shortcut("7", "Ceremony      Create a plan and rehearse it in memory."),
 		} {

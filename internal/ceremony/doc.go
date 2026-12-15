@@ -93,9 +93,10 @@
 // checks what the session made once more and seals it.
 //
 // Rehearse runs the whole plan through the two sessions in memory, with
-// providers of its own that write no key, and writes RehearsalFolder next
-// to the plan: the certificates, ExpectFile and DigestFile. ReadRehearsal
-// returns ExpectFile when it is the rehearsal of the plan as it is now
+// providers of its own that write no key, and writes
+// RehearsalPath in an output folder: the certificates, ExpectFile and
+// DigestFile. A folder there that is not one of a rehearsal is never
+// replaced (FindPlace, ErrNotRehearsal). ReadRehearsal returns ExpectFile when it is the rehearsal of the plan as it is now
 // (ErrNotRehearsed otherwise), and a session given it (Options.Rehearsal)
 // compares each request and certificate with it (the check "rehearsal").
 //

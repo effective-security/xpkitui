@@ -147,7 +147,7 @@ type ShownMsg struct{}
 // ShowMsg asks the root model to open the workspace whose title is Title
 // and to give it Msg, after kit.ShownMsg. It is how a workspace hands a
 // file over to the one that works on it: the Ceremony workspace opens a
-// CSR profile of a plan in CSR Profiles. Msg is a message of the workspace
+// CSR profile of a plan in Profiles. Msg is a message of the workspace
 // that gets it, made by a function of its package; no other workspace is
 // given it. A title that no workspace has opens nothing.
 type ShowMsg struct {

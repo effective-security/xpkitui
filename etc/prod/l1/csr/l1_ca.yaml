@@ -1,0 +1,9 @@
+# The subject and the key of the Level 1 CA.
+common_name: "Example Org Level 1 CA"
+names:
+  - c: US
+    st: WA
+    o: Example Org
+key:
+  algo: ML-DSA
+  size: 44

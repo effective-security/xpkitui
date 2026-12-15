@@ -434,7 +434,7 @@ func TestPreflightRehearsed(t *testing.T) {
 	t.Parallel()
 	e := newEngine(t, false)
 	e.rehearse()
-	expect, err := ReadRehearsal(e.report)
+	expect, err := ReadRehearsal(e.report, e.output)
 	require.NoError(t, err)
 	opts := e.options()
 	opts.Rehearsal = expect

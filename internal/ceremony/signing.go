@@ -172,6 +172,22 @@ func readInput(dir, name string) (*input, error) {
 	return in, nil
 }
 
+// NeedsInput reports whether a signing session of the plan that runs the
+// entries ids, or all of them without any, takes a file from a sealed
+// session. One that signs requests from outside the plan with CAs from
+// outside it takes none.
+func NeedsInput(p *Plan, ids []string) bool {
+	if p == nil {
+		return false
+	}
+	steps, err := chooseSteps(p, evidence.SessionSigning, ids)
+	if err != nil {
+		return false
+	}
+	_, err = takeFiles(p, steps, nil)
+	return err != nil
+}
+
 // taken is a file a signing session takes from an input session.
 type taken struct {
 	name string

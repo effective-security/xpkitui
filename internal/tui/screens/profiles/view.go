@@ -195,7 +195,7 @@ func (m Model) headOf(width int) []string {
 // fileLines is the view of the open file: its findings over its text.
 func (m Model) fileLines(width int) []string {
 	lines := m.headOf(width)
-	lines = append(lines, m.labeled("Check", findings.Summary(m.theme, m.checked.findings)), "")
+	lines = append(lines, m.labeled("Check", findings.Summary(m.theme, m.checked.findings)+m.variables()), "")
 
 	list, chosen := m.findingLines(width)
 	height := m.findingsHeight()
@@ -212,8 +212,29 @@ func (m Model) fileLines(width int) []string {
 	return append(lines, m.textLines(m.sourceHeight())...)
 }
 
+// variables are the values the variables of the file have in this run; what
+// the check says is of the file with them.
+func (m Model) variables() string {
+	var vars []pkiconf.Variable
+	switch {
+	case m.checked.ca != nil:
+		vars = m.checked.ca.Variables
+	case m.checked.csr != nil:
+		vars = m.checked.csr.Variables
+	}
+	if len(vars) == 0 {
+		return ""
+	}
+	list := make([]string, len(vars))
+	for i, v := range vars {
+		list[i] = v.Name + "=" + v.Value
+	}
+	return m.theme.Muted.Render("   with " + kit.SanitizeLine(strings.Join(list, ", ")))
+}
+
 // textLines are the lines of the content from the first that is shown,
-// each with its number, the line of the chosen finding with a mark. A
+// each with its number, the line of the chosen finding, or the one another
+// workspace asked for, with a mark. A
 // line is sanitized: what a terminal would act on is shown escaped.
 func (m Model) textLines(height int) []string {
 	all := strings.Split(strings.TrimSuffix(string(m.content), "\n"), "\n")
@@ -221,7 +242,10 @@ func (m Model) textLines(height int) []string {
 		return []string{strings.Repeat(" ", findings.Indent) + m.theme.Muted.Render("The file is empty.")}
 	}
 	marked := 0
-	if m.cursor < len(m.checked.findings) {
+	switch {
+	case m.asked > 0:
+		marked = m.asked
+	case m.cursor < len(m.checked.findings):
 		marked = m.checked.findings[m.cursor].Line
 	}
 	top := max(min(m.top, len(all)-height), 0)

@@ -439,7 +439,8 @@ request, and what it refuses:
   section 14): the path is not given to the library, so nothing replaces
   a variable or a `~` in it, and a value that starts with `file://` or
   `secret://` is refused, not taken from that place. A variable of the
-  environment in a value is replaced, with the environment of the run.
+  environment in a value, `${NAME}`, is replaced, with the environment of
+  the run, in a CSR profile too (U10), and one that is not set is an error.
 - **A file that is read is never written.** A file that exists is
   replaced when the request says so, but not a file the operation reads
   (`ErrOutputIsInput`): the certificate of a CA is not replaced by the
@@ -580,7 +581,7 @@ nothing else.
 
 ```text
  xpkitui v0.1.42    SoftHSM/xpki_ceremony (pkcs11, local)         INFO  12:04Z
-  1 Home    2 Providers   [3 Keys]   4 Inspect    5 CSR Profiles    6 Sign     >
+  1 Home    2 Providers   [3 Keys]   4 Inspect    5 Profiles    6 Sign     >
 +------------------------------------------------------------------------------+
 | Token: xpki_ceremony (serial 5d2c…)   Filter: type=RSA,ECDSA,ML-DSA  state=… |
 |                                                                              |
@@ -632,9 +633,9 @@ Keys workspace waits until it is shown.
 | Providers    | Loaded providers and their tokens; open a configuration; the configuration wizard; validate; disconnect                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Keys         | Section 5.1                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Inspect      | The folder browser of section 5.5 with the kind and a summary of every file, and the preview of the file under the cursor on a screen of 100 columns or more. A view for a certificate or a chain, a CSR, a CRL and an OCSP response: the text `x/print` gives, with a search; a chain tree over the certificates of a file, a filter and every extension (`f`, `x`); the issuer of an OCSP response (`i`). Validate (`v`), Fetch CRL (`c`), Ask OCSP (`o`), each with a result page; save (`s`). PEM is pasted with `p`, or while the folder is shown |
-| CSR Profiles | CSR profiles and CA configurations (section 7), until certificate profiles have a workspace of their own: the folder browser; a file with the findings of its lint over its text; the form of its fields, its text in a text area or in `$EDITOR`; the preview of its certificate; the difference before a save                                                                                                                                                                                                                                                                                                  |
+| Profiles | CSR profiles and CA configurations (section 7), until certificate profiles have a workspace of their own: the folder browser; a file with the findings of its lint over its text; the form of its fields, its text in a text area or in `$EDITOR`; the preview of its certificate; the difference before a save                                                                                                                                                                                                                                                                                                  |
 | Sign         | New request, Sign a request, and Issue, which runs both in a row or creates a root. Each is a form, a review page with the approval of section 5.6, and a result page. It is after the workspaces of the files it takes. Without an open provider, as in Keys, it says so and opens no action: a key in a file in plain needs the provider in memory, opened in Providers (`m`)                                                                                                                                                                                                                                                                                                                                                                                  |
-| Ceremony     | Plans (new from a template, open), rehearsal, execution, sessions (resume, verify). [ceremony.md](ceremony.md). Built (PLAN.md, M6.1): the plan in use; a new plan from a template, by a wizard whose answers make a draft that shows every file it writes and their check before anything is written; a plan opened in the browser, with its entries and the findings of its lint. `enter` on an entry or a finding hands its CSR profile or the CA configuration to CSR Profiles, which opens it with what the certificate is for and the line of the finding. Built (PLAN.md, M6.2): the rehearsal of the open plan, run in an operation, the preview of each step from `expect.json`, what differs from the rehearsal before, and the certificate of a step handed to Inspect. Built (PLAN.md, M6.3): the start of a request or a signing session with the entries of its type, its inputs picked in the browser, the providers of the plan loaded after their modules are confirmed and their PINs typed, and the preflight with its form and its checks; a failed check blocks the session. Built (PLAN.md, M6.4): the steps, reviewed, approved with the typed word and run, with their results, and the marker of the session in the header. Built (PLAN.md, M6.5): retry, abort with a reason, the destroy of a key left over, the list of the sessions of a plan and the resume of one. Built (PLAN.md, M6.6): the close, the head of the transcript and the digest of the manifest on the screen and printed after it, and the verification of a sealed session |
+| Ceremony     | Plans (new from a template, open), rehearsal, execution, sessions (resume, verify). [ceremony.md](ceremony.md). Built (PLAN.md, M6.1): the plan in use; a new plan from a template, by a wizard whose answers make a draft that shows every file it writes and their check before anything is written; a plan opened in the browser, with its entries and the findings of its lint. The entries are in groups (M9.2): the request session, with the CSR profile of each key, the signing session, with the certificate profile of each request, and the bundles; a root has both profiles. `enter` on an entry or a finding hands its CSR profile, or its certificate profile in the CA configuration, to Profiles, which opens it with what the certificate is for and at the line. Built (PLAN.md, M6.2): the rehearsal of the open plan, run in an operation, the preview of each step from `expect.json`, what differs from the rehearsal before, and the certificate of a step handed to Inspect. Built (PLAN.md, M6.3): the start of a request or a signing session with the entries of its type, its inputs picked in the browser, the providers of the plan loaded after their modules are confirmed and their PINs typed, and the preflight with its form and its checks; a failed check blocks the session. Built (PLAN.md, M6.4): the steps, reviewed, approved with the typed word and run, with their results, and the marker of the session in the header. Built (PLAN.md, M6.5): retry, abort with a reason, the destroy of a key left over, the list of the sessions of a plan and the resume of one. Built (PLAN.md, M6.6): the close, the head of the transcript and the digest of the manifest on the screen and printed after it, and the verification of a sealed session |
 | Logs         | The `xpki` log of this run: level filter, follow, the whole record of a line; search                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | About        | Version, build information, compiled providers, settings (log level, ASCII borders from the next start; the timeout and the proxy of the requests of Inspect and of the check for updates), Forget (delete the remembered state); the check for updates (`u`)                                                                                                                                                                                                                                                                                                                    |
 
@@ -1038,14 +1039,17 @@ Two kinds of file:
 
 ### 7.1 Lint
 
-`pkiconf` loads a file the way the library does (`authority.LoadConfig`
-with its environment expansion, or `csr.DecodeProfile` for a CSR profile,
+`pkiconf` puts the values of the variables, `${NAME}`, into the content of a
+file (`authority.ExpandConfig`, `csr.ExpandProfile`) and loads the result the
+way the library does (`authority.ParseConfig`, or `csr.DecodeProfile` for a
+CSR profile,
 which is strict since `xpki` v2.1.338), and a CA configuration then again
 strictly. Findings have a severity, a location and a suggestion.
 
 | Rule                                                                                                 | Severity | Source                                    |
 | ---------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------- |
 | Unknown key; a key that differs from a known one only by case names the known one                    | error    | strict decode                             |
+| A variable is not set, or its value is not one line of text                                          | error    | `ExpandProfile`, `ExpandConfig`           |
 | The library rejects the file                                                                         | error    | `LoadConfig`, `Validate`, `GetValue`      |
 | Key algorithm, size and purpose are not a valid combination                                          | error    | `csr.KeyRequest.Validate`                 |
 | A SAN is invalid                                                                                     | error    | `csr.ParseSAN`                            |
@@ -1085,7 +1089,10 @@ What the implementation adds to these rules:
   or expand such a configuration: it is an error (`outside-value`), the
   rest of the values is not checked, and no other file is read. `ops`
   refuses the same configuration for a signature (section 4). A variable
-  of the environment itself is replaced, as the library does.
+  of the environment itself is replaced. One that is not set is an error
+  (`variable`) and not an empty text, as `LoadConfig` has it. `env://NAME`
+  is taken as the library does, and refused in a plan
+  ([ceremony.md](ceremony.md), section 4).
 - **More rules:** a profile that does not allow the algorithm of the key
   it is used with (error); a certificate profile that is not in the
   configuration (error); an extension whose value does not decode (error);
@@ -1175,7 +1182,7 @@ What the implementation adds (`pkiconf.EditFile`):
   content, or gone, nothing is written. The new file has the mode of the
   one it replaces; a new file has mode 0600.
 
-What the CSR Profiles workspace adds (it edits the CA configurations too,
+What the Profiles workspace adds (it edits the CA configurations too,
 until certificate profiles have a workspace of their own):
 
 - **One screen for a file:** the findings of the lint, each with its line,
@@ -1184,7 +1191,9 @@ until certificate profiles have a workspace of their own):
   a CSR profile is for (any, a leaf, a CA, a root), which brings the rules
   of that use. A YAML or JSON file that is neither kind by its content,
   such as one that is not valid yet, is opened as a CSR profile, and `k`
-  says that it is a CA configuration.
+  says that it is a CA configuration. `k` is offered for such a file only: a
+  CA configuration is never checked as a CSR profile, whose check would know
+  none of its keys.
 - **Every change is in memory** until it is saved, and the lint runs after
   each. `esc` on unsaved changes asks once.
 - **The form** (`e`) has the subject, the names and the key of a CSR
@@ -1436,8 +1445,8 @@ and contains nothing but the call into `internal/app`.
 ## 14. Requests to xpki
 
 U1 to U7 are in `xpki` v2.1.338 (checked in its source on 2026-12-09),
-U8 and U9 in v2.1.341, the version of `go.mod` (checked in its source on
-2026-12-11). None of them blocked the work, so a part of the program still
+U8 and U9 in v2.1.341 (on 2026-12-11), and U10 in v2.1.345, the version of
+`go.mod` (on 2026-12-15). None of them blocked the work, so a part of the program still
 has the workaround it was written with; the last column says which. U6,
 signing a request with its own key for a key that exists, was withdrawn on
 2026-12-08: a root is made in one step with `authority.NewRoot`. U8 and U9
@@ -1454,6 +1463,7 @@ found them, and replaced their workarounds on 2026-12-11.
 | U7  | Which providers a build has, and why one is left out                                                                                    | `loader.Providers` (`cryptoprov/loader/build.go`)                                           | Not used yet: `internal/provider` repeats the build constraints of `xpki` in `built_*.go`; a test of each reduced build compares them with the loaders                                                                                                   |
 | U8  | Load a CA configuration from its content, and without values from other places (`file://`, `secret://`) unless the caller asks for them | `authority.ParseConfig` (v2.1.341), with an expander of the caller; `authority.LoadConfig` takes a path and expands every value | Used: `pkiconf.ParseCAConfig` gives it the content that was read, with an expander that replaces variables of the environment and refuses `file://` and `secret://`; the lint and `ops` read every CA configuration with it |
 | U9  | What `Issuer.Sign` and `NewRoot` would sign, without a signature: the certificate that is to be signed, or the error                    | `authority.Issuer.Preview` and `authority.PreviewRoot` (v2.1.341) | Used: the review of a signature and of a root shows the certificate the library makes without a signature (`signPlan.try`, `planRoot`); no key is made for a review. `pkiconf.Preview.StandIn` stays for the preview of a chain below a CA that exists |
+| U10 | Variables in a CSR profile and a CA configuration, as content that has the values, so that a digest covers them; a variable that is not set is an error | `csr.ExpandProfile` and `authority.ExpandConfig` (v2.1.345) | Used since 2026-12-15: `pkiconf` ([PLAN.md](../../PLAN.md), M9.5) |
 
 Reported to `trustyca`, not to `xpki`: the uppercase `names` keys of
 `etc/dev/certs/csr_profile/*.yaml` (section 1). With U3 they are no longer

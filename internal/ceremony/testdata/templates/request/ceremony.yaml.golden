@@ -8,6 +8,9 @@ description: Key and certificate request of the CA of Acme
 # Where the keys are: a crypto configuration, a token configuration, or inmem.
 crypto: crypto.yaml
 
+# What the CA of this plan signs later, in ceremonies of their own: no entry here uses it.
+ca_config: ca-config.l1.yaml
+
 # A session writes <prefix><id>.csr, .key and .pem.
 output:
   prefix: acme-prod_

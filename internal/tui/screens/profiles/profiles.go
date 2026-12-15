@@ -31,7 +31,7 @@ const (
 )
 
 // title is the name of the workspace.
-const title = "CSR Profiles"
+const title = "Profiles"
 
 // opPreview is the title of the preview, for the header and the log.
 const opPreview = "Preview the certificate"
@@ -50,9 +50,9 @@ const (
 	tooLargeText   = "The file has more lines than the text area takes. Change its fields (e), or use your editor (ctrl+e)."
 	// the texts of a file another workspace hands over and that is not
 	// opened
-	busyText         = "CSR Profiles is reading a file or running an operation: open the file again when it is done."
-	openFormText     = "CSR Profiles has a form, a text or a save open: finish it or leave it with esc, then open the file again."
-	unsavedOtherText = "CSR Profiles has changes that are not saved: save them (s) or leave them (esc), then open the file again."
+	busyText         = "Profiles is reading a file or running an operation: open the file again when it is done."
+	openFormText     = "Profiles has a form, a text or a save open: finish it or leave it with esc, then open the file again."
+	unsavedOtherText = "Profiles has changes that are not saved: save them (s) or leave them (esc), then open the file again."
 )
 
 // stage is what the workspace shows.
@@ -132,8 +132,10 @@ type openedMsg struct {
 	use  pkiconf.Use
 	path string
 	kind filekind.Kind
-	// known says that the content of the file told its kind.
+	// known says that the content of the file told its kind, and sure that
+	// the content or the workspace that handed the file over did.
 	known    bool
+	sure     bool
 	data     []byte
 	readOnly string
 	checked  checked
@@ -200,20 +202,27 @@ type previewedMsg struct {
 // openMsg is a file another workspace hands over (Open).
 type openMsg struct {
 	path string
+	// kind is what the file is when its content does not tell; sure says
+	// that it is nothing else, whatever the content is.
+	kind filekind.Kind
+	sure bool
 	line int
 	use  pkiconf.Use
 }
 
-// Open returns the command that opens a file in the CSR Profiles
+// Open returns the command that opens a file in the Profiles
 // workspace, as another workspace hands it over: the Ceremony workspace
-// with a CSR profile or the CA configuration of a plan. line is the line
-// of the finding to choose, 0 for none, and use what the certificate of a
+// with a CSR profile or the CA configuration of a plan. kind is what the
+// file is, which a file that is broken does not tell. line is the line to
+// show, of a finding or of a certificate profile, 0 for none, and use what the certificate of a
 // CSR profile is for, which the rules of a CA and of a root need. The
 // workspace does not take it while it has changes that are not saved, a
 // form or a text open, or something running: it says so.
-func Open(path string, line int, use pkiconf.Use) tea.Cmd {
+func Open(path string, kind filekind.Kind, line int, use pkiconf.Use) tea.Cmd {
 	return kit.Show(title, openMsg{
 		path: path,
+		kind: kind,
+		sure: true,
 		line: line,
 		use:  use,
 	})
@@ -224,7 +233,7 @@ type savedMsg struct {
 	err error
 }
 
-// Model is the CSR Profiles workspace.
+// Model is the Profiles workspace.
 type Model struct {
 	theme    kit.Theme
 	store    *state.Store
@@ -252,8 +261,11 @@ type Model struct {
 	// path is the open file, kind what it is, disk its content when it
 	// was read or written last, and content what the workspace has made
 	// of it. locked is why the file is not changed here.
-	path    string
-	kind    filekind.Kind
+	path string
+	kind filekind.Kind
+	// sure says that the kind is not the choice of the operator: the
+	// content of the file told it, or the workspace that handed it over.
+	sure    bool
 	disk    []byte
 	content []byte
 	locked  string
@@ -265,6 +277,9 @@ type Model struct {
 	checked checked
 	cursor  int
 	top     int
+	// asked is the line another workspace asked for, until a finding is
+	// chosen; 0 for none.
+	asked int
 	// rewritten says that a change was written from the structure of the
 	// file, and leaving that esc was pressed once on unsaved changes.
 	rewritten bool
@@ -300,7 +315,7 @@ type Model struct {
 	warned bool
 }
 
-// New returns the CSR Profiles workspace. No folder is read until the
+// New returns the Profiles workspace. No folder is read until the
 // workspace is shown.
 func New(theme kit.Theme, opts Options) Model {
 	run := opts.Exec
@@ -410,43 +425,42 @@ func check(path string, kind filekind.Kind, data []byte, use pkiconf.Use) checke
 
 // open starts reading and checking a file. An empty kind is decided by
 // the content of the file.
-func (m Model) open(path string, kind filekind.Kind) (Model, tea.Cmd) {
-	return m.openAt(path, kind, 0, m.use)
+func (m Model) open(path string) (Model, tea.Cmd) {
+	return m.openAt(openMsg{path: path, use: m.use})
 }
 
-// openAt is open with the line whose finding is chosen when the file is
-// open, 0 for none, and the use the file is checked for, which the
-// workspace takes when the file is read.
-func (m Model) openAt(path string, kind filekind.Kind, line int, use pkiconf.Use) (Model, tea.Cmd) {
+// openAt is open with what is known of the file: its kind, the line that is
+// shown, 0 for none, and the use the file is checked for, which the
+// workspace takes when the file is read. What the content of the file tells
+// is its kind; the kind that is asked for is the one of a file that does not
+// tell.
+func (m Model) openAt(req openMsg) (Model, tea.Cmd) {
 	m.seq++
 	m.reading = true
 	seq, readOnly := m.seq, m.readOnly
 	return m, func() tea.Msg {
-		data, err := pkiconf.ReadFile(path)
+		data, err := pkiconf.ReadFile(req.path)
 		if err != nil {
-			return openedMsg{seq: seq, path: path, err: err}
+			return openedMsg{seq: seq, path: req.path, err: err}
 		}
-		told := filekind.Describe(path).Kind
-		_, known := kinds[told]
-		switch {
-		case kind != filekind.Unknown:
-		case known:
-			kind = told
-		default:
-			kind = filekind.CSRProfile
+		kind := filekind.Describe(req.path).Kind
+		_, known := kinds[kind]
+		if !known {
+			kind = cmp.Or(req.kind, filekind.CSRProfile)
 		}
 		msg := openedMsg{
 			seq:     seq,
-			line:    line,
-			use:     use,
-			path:    path,
+			line:    req.line,
+			use:     req.use,
+			path:    req.path,
 			kind:    kind,
-			known:   known && told == kind,
+			known:   known,
+			sure:    known || req.sure,
 			data:    data,
-			checked: check(path, kind, data, use),
+			checked: check(req.path, kind, data, req.use),
 		}
 		if readOnly != nil {
-			msg.readOnly = readOnly(path)
+			msg.readOnly = readOnly(req.path)
 		}
 		return msg
 	}
@@ -631,7 +645,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 
 	case kit.PickedMsg:
 		if msg.ID == browseID {
-			return m.open(msg.Path, filekind.Unknown)
+			return m.open(msg.Path)
 		}
 
 	case form.SubmittedMsg:
@@ -684,7 +698,7 @@ func (m Model) handedOver(msg openMsg) (Model, tea.Cmd) {
 	case m.stage != stageBrowse && m.changed():
 		return m, kit.Notify(unsavedOtherText)
 	}
-	return m.openAt(msg.path, filekind.Unknown, msg.line, msg.use)
+	return m.openAt(msg)
 }
 
 // opened takes a file that was read.
@@ -696,10 +710,10 @@ func (m Model) opened(msg openedMsg) (Model, tea.Cmd) {
 	if msg.err != nil {
 		return m, kit.NotifyError(msg.err)
 	}
-	m.path, m.kind, m.use = msg.path, msg.kind, msg.use
+	m.path, m.kind, m.sure, m.use = msg.path, msg.kind, msg.sure, msg.use
 	m.disk, m.content = msg.data, msg.data
 	m.locked = msg.readOnly
-	m.cursor, m.rewritten, m.leaving = 0, false, false
+	m.cursor, m.asked, m.choice, m.rewritten, m.leaving = 0, 0, 0, false, false
 	m.stage = stageFile
 	m = m.took(msg.checked)
 	if msg.line > 0 {
@@ -708,7 +722,12 @@ func (m Model) opened(msg openedMsg) (Model, tea.Cmd) {
 			m.cursor = i
 			m.top = m.follow()
 		} else {
+			m.asked = msg.line
 			m.top = max(msg.line-1-m.sourceHeight()/3, 0)
+		}
+		if ca := m.checked.ca; ca != nil {
+			// e starts with the certificate profile of the line
+			m.choice = max(slices.IndexFunc(ca.Profiles, func(p pkiconf.ProfileInfo) bool { return p.Line == msg.line }), 0)
 		}
 	}
 
@@ -790,10 +809,10 @@ func (m Model) pressed(press tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m, nil
 
 	case press.String() == "up":
-		m.cursor = max(m.cursor-1, 0)
+		m.cursor, m.asked = max(m.cursor-1, 0), 0
 		m.top = m.follow()
 	case press.String() == "down":
-		m.cursor = max(min(m.cursor+1, len(m.checked.findings)-1), 0)
+		m.cursor, m.asked = max(min(m.cursor+1, len(m.checked.findings)-1), 0), 0
 		m.top = m.follow()
 	case press.String() == "pgup":
 		m.top = max(m.top-pageLines, 0)
@@ -808,6 +827,10 @@ func (m Model) pressed(press tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m.recheck()
 
 	case key.Matches(press, kindKey):
+		if m.sure {
+			// a CA configuration is not checked as a CSR profile
+			return m, nil
+		}
 		if m.kind == filekind.CSRProfile {
 			m.kind = filekind.CAConfig
 		} else {
@@ -817,7 +840,12 @@ func (m Model) pressed(press tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m.recheck()
 
 	case key.Matches(press, reloadKey):
-		return m.open(m.path, m.kind)
+		return m.openAt(openMsg{
+			path: m.path,
+			kind: m.kind,
+			sure: m.sure,
+			use:  m.use,
+		})
 
 	case key.Matches(press, editKey):
 		if cmd, refused := m.refuse(); refused {
@@ -1120,5 +1148,9 @@ func (m Model) Keys() []key.Binding {
 	if m.kind == filekind.CSRProfile {
 		keys = append(keys, useKey)
 	}
-	return append(keys, scrollKey, reloadKey, kindKey, backKey)
+	keys = append(keys, scrollKey, reloadKey)
+	if !m.sure {
+		keys = append(keys, kindKey)
+	}
+	return append(keys, backKey)
 }

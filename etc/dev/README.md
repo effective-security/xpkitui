@@ -80,7 +80,7 @@ To use all three providers, start the emulators and follow these steps.
   written in plain to their files: for a try, never for a real CA.
 - **Keys** (`3`): the keys of the open providers; `s` goes to the next
   provider, `g` generates a key.
-- **CSR Profiles** (`5`): open a file of `certs/` to see its findings and
+- **Profiles** (`5`): open a file of `certs/` to see its findings and
   its fields, and `p` to preview the certificate it makes.
 - **Sign** (`6`) can issue end-entity certificates after bootstrap.
   Open `crypto/aws-kms2.yaml` in Providers, then use the L2 certificate
@@ -105,8 +105,9 @@ description, where the keys are and the provider of each key; and `i` in
 the Ceremony workspace shows the comment of each field.
 
 The Ceremony workspace (`7`) checks, rehearses and runs a plan. A
-rehearsal is written next to the plan, and a session in the folder above
-it by default. Copy the plan out of the checkout first.
+rehearsal and, by default, a session are written to the output folder, which
+Home has and `h` asks for: the folder of the plan is not changed, so a plan
+of the checkout can be rehearsed where it is. Copy it to change it.
 
 ```sh
 cp -r etc/dev/ceremony /tmp/dev-ca
@@ -126,8 +127,9 @@ For either layout, follow these steps.
 
 - **Ceremony** (`7`): `o` and pick `dev-ca/ceremony.yaml`. The page shows
   the plan, its entries and its findings; `enter` on an entry opens its
-  CSR profile in CSR Profiles.
-- `h` rehearses the whole plan in memory; `enter` on a step opens its
+  CSR profile in Profiles.
+- `h` shows the folder of the rehearsal, and `enter` rehearses the whole
+  plan in memory; `enter` on a step opens its
   certificate in Inspect, `esc` goes back.
 - `s` starts a request session: `enter`, then the
   preflight (the operator, the witnesses, the time). `enter` reviews each

@@ -247,7 +247,7 @@ func TestFrameTabsWindow(t *testing.T) {
 		Theme:  NewTheme(true),
 		Width:  80,
 		Height: 24,
-		Tabs:   []string{"Home", "Providers", "Keys", "Inspect", "CSR Profiles", "Sign", "Ceremony", "Logs", "About"},
+		Tabs:   []string{"Home", "Providers", "Keys", "Inspect", "Profiles", "Sign", "Ceremony", "Logs", "About"},
 	}
 	var bars []string
 	for i := range f.Tabs {
@@ -277,11 +277,11 @@ func TestFrameTabsWindow(t *testing.T) {
 
 	// on a screen that has room the whole bar is shown, without a mark
 	f.Width, f.Active = 120, 6
-	assert.Equal(t, "  1 Home    2 Providers    3 Keys    4 Inspect    5 CSR Profiles    6 Sign   [7 Ceremony]   8 Logs    9 About", bar(f))
+	assert.Equal(t, "  1 Home    2 Providers    3 Keys    4 Inspect    5 Profiles    6 Sign   [7 Ceremony]   8 Logs    9 About", bar(f))
 	// a shorter bar: eight workspaces
 	f.Width, f.Active = 80, 7
-	f.Tabs = []string{"Home", "Providers", "Keys", "Inspect", "CSR Profiles", "Sign", "Logs", "About"}
-	assert.Equal(t, "< 3 Keys    4 Inspect    5 CSR Profiles    6 Sign    7 Logs   [8 About]", bar(f))
+	f.Tabs = []string{"Home", "Providers", "Keys", "Inspect", "Profiles", "Sign", "Logs", "About"}
+	assert.Equal(t, "< 3 Keys    4 Inspect    5 Profiles    6 Sign    7 Logs   [8 About]", bar(f))
 
 	// a name that is wider than the screen is cut, and the frame keeps
 	// its size; an open workspace that is not on the bar changes nothing

@@ -24,6 +24,7 @@ update them in the change that makes them wrong.
 | M6        | Ceremony workspace                      | L    | M5         | done (2026-12-13): M6.1 to M6.10 |
 | M7        | Hardening and release 1                 | M    | M3b, M6    | started: M7.1, M7.2 and M7.3 are done (2026-12-13), M7.6 and M7.7 (2026-12-14: `v0.1.33`); M7.4 and M7.5 are in progress: all but the run of the guide by a person, and the new root of `trustyca` by its maintainer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | M8        | Release 2: version check and upgrade    | M    | M7, D4     | done (2026-12-14): the check, the upgrade, offline, the refusals                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| M9 | The ceremony as in production: output folder, entries, one CA configuration per CA, variables. The setup of an org's CA in the console is planned in `trustyca-ui` and `trustyca` | L | M9.5 needs M9.4 in a release of `xpki`: see M9 | started 2026-12-15: M9.1 to M9.5 are done, M9.4 in `xpki` v2.1.345. Next M9.6 in `trustyca`, then M9.7 in `trustyca-ui`; M9.9 needs its design |
 
 Sizes are estimates for ordering, not commitments: S is a few days of
 focused work, M one to two weeks, L more than two weeks.
@@ -231,6 +232,81 @@ Specified in DESIGN.md, section 13.
 | M8.3 | `xpkitui upgrade --from <archive> --checksums <file>` for machines without a network                                                                   | The same verification as M8.2                                                          | done (2026-12-14). `upgrade.Installer.InstallFrom` (`internal/upgrade/offline.go`) and the flags `--from` and `--checksums` of `xpkitui upgrade`, which go together: the signature next to the checksum file (`checksums.txt.minisig`) verified with the compiled key, the release the one its trusted comment names and newer than the build, the archive the one of that release for the platform, copied next to the executable and checked there, then the install of M8.2 (the run with `--version`, the rename after a link, `xpkitui.old`). The same verification as M8.2 but that the release is the latest, which needs the network: an older signed release newer than the build is installed, and the command prints the release for the operator to check (DESIGN.md, section 13). Verified: `TestInstallRefused`, `TestInstallFiles` and `TestInstallFIFO` leave the old binary and nothing next to it for a tampered archive, a tampered checksum file, another key, a candidate, the comment of another program, an older checksum file also signed, the archive of another release among the files of a newer one, the archive of another platform, a release signed without the archive of the platform, no signature, no archive, the build's own release, a build without a version, a binary that does not run, a checksum file too large, an archive that is a folder, a FIFO in place of any file, ctrl+c before the copy; `TestCopyStopped`, `TestInstall` (also from a link); `TestUpgradeCommandOffline` (no request to the API and no state file read, the flags together only, a hostile path escaped). By hand: a build that reports v0.1.29 upgraded itself to v0.1.30 from the archive, `checksums.txt` and `checksums.txt.minisig` of the published release in a folder, and kept itself as `xpkitui.old`; both report their versions. Not verified: on macOS; from removable media (the files were on a local disk) |
 | M8.4 | Refusals: the executable is not writable; a ceremony session is open; the release is older                                                             | Each prints what to do instead                                                         | done (2026-12-14). `xpkitui upgrade` (`internal/app/upgrade.go`) refuses, with and without a network, once the release is known to be newer and before anything is downloaded or copied, and again under the lock just before the rename (`upgrade.Installer.Ready`), while a ceremony session it knows, opened by this executable, is not sealed (`openSessions`: the session of the state file, the recent ones, and every session in their folders and in the folder of the sessions; `evidence.Glance.Tool`), and says to resume it in the Ceremony workspace and close or abort it; a session of another executable, which this one cannot resume, is named and is no refusal. `upgrade.Manual` (`internal/upgrade/manual.go`) is a folder of the executable that cannot be written (`Installer.writable`, a file created and removed there before a download or a copy), a release older than the build or a build without a version; the command prints the steps of an install by hand of the release, with its page, the archive, `minisign` with the key, the digest, `tar` and the executable. Each refusal exits with 1 and leaves the executable. Verified: `TestUpgradeManual`, `TestUpgradeNotWritable` (online and offline, nothing downloaded), `TestUpgradeReady` (asked before a download and before the rename, not when there is nothing to upgrade), `TestLookFIFO` (a transcript that is a FIFO is refused at once), `TestUpgradeSessionOpen` (an open session of the executable refuses both upgrades before a download, and not when there is nothing to upgrade, and is named escaped, found in the folder of the sessions, as the session of the state file and as a recent one; a sealed one does not; aborted, the upgrade runs; a session of another executable is named and the upgrade runs), `TestUpgradeCommandManual` (the three texts with their steps, and the steps from the files of `--from`), `TestKey` (`PublicKey.String`). By hand: a build reporting v0.1.99 against GitHub printed the steps for v0.1.30, and a build reporting v0.1.29 in a folder of mode 0500 printed them; the steps, followed as printed, verified the published v0.1.30 with minisign and `sha256sum` and gave a binary that reports v0.1.30. Not verified: a session left open by the program itself (sessions of the tests are made with `evidence.Create`), a folder of root (a folder without write permission stands for it), and macOS (`shasum`) |
 
+## M9: The ceremony as in production
+
+Goal: a ceremony is run with the files and on the machines it has in
+production. From the feedback of 2026-12-15. Each task that changes what the
+design says changes the design first.
+
+### The target
+
+A CA configuration belongs to the CA that signs with it, and has the
+profiles of what that CA signs, nothing else. A CSR profile says who the
+certificate is for and what its key is; a certificate profile says what the
+issuer lets it be. The certificate is made of both.
+
+| Place | Its key | CA configuration | Validity it gives | Plans it runs (template) |
+| ----- | ------- | ---------------- | ----------------- | ------------------------ |
+| Root, offline | Root | `ca-config.root.yaml`: `ROOT` (its own certificate, once) and `L1_CA` | Root 20 to 25 years, L1 5 to 10 | `root`; later `sign` for the request of L1 |
+| L1, offline | L1 | `ca-config.l1.yaml`: the profiles of signing CAs only (`L2_CA`) | L2 up to 5 years | `request`; later `sign` for the request of L2 |
+| `trustyca`, online | L2, one for each org | None: the certificates of Root and L1 come with the certificate of L2, for each org | The profiles in the database | None: an admin of the org sets the CA up in the console (below) |
+
+The plan `hierarchy` and `etc/dev/ceremony`, with all CAs in one plan, stay
+for development and a lab.
+
+### The CA of an org
+
+Decided 2026-12-15: each org sets up its own CA, and the ceremony of its L2
+starts in the console (`trustyca-ui`). The console does the online part, and
+`xpkitui` the offline one.
+
+1. Console: the admin of the org says the subject, where the key is made and
+   its algorithm. `trustyca` makes the key and its request: the issuer is
+   `Pending`, and the admin downloads the CSR.
+2. Offline: `xpkitui` signs the CSR with L1 in a signing session (the
+   template `sign`), with its evidence.
+3. Console: the admin uploads the certificate, its chain and the root. The
+   issuer is `Active` when they verify for the key of step 1.
+4. Console: the admin adds certificate profiles, and issues a first
+   certificate.
+
+The signing key is chosen in step 1 and not after the signature: the key
+signs its own request, and the certificate is for that key. An org whose CA
+key exists already takes the other way, Import issuer, with its certificate
+and the URI of its key.
+
+`RegisterIssuer` without a parent, `ActivateIssuer`, `ImportIssuer` and
+`RegisterProfile` do this today, and the console has a page for each. What
+is missing is the way from one to the next.
+
+### Order
+
+M9.4 first, so that one release of `xpki` has what is needed. Then M9.1, M9.2,
+M9.3 and M9.5 here, then `trustyca`, then the console.
+
+```mermaid
+flowchart LR
+  X1[M9.4 xpki: variables] -->|merge, release| U5[M9.5 xpkitui: variables]
+  U1[M9.1 output folder]
+  U2[M9.2 entries] --> U3[M9.3 one configuration per CA]
+  U3 --> U5
+  U3 --> T6[M9.6 trustyca: RM-011]
+  T6 --> W7[M9.7 trustyca-ui: phase 11]
+  U3 --> C9[M9.9 CRL of offline CAs]
+```
+
+| ID | Repository | Task | Done when |
+| -- | ---------- | ---- | --------- |
+| M9.1 | `xpkitui` | A rehearsal is written to `<output>/rehearsal/<plan name>`, where output is the Output folder of Home, and no longer next to the plan. Without an output folder, `h` asks for one. Before it runs, a question says the folder: that it will be created, or that it has the rehearsal of plan X made on a date, which will be replaced. A folder that is not empty and is not a rehearsal (no `expect.json` with `plan.digest`) is refused and never removed: the replacement removes the whole folder today, which is safe only next to the plan. Sessions start from the same folder: their default is the parent of the plan folder today, also inside the checkout. `FindRehearsal`, `ReadRehearsal` and `Rehearse` take the folder | `h` on `etc/dev/ceremony` leaves `git status` clean; tests for a missing, an empty, a replaced and a foreign folder; a session finds the rehearsal. **Done 2026-12-15.** Verified: the tests of the folder (`place_test.go` in `internal/ceremony` and in the workspace), and the built program on a terminal (tmux, 120 by 40) with a copy of `etc/prod/root`: `h` asked for the output folder, said the folder, and left the plan folder as it was |
+| M9.2 | `xpkitui` | The entries of a plan are in groups: Request session (creates keys), Signing session (signs requests), Bundles. Each shows its CSR profile and its certificate profile under these names; a root has both. `enter` on a signing opens its certificate profile in the CA configuration, at its line, not the whole file; `c` does so for a root. `k` is offered only for a file whose content does not tell its kind, so a CA configuration is never checked as a CSR profile. The workspace is called Profiles: it has both kinds (the first step of F7) | Golden tests of the groups; `k` on a CA configuration changes nothing; the error `unknown key "profiles"` cannot be reached from a plan. **Done 2026-12-15.** Verified: the golden files and tests of the Ceremony and Profiles workspaces; a plan with one root and its links on a terminal |
+| M9.3 | `xpkitui` | One CA configuration per CA: the templates `root` and `request` write what the table says, and a new template `sign` signs a request from another machine (`csr`) with a CA that exists (`issuer: {cert, key}`). The schema has both already; only the template is missing. `etc/` gets a set for production, `root/`, `l1/`, to copy and change. The validities of the development files (43800h for every CA) become those of the templates (20, 10 and 5 years). `l: WA` becomes `st: WA` | The set runs as four ceremonies in folders of their own, on in-memory providers: root, request of L1, L1 signed by the root, L2 signed by L1; `openssl verify` accepts the chain. **Done 2026-12-15.** `etc/prod` has `root/` and `l1/`; the template `sign` is in the wizard. Verified: `TestProduction` runs the four ceremonies on in-memory providers, with `openssl verify` (OpenSSL 3.5.5), `TestProductionFiles`, `TestTemplateSign`. Not verified: the set with an HSM, whose module and token in `etc/prod` are examples |
+| M9.4 | `xpki` | Variables in a CSR profile and in a CA configuration. **Done 2026-12-15, released in `xpki` v2.1.345**: `csr.ExpandProfile(name, data, lookup)` and `authority.ExpandConfig` return the content with the value of each `${NAME}`, on the same lines in YAML and JSON, for `csr.DecodeProfile` and `authority.ParseConfig` to read. Content in and content out, because the digest, the rehearsal and the evidence here are made of contents. `lookup` is `os.LookupEnv` or one of the caller, in place of the planned `configloader.Expander`, which cannot tell a variable that is not set and reads `file://`. `hsm-tool csr create` and `gen-cert` use it | Verified in `xpki`: a common name, a size, an unset variable, a value with a line break or a key, all formats; a fuzz test that a variable adds no key; `make lint`, `make test-tags`, `make covtest` |
+| M9.5 | `xpkitui` | Plans with variables, with the `xpki` release that has M9.4. The lint gives each CSR profile and CA configuration to `ExpandProfile` or `ExpandConfig` once, when it reads the file, and the plan has the result from then on: the digest, the rehearsal, the review and the copy in the evidence have the values, as a PIN is taken out before the digest today, and `ceremony verify` needs no environment. For a CA configuration this closes a gap: its variables are replaced from the environment already, and the digest does not change with them; `env://`, which `ExpandConfig` leaves, becomes a finding in a plan. The plan page shows each variable with its value; the Profiles workspace checks a file with variables as well | A changed variable makes the rehearsal stale; an unset one is a finding with its line; a sealed session verifies with an empty environment. **Done 2026-12-15.** Verified: `TestPlanVariables` (the three points), `TestPlanVariableNotSet`, `TestPlanFromTheEnvironment`, the tests of `pkiconf`, `ops` and both workspaces; the page of a plan, the rehearsal and Profiles on a terminal with a variable. For M9.1 to M9.5 together, on the machine of the developer: `make lint`, `make test`, `make test-tags`, `make covtest`, `make test RACE=true TEST_FLAGS="-count=1"`, and the tests of the fixtures with `XPKI_INTEGRATION=required`. Not verified: CI |
+| M9.6 | `trustyca` | What the setup of an org needs from the server: the list of key providers, giving up a `Pending` issuer, a production configuration without platform issuers. Moved to its `ROADMAP.md`, RM-011 | There |
+| M9.7 | `trustyca-ui` | The online part of the ceremony in the console. It is a project of its own: the web needs its own form of what this program does in a terminal. Moved to its `Documentation/PLAN.md`, phase 11, and `DESIGN.md`, section 8.9, which say what of this repository is the example for which part | There |
+| M9.8 | | Merged into M9.6 | |
+| M9.9 | `xpkitui`, `trustyca` | CRLs of the offline CAs: decision D6 (`trustyca` ROADMAP RM-012), which production needs now. With L1 online, `trustyca` publishes its CRL; offline, nobody does. A plan also gives a certificate no CRL, OCSP or issuer address, unless a profile has the raw extension. First the design: addresses on a signing, a session that signs a CRL, and how `trustyca` gets and serves it for each org | The design is accepted; then tasks of its own |
+
 ## Feedback of 2026-12-12
 
 Six points of the developer after M5.9, with the decisions taken on them:
@@ -262,7 +338,7 @@ the issued L2 certificate. CI verification of these changes is pending.
 ## Work in other repositories
 
 Requests to `xpki` (DESIGN.md, section 14). U1 to U7 are in `xpki`
-v2.1.338, U8 and U9 in v2.1.341, the version of `go.mod`. None blocked a
+v2.1.338, U8 and U9 in v2.1.341, U10 in v2.1.345, the version of `go.mod`. None blocked a
 milestone, so a part of the program still has the workaround it was
 written with; removing one is a task of its own. U6 was withdrawn: a root
 is made in one step. U7 was added with M2.7. U8 and U9 were added with
@@ -278,6 +354,7 @@ M3a.1 on 2026-12-09, and replaced their workarounds on 2026-12-11 (M4.8).
 | U7  | Say which providers a build has, and why one is left out                   | `loader.Providers`                                                                   | Not used yet: `provider.Built` repeats the build constraints                                                                                                                                                                 |
 | U8  | Load a CA configuration from its content, without values from other places | No. In v2.1.341: `authority.ParseConfig`, with an expander of the caller | Used since 2026-12-11: `pkiconf.ParseCAConfig` gives it the content that was read, and refuses `file://` and `secret://`; `ops` and the lint read every CA configuration with it |
 | U9  | What `Issuer.Sign` and `NewRoot` would sign, without a signature           | No. In v2.1.341: `authority.Issuer.Preview` and `authority.PreviewRoot` | Used since 2026-12-11: the review of a signature and of a root is the certificate the library makes without a signature (`signPlan.try`, `planRoot`); no key is made for a review |
+| U10 | Variables in a CSR profile and a CA configuration, as content with the values (M9.4) | No. In v2.1.345: `csr.ExpandProfile` and `authority.ExpandConfig` | Used since 2026-12-15 (M9.5): `pkiconf` puts the values in before a file is checked, and a plan has the result |
 
 `trustyca`: the CSR profiles under `etc/dev/certs/csr_profile` write the
 subject as `C:`, `L:`, `O:`. The keys are `c`, `l`, `o`. Until `xpki`

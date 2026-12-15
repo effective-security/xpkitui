@@ -37,7 +37,7 @@ const (
 // The texts of notices.
 const (
 	noPlanText    = "No plan is in use: o opens one, n makes one from a template."
-	notLinkedText = "The finding is about a file CSR Profiles does not open: change it in your editor, then r reads the plan again."
+	notLinkedText = "The finding is about a file Profiles does not open: change it in your editor, then r reads the plan again."
 	noCAText      = "The plan names no CA configuration."
 	notReadText   = "The plan is not read: its findings say why."
 )
@@ -62,6 +62,9 @@ const (
 	// stageRehearsal is the rehearsal of the open plan: the preview of
 	// each step, and what differs from the rehearsal before.
 	stageRehearsal
+	// stagePlace asks, before a rehearsal, for the folder it is written
+	// to.
+	stagePlace
 	// stageSetup is the start of a session: its type, the entries it
 	// runs, its inputs and its folder.
 	stageSetup
@@ -94,8 +97,8 @@ var (
 	openKey     = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "check selected plan"))
 	browseKey   = key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "browse plans"))
 	newKey      = key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "new plan"))
-	linkKey     = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open in CSR Profiles"))
-	caKey       = key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "CA configuration"))
+	linkKey     = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open in Profiles"))
+	caKey       = key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "certificate profile"))
 	reloadKey   = key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "read again"))
 	moveKey     = key.NewBinding(key.WithKeys("up", "down"), key.WithHelp("up/down", "move"))
 	scrollKey   = key.NewBinding(key.WithKeys("up", "down", "pgup", "pgdown"), key.WithHelp("up/down", "scroll"))
@@ -222,12 +225,14 @@ type Model struct {
 	report *plan.Report
 	rows   []row
 	cursor int
-	// found is the rehearsal next to the open plan, as it was read with
-	// its check; findErr says why it was not read.
+	// found is the rehearsal of the open plan in the output folder, as it
+	// was read with its check; findErr says why it was not read.
 	found   *plan.Found
 	findErr error
 	// rehearsal is what the page of the rehearsal shows.
 	rehearsal rehearsal
+	// placement is the question before a rehearsal.
+	placement placement
 
 	// start is the session that is started, and then open.
 	start start
@@ -313,12 +318,12 @@ func (m Model) lintOptions() plan.LintOptions {
 func (m Model) lint(path string) (Model, tea.Cmd) {
 	m.seq++
 	m.reading = true
-	seq, opts := m.seq, m.lintOptions()
+	seq, opts, output := m.seq, m.lintOptions(), m.output()
 	return m, func() tea.Msg {
 		report, err := plan.Lint(path, opts)
 		msg := lintedMsg{seq: seq, path: path, report: report, err: err}
 		if err == nil {
-			msg.found, msg.findErr = plan.FindRehearsal(report)
+			msg.found, msg.findErr = plan.FindRehearsal(report, output)
 		}
 		return msg
 	}
@@ -401,6 +406,9 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 	case lintedMsg:
 		return m.linted(msg)
 
+	case placedMsg:
+		return m.placed(msg)
+
 	case rehearsedMsg:
 		return m.rehearsed(msg)
 
@@ -478,6 +486,8 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 			return m.lint(msg.Path)
 		case listID:
 			return m.listSessions(msg.Path)
+		case outputID:
+			return m.pickedOutput(msg.Path)
 		}
 		return m.pickedSession(msg)
 
@@ -490,6 +500,8 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 			m.stage = stageStart
 		case listID:
 			m.stage = stageSessions
+		case outputID:
+			return m.closedOutput(), nil
 		default:
 			m.stage = stageSetup
 		}
@@ -656,6 +668,8 @@ func (m Model) typed(msg tea.Msg) (Model, tea.Cmd) {
 		return m.checksKey(press)
 	case stageRehearsal:
 		return m.rehearsalKey(press)
+	case stagePlace:
+		return m.placeKey(press)
 	case stageTemplate:
 		return m.templateKey(press)
 	case stageDraft:
@@ -713,7 +727,7 @@ func (m Model) planKey(press tea.KeyPressMsg) (Model, tea.Cmd) {
 		if m.report.Plan.CAConfig == "" {
 			return m, kit.Notify(noCAText)
 		}
-		return m, profiles.Open(m.inPlan(m.report.Plan.CAConfig), 0, pkiconf.UseUnknown)
+		return m, m.openCA()
 	case key.Matches(press, linkKey):
 		return m, m.link()
 	}
@@ -723,55 +737,90 @@ func (m Model) planKey(press tea.KeyPressMsg) (Model, tea.Cmd) {
 // pageItems is how far pgup and pgdn move the cursor of a plan.
 const pageItems = 10
 
-// items is the number of the items of the open plan: its entries, then
-// its findings.
+// items is the number of the items of the open plan, in the order of the
+// page: its entries, the variables of its files, then its findings.
 func (m Model) items() int {
 	if m.report == nil {
 		return 0
 	}
-	return len(m.rows) + len(m.report.Findings)
+	return m.firstFinding() + len(m.report.Findings)
+}
+
+// firstFinding is the item of the first finding of the open plan.
+func (m Model) firstFinding() int { return len(m.rows) + len(m.report.Variables) }
+
+// variable returns the variable under the cursor of the open plan.
+func (m Model) variable() (plan.Variable, bool) {
+	i := m.cursor - len(m.rows)
+	if i < 0 || i >= len(m.report.Variables) {
+		return plan.Variable{}, false
+	}
+	return m.report.Variables[i], true
+}
+
+// openCA returns the command that opens the CA configuration of the plan in
+// Profiles, at the certificate profile of the entry under the cursor when it
+// has one.
+func (m Model) openCA() tea.Cmd {
+	line := 0
+	if m.cursor < len(m.rows) {
+		line = m.rows[m.cursor].line
+	}
+	return profiles.Open(m.inPlan(m.report.Plan.CAConfig), filekind.CAConfig, line, pkiconf.UseUnknown)
 }
 
 // link returns the command that opens the file of the item under the
-// cursor in CSR Profiles: the CSR profile of a root or a request, the CA
-// configuration of a signing, or the file of a finding when it is one of
-// these. A finding of another file is said.
+// cursor in Profiles: the CSR profile of a root or a request, the
+// certificate profile of a signing in the CA configuration, the file of a
+// variable at its line, or the file of a finding when it is one of these. A
+// finding of another file is said.
 func (m Model) link() tea.Cmd {
 	if m.cursor < len(m.rows) {
 		r := m.rows[m.cursor]
-		if r.file == "" {
-			return nil
+		switch {
+		case r.file != "":
+			return profiles.Open(r.file, filekind.CSRProfile, 0, r.use)
+		case r.kind == evidence.KindSigning && m.report.Plan.CAConfig == "":
+			return kit.Notify(noCAText)
+		case r.kind == evidence.KindSigning:
+			return m.openCA()
 		}
-		return profiles.Open(r.file, 0, r.use)
+		return nil
 	}
-	i := m.cursor - len(m.rows)
+	if v, ok := m.variable(); ok {
+		if path, kind, use, ok := m.profileFile(m.inPlan(filepath.FromSlash(v.File))); ok {
+			return profiles.Open(path, kind, v.Line, use)
+		}
+		return kit.Notify(notLinkedText)
+	}
+	i := m.cursor - m.firstFinding()
 	if i >= len(m.report.Findings) {
 		return nil
 	}
 	f := m.report.Findings[i]
-	if path, use, ok := m.profileFile(f.File); ok {
-		return profiles.Open(path, f.Line, use)
+	if path, kind, use, ok := m.profileFile(f.File); ok {
+		return profiles.Open(path, kind, f.Line, use)
 	}
 	return kit.Notify(notLinkedText)
 }
 
-// profileFile returns a file CSR Profiles opens for a file a finding is
+// profileFile returns a file Profiles opens for a file a finding is
 // about: a CSR profile of the plan, with what its request is for, or its
 // CA configuration. The plan names them; nothing is read.
-func (m Model) profileFile(file string) (string, pkiconf.Use, bool) {
+func (m Model) profileFile(file string) (string, filekind.Kind, pkiconf.Use, bool) {
 	p := m.report.Plan
 	if p == nil || file == "" {
-		return "", pkiconf.UseUnknown, false
+		return "", filekind.Unknown, pkiconf.UseUnknown, false
 	}
 	file = filepath.Clean(file)
 	if p.CAConfig != "" && m.inPlan(p.CAConfig) == file {
-		return file, pkiconf.UseUnknown, true
+		return file, filekind.CAConfig, pkiconf.UseUnknown, true
 	}
-	i := slices.IndexFunc(m.rows, func(r row) bool { return r.csrProfile && r.file == file })
+	i := slices.IndexFunc(m.rows, func(r row) bool { return r.file == file })
 	if i < 0 {
-		return "", pkiconf.UseUnknown, false
+		return "", filekind.Unknown, pkiconf.UseUnknown, false
 	}
-	return file, m.rows[i].use, true
+	return file, filekind.CSRProfile, m.rows[i].use, true
 }
 
 // inPlan returns the path of a file a plan names: relative to the folder
@@ -848,6 +897,8 @@ func (m Model) Keys() []key.Binding {
 			keys = append(keys, listKey)
 		}
 		return append(keys, moveKey, caKey, reloadKey, fieldsKey, backKey)
+	case stagePlace:
+		return m.placeKeys()
 	case stageSetup:
 		return m.setupKeys()
 	case stageChecks:

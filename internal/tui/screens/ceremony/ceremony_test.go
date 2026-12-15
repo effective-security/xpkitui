@@ -95,6 +95,8 @@ func newFixture(t *testing.T) *fixture {
 	}
 	require.NoError(t, os.Mkdir(f.dir, 0o700))
 	require.NoError(t, os.Mkdir(f.scratch, 0o700))
+	// the output folder, as Home has it
+	f.store.Select(state.KindOutput, f.dir)
 	f.hsm = &providertest.HSM{PIN: hsmPIN}
 	f.manager = provider.New(provider.Options{
 		Redact: f.redact,
@@ -341,7 +343,14 @@ func shown(t *testing.T, msgs []tea.Msg, title string) tea.Msg {
 	return nil
 }
 
-// inProfiles gives what the workspace hands over to a CSR Profiles
+// at returns the workspace with the cursor of the plan on an item.
+func (f *fixture) at(w kit.Workspace, item int) kit.Workspace {
+	m := w.(Model)
+	m.cursor = item
+	return m
+}
+
+// inProfiles gives what the workspace hands over to a Profiles
 // workspace and returns that workspace, as the root model would.
 func (f *fixture) inProfiles(msg tea.Msg) kit.Workspace {
 	f.t.Helper()
@@ -378,7 +387,7 @@ func TestStart(t *testing.T) {
 	assert.Equal(t, stageTemplate, w.(Model).stage)
 	assert.False(t, w.(Model).Modal(), "a list keeps no key of the bar")
 	f.golden("templates", w)
-	w, _ = f.press(w, "down", "down", "down", "down")
+	w, _ = f.press(w, "down", "down", "down", "down", "down", "down")
 	assert.Equal(t, len(plan.Templates())-1, w.(Model).wizard.cursor)
 	w, _ = f.press(w, "up")
 	assert.Equal(t, len(plan.Templates())-2, w.(Model).wizard.cursor)
@@ -473,6 +482,12 @@ func TestWizardTemplates(t *testing.T) {
 				// the key of the CA that signs is on a token
 				answers[fieldIssuerCert], answers[fieldIssuerKey] = f.issuer()
 				answers[fieldWhere], answers[fieldCrypto] = whereFile, f.write("tokens/softhsm.json", tokenText)
+			}
+			if info.Sign {
+				answers[fieldOrganization], answers[fieldCountry] = "", ""
+				answers[fieldCSR] = f.write("media/l1.csr", f.csr())
+				answers[fieldIssuerConfig] = f.write("outside/ca-config.root.yaml", signConfig)
+				answers[fieldProfile] = "L1_CA"
 			}
 			w := f.drafted(info.Template, answers)
 			draft := w.(Model).wizard.draft
@@ -573,6 +588,62 @@ func (f *fixture) issuer() (cert, keyRef string) {
 	return cert, keyRef
 }
 
+// signConfig is the CA configuration of the CA of issuer.
+const signConfig = `profiles:
+  L1_CA:
+    expiry: 87600h
+    usages:
+      - cert sign
+      - crl sign
+    ca_constraint:
+      is_ca: true
+      max_path_len: 0
+`
+
+// csr returns the request of a CA whose key is on another machine.
+func (f *fixture) csr() string {
+	f.t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(f.t, err)
+	der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
+		Subject: pkix.Name{CommonName: "Outside Level 1 CA"},
+	}, key)
+	require.NoError(f.t, err)
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der}))
+}
+
+// The plan of a signature takes its request and its issuer from its own
+// files: its session needs no sealed session, and says so.
+func TestSignPlanNeedsNoInput(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	// the module of the token is a file, so that a session may open
+	module, err := providertest.WriteModule(f.dir)
+	require.NoError(t, err)
+	token, err := providertest.WriteConfig(f.dir, module, "xpki_ceremony")
+	require.NoError(t, err)
+	answers := f.answers(plan.TemplateSign)
+	answers[fieldOrganization], answers[fieldCountry] = "", ""
+	answers[fieldWhere], answers[fieldCrypto] = whereFile, token
+	answers[fieldIssuerCert], answers[fieldIssuerKey] = f.issuer()
+	answers[fieldCSR] = f.write("media/l1.csr", f.csr())
+	answers[fieldIssuerConfig] = f.write("outside/ca-config.root.yaml", signConfig)
+	answers[fieldProfile] = "L1_CA"
+	w := f.drafted(plan.TemplateSign, answers)
+	w, _ = f.press(w, "enter")
+	require.Equal(t, stagePlan, w.(Model).stage)
+	view := f.view(w)
+	assert.Contains(t, view, "request/l1.csr")
+	assert.Contains(t, view, "L1_CA")
+
+	w, _ = f.press(w, "s")
+	m := w.(Model)
+	require.Equal(t, evidence.SessionSigning, m.start.typ)
+	assert.Contains(t, f.view(w), "None, and none is needed")
+	_, texts := f.press(w, "enter")
+	assert.NotContains(t, texts, noInputText)
+}
+
 // A PIN that is written in a token configuration the plan copies is not
 // drawn, and the redactor of the log has it before anything is shown.
 func TestWizardPIN(t *testing.T) {
@@ -618,10 +689,10 @@ func TestPlan(t *testing.T) {
 	}
 	assert.Equal(t, []string{"root root", "request l1_ca", "request l2_ca", "signing l1_ca", "signing l2_ca", "bundle cabundle"}, ids)
 
-	// enter on the root opens its CSR profile in CSR Profiles, checked as
+	// enter on the root opens its CSR profile in Profiles, checked as
 	// the one of a root
 	_, msgs := f.pressed(w, "enter")
-	p := f.inProfiles(shown(t, msgs, "CSR Profiles"))
+	p := f.inProfiles(shown(t, msgs, "Profiles"))
 	view := tuitest.Plain(p.View(f.size.Width, f.size.Height))
 	assert.Contains(t, view, "csr_profile/root.yaml")
 	assert.Contains(t, view, "checked as the profile of a root")
@@ -629,20 +700,31 @@ func TestPlan(t *testing.T) {
 	// a request is the one of a CA
 	w, _ = f.press(w, "down")
 	_, msgs = f.pressed(w, "enter")
-	p = f.inProfiles(shown(t, msgs, "CSR Profiles"))
+	p = f.inProfiles(shown(t, msgs, "Profiles"))
 	view = tuitest.Plain(p.View(f.size.Width, f.size.Height))
 	assert.Contains(t, view, "csr_profile/l1_ca.yaml")
 	assert.Contains(t, view, "checked as the profile of a CA")
 
-	// a signing has the CA configuration, and so has c
+	// c on it has no certificate profile: the whole CA configuration
+	assert.Contains(t, f.view(w), "c opens the CA configuration")
+
+	// a signing has its certificate profile in the CA configuration, at its
+	// line, for enter and for c
 	w, _ = f.press(w, "down", "down")
-	assert.Contains(t, f.view(w), "enter opens the CA configuration of the plan")
-	_, msgs = f.pressed(w, "enter")
-	p = f.inProfiles(shown(t, msgs, "CSR Profiles"))
-	assert.Contains(t, tuitest.Plain(p.View(f.size.Width, f.size.Height)), "ca-config.yaml")
-	_, msgs = f.pressed(w, "c")
-	p = f.inProfiles(shown(t, msgs, "CSR Profiles"))
-	assert.Contains(t, tuitest.Plain(p.View(f.size.Width, f.size.Height)), "CA configuration")
+	assert.Contains(t, f.view(w), "enter opens the certificate profile L1_CA in the CA configuration")
+	for _, name := range []string{"enter", "c"} {
+		_, msgs = f.pressed(w, name)
+		p = f.inProfiles(shown(t, msgs, "Profiles"))
+		view = tuitest.Plain(p.View(f.size.Width, f.size.Height))
+		assert.Contains(t, view, "ca-config.yaml", name)
+		assert.Contains(t, view, "CA configuration", name)
+		assert.Regexp(t, `>\s+\d+\s+L1_CA:`, view, name)
+	}
+
+	// c on a root opens its own
+	_, msgs = f.pressed(f.at(w, 0), "c")
+	p = f.inProfiles(shown(t, msgs, "Profiles"))
+	assert.Regexp(t, `>\s+\d+\s+ROOT:`, tuitest.Plain(p.View(f.size.Width, f.size.Height)))
 
 	// a bundle has no file
 	w, _ = f.press(w, "down", "down")
@@ -664,7 +746,7 @@ func TestPlan(t *testing.T) {
 	assert.Equal(t, stagePlan, w.(Model).stage)
 }
 
-// A finding of a file CSR Profiles opens leads there, to its line; the
+// A finding of a file Profiles opens leads there, to its line; the
 // plan is checked again when the workspace is shown and with r.
 func TestPlanFindings(t *testing.T) {
 	t.Parallel()
@@ -697,7 +779,7 @@ func TestPlanFindings(t *testing.T) {
 	assert.Contains(t, f.view(w), "enter opens the file of the finding")
 	f.golden("finding", w)
 	_, msgs := f.pressed(w, "enter")
-	p := f.inProfiles(shown(t, msgs, "CSR Profiles"))
+	p := f.inProfiles(shown(t, msgs, "Profiles"))
 	assert.Contains(t, tuitest.Plain(p.View(f.size.Width, f.size.Height)), "bogus")
 
 	// a finding of the plan file is not opened there
@@ -738,13 +820,20 @@ func TestPlanFindings(t *testing.T) {
 	assert.Equal(t, stageStart, w.(Model).stage)
 }
 
-// A plan without a CA configuration, the plan of a request only.
+// A plan without a CA configuration: one of a request only, whose CA signs
+// nothing.
 func TestPlanWithoutCA(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	w := f.drafted(plan.TemplateRequest, f.answers(plan.TemplateRequest))
 	w, _ = f.press(w, "enter")
 	require.Equal(t, stagePlan, w.(Model).stage)
+	path := w.(Model).report.Path
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, []byte(strings.Replace(string(data), "ca_config: ca-config.l1.yaml\n", "", 1)), 0o600))
+	w, _ = f.press(w, "r")
+	require.Empty(t, w.(Model).report.Plan.CAConfig)
 	_, texts := f.press(w, "c")
 	assert.Equal(t, []string{noCAText}, texts)
 	assert.Equal(t, pkiconf.UseUnknown, w.(Model).rows[0].use, "no signing says what the request is for")

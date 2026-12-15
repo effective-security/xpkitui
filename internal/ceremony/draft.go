@@ -509,30 +509,71 @@ const (
 )
 
 // externalFiles are the files of a CA that is not made by the plan, as
-// the plan names them.
+// the plan names them: its certificate and its key reference, and, for the
+// signature of a request from another machine, the CA configuration it
+// signs with and the request.
 type externalFiles struct {
-	cert string
-	key  string
+	cert   string
+	key    string
+	config string
+	csr    string
+}
+
+// externalFile is a file of externalFiles to copy.
+type externalFile struct {
+	from   string
+	folder string
+	kind   filekind.Kind
+	want   string
+	secret bool
+	to     *string
 }
 
 // issuer copies the certificate and the key reference of the CA that
-// signs and is not made by the plan. The file of the key holds a pkcs11:
+// signs and is not made by the plan, and what else a signature of a
+// request from another machine needs. The file of the key holds a pkcs11:
 // URI: a file with a key is not copied.
 func (b *builder) issuer() (*externalFiles, error) {
-	if !slices.ContainsFunc(b.spec.slots, func(sl slot) bool { return sl.external }) {
+	if !b.spec.sign && !slices.ContainsFunc(b.spec.slots, func(sl slot) bool { return sl.external }) {
 		return nil, nil
 	}
 	var out externalFiles
-	for _, file := range []struct {
-		from   string
-		kind   filekind.Kind
-		want   string
-		secret bool
-		to     *string
-	}{
-		{b.req.IssuerCert, filekind.Certificate, "the certificate of the CA that signs", false, &out.cert},
-		{b.req.IssuerKey, filekind.KeyRef, "a file with the pkcs11: URI of the key of the CA that signs", true, &out.key},
-	} {
+	files := []externalFile{
+		{
+			from:   b.req.IssuerCert,
+			folder: IssuerFolder,
+			kind:   filekind.Certificate,
+			want:   "the certificate of the CA that signs",
+			to:     &out.cert,
+		},
+		{
+			from:   b.req.IssuerKey,
+			folder: IssuerFolder,
+			kind:   filekind.KeyRef,
+			want:   "a file with the pkcs11: URI of the key of the CA that signs",
+			secret: true,
+			to:     &out.key,
+		},
+	}
+	if b.spec.sign {
+		files = append(files,
+			externalFile{
+				from:   b.req.IssuerConfig,
+				folder: IssuerFolder,
+				kind:   filekind.CAConfig,
+				want:   "the CA configuration of the CA that signs",
+				to:     &out.config,
+			},
+			externalFile{
+				from:   b.req.CSR,
+				folder: RequestFolder,
+				kind:   filekind.Request,
+				want:   "a certificate request",
+				to:     &out.csr,
+			},
+		)
+	}
+	for _, file := range files {
 		data, kind, err := source(file.from)
 		if err != nil {
 			return nil, err
@@ -551,7 +592,7 @@ func (b *builder) issuer() (*externalFiles, error) {
 			return nil, errors.Wrapf(ErrNotCopied, "the URI in %s has a PIN (%s): a plan is copied for others to read, and has none",
 				file.from, uriPINValue)
 		}
-		name, err := b.take(IssuerFolder, file.from, data, file.secret)
+		name, err := b.take(file.folder, file.from, data, file.secret)
 		if err != nil {
 			return nil, err
 		}
@@ -609,7 +650,7 @@ func csrProfileOf(sl slot) string {
 }
 
 // render writes the files of the template: the plan, the CA configuration
-// when the plan makes a certificate, and a CSR profile for every key.
+// of the template, and a CSR profile for every key.
 // crypto is what the plan names as its providers, and issuer the files of
 // a CA that is not in the plan.
 func (b *builder) render(crypto string, issuer *externalFiles) ([]DraftFile, error) {
@@ -626,12 +667,15 @@ func (b *builder) render(crypto string, issuer *externalFiles) ([]DraftFile, err
 		return nil
 	}
 
-	withProfiles := slices.ContainsFunc(b.spec.slots, slot.signed)
-	if err := add(PlanFile, b.plan(crypto, issuer, withProfiles)); err != nil {
+	config := b.spec.config
+	if b.spec.sign {
+		config = issuer.config
+	}
+	if err := add(PlanFile, b.plan(crypto, config, issuer)); err != nil {
 		return nil, err
 	}
-	if withProfiles {
-		if err := add(CAConfigFile, b.caConfig()); err != nil {
+	if b.spec.config != "" {
+		if err := add(b.spec.config, b.caConfig()); err != nil {
 			return nil, err
 		}
 	}
@@ -643,8 +687,15 @@ func (b *builder) render(crypto string, issuer *externalFiles) ([]DraftFile, err
 	return files, nil
 }
 
-// plan writes the plan file.
-func (b *builder) plan(crypto string, issuer *externalFiles, withProfiles bool) *lines {
+// The comments of the plan on its certificate profiles.
+const (
+	profilesUsed   = "The certificate profiles the roots and the signings name."
+	profilesIssuer = "The certificate profiles of the CA that signs, as it keeps them."
+	profilesLater  = "What the CA of this plan signs later, in ceremonies of their own: no entry here uses it."
+)
+
+// plan writes the plan file. config is the CA configuration it names.
+func (b *builder) plan(crypto, config string, issuer *externalFiles) *lines {
 	req, spec := b.req, b.spec
 	t := &lines{}
 	t.line("# The plan of a key ceremony (xpkitui), made from the template")
@@ -656,19 +707,50 @@ func (b *builder) plan(crypto string, issuer *externalFiles, withProfiles bool) 
 	t.line("")
 	t.line("# Where the keys are: a crypto configuration, a token configuration, or %s.", provider.InMemory)
 	t.line("%s: %s", keyCrypto, scalar(crypto))
-	if withProfiles {
-		t.line("")
-		t.line("# The certificate profiles the roots and the signings name.")
-		t.line("%s: %s", keyCAConfig, scalar(CAConfigFile))
+	about := profilesUsed
+	makes := spec.sign || slices.ContainsFunc(spec.slots, slot.signed)
+	switch {
+	case spec.sign:
+		about = profilesIssuer
+	case !makes:
+		about = profilesLater
 	}
 	t.line("")
-	t.line("# A session writes <prefix><id>.csr, .key and .pem.")
+	t.line("# %s", about)
+	t.line("%s: %s", keyCAConfig, scalar(config))
+	t.line("")
+	if spec.sign {
+		t.line("# A session writes <prefix><id>.pem.")
+	} else {
+		t.line("# A session writes <prefix><id>.csr, .key and .pem.")
+	}
 	t.line("%s:", keyOutput)
 	t.line("  %s: %s", keyPrefix, scalar(req.Prefix))
 	t.line("")
 	t.line("options:")
 	t.line("  # no request for a CRL, an OCSP response or a certificate during a session")
 	t.line("  network: false")
+
+	outside := func() {
+		t.line("    # a CA that is not made by this plan: its certificate, and the pkcs11: URI of its key")
+		t.line("    %s:", keyIssuer)
+		t.line("      %s: %s", issuerCert, scalar(issuer.cert))
+		t.line("      %s: %s", issuerKey, scalar(issuer.key))
+	}
+	if spec.sign {
+		t.line("")
+		t.line("# A signing session signs the request with the key of its issuer. It makes no key.")
+		t.line("%s:", listSignings)
+		t.line("  - %s: %s", keyID, signID)
+		t.line("    # the request, whose key was made on another machine: compare its digest with the one it came with")
+		t.line("    %s: %s", keyCSR, scalar(issuer.csr))
+		outside()
+		t.line("    # a profile of the CA configuration")
+		t.line("    %s: %s", keyProfile, scalar(req.Profile))
+		t.line("    # the issuers follow the certificate in its file, without the root")
+		t.line("    %s: true", keyChain)
+		return t
+	}
 
 	key := func(sl slot, ca NewCA) {
 		t.line("  - %s: %s", keyID, sl.id)
@@ -708,16 +790,13 @@ func (b *builder) plan(crypto string, issuer *externalFiles, withProfiles bool) 
 		func(sl slot, _ NewCA) {
 			t.line("  - %s: %s", keyID, sl.id)
 			if sl.external {
-				t.line("    # a CA that is not made by this plan: its certificate, and the pkcs11: URI of its key")
-				t.line("    %s:", keyIssuer)
-				t.line("      %s: %s", issuerCert, scalar(issuer.cert))
-				t.line("      %s: %s", issuerKey, scalar(issuer.key))
+				outside()
 			} else {
 				t.line("    %s: %s", keyIssuer, sl.issuer)
 			}
 			t.line("    %s: %s", keyProfile, sl.profile)
 		})
-	if !withProfiles {
+	if !makes {
 		t.line("")
 		t.line("# No signing: the CA that signs these requests is not in this plan.")
 	}
@@ -733,23 +812,25 @@ func (b *builder) plan(crypto string, issuer *externalFiles, withProfiles bool) 
 }
 
 // caConfig writes the CA configuration: a certificate profile for every
-// CA whose certificate the plan makes.
+// CA whose certificate the plan makes, and for the CAs its CA signs later.
 func (b *builder) caConfig() *lines {
 	t := &lines{}
-	t.line("# The certificate profiles of the plan %s.", b.req.Name)
+	if len(b.spec.later) > 0 {
+		// the configuration of one CA, which it keeps and signs with
+		t.line("# What the %s of the plan %s signs, and nothing else.", b.spec.slots[0].title, b.req.Name)
+	} else {
+		t.line("# The certificate profiles of the plan %s.", b.req.Name)
+	}
 	t.line("profiles:")
 	first := true
-	for i, sl := range b.spec.slots {
-		if !sl.signed() {
-			continue
-		}
+	profile := func(sl slot, about string, expiry time.Duration) {
 		if !first {
 			t.line("")
 		}
 		first = false
-		t.line("  # %s", sl.title)
+		t.line("  # %s%s", sl.title, about)
 		t.line("  %s:", sl.profile)
-		t.line("    expiry: %s", hours(b.req.CAs[i].Expiry))
+		t.line("    expiry: %s", hours(expiry))
 		t.line("    backdate: %s", backdate)
 		t.line("    usages:")
 		t.line("      - cert sign")
@@ -757,6 +838,18 @@ func (b *builder) caConfig() *lines {
 		t.line("    ca_constraint:")
 		t.line("      is_ca: true")
 		t.line("      max_path_len: %d", sl.pathLen)
+	}
+	own := ""
+	if len(b.spec.later) > 0 {
+		own = ": its own certificate, once"
+	}
+	for i, sl := range b.spec.slots {
+		if sl.signed() {
+			profile(sl, own, b.req.CAs[i].Expiry)
+		}
+	}
+	for _, sl := range b.spec.later {
+		profile(sl, ", signed in a ceremony of its own", sl.expiry)
 	}
 	return t
 }

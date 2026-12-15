@@ -2,7 +2,7 @@
 common_name: "xpkitui dev client"
 names:
   - c: US
-    l: WA
+    st: WA
     o: xpkitui dev
 san:
   - spiffe://myservice/client

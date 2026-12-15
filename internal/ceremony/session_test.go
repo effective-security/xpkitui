@@ -68,8 +68,10 @@ type engine struct {
 	dir      string
 	planDir  string
 	sessions string
-	manager  *provider.Manager
-	report   *Report
+	// output is the output folder of the rehearsals.
+	output  string
+	manager *provider.Manager
+	report  *Report
 	// providers are given to a session: the ones of the manager, or a
 	// test wraps them.
 	providers Providers
@@ -99,9 +101,11 @@ func newEngine(t *testing.T, fixedRoot bool) *engine {
 		dir:      dir,
 		planDir:  filepath.Join(dir, "plan"),
 		sessions: filepath.Join(dir, "sessions"),
+		output:   filepath.Join(dir, "output"),
 		now:      time.Now(),
 	}
 	require.NoError(t, os.MkdirAll(e.sessions, 0o700))
+	require.NoError(t, os.MkdirAll(e.output, 0o700))
 	module, err := providertest.WriteModule(dir)
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Join(e.planDir, "csr"), 0o700))

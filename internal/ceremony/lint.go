@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -97,6 +96,9 @@ type LintOptions struct {
 	// plan, before anything else is done with the file
 	// (logcapture.Redactor.Add). Nil redacts nothing.
 	Redact func(secret string)
+	// Lookup has the values of the variables of the CSR profiles and the
+	// CA configuration, ${NAME}; nil is the environment of the process.
+	Lookup pkiconf.Lookup
 }
 
 // File is one file of a plan, as a session copies it into its evidence.
@@ -128,9 +130,33 @@ type Report struct {
 	// rehearsal takes their place with its own (Rehearse).
 	Providers []PlanProvider
 
+	// Variables are the variables of the CSR profiles and the CA
+	// configuration, each once for a file, in the order the files were
+	// read. Files have their values in their place.
+	Variables []Variable
+
 	// uses are what the certificates of the signings are, by ID, as the
 	// rules worked them out.
 	uses map[string]pkiconf.Use
+	// profiles are the lines of the certificate profiles in the CA
+	// configuration, by name.
+	profiles map[string]int
+}
+
+// Variable is a ${NAME} in a file of a plan.
+type Variable struct {
+	pkiconf.Variable
+	// File is the file, by its path in the folder of the plan.
+	File string
+}
+
+// ProfileLine returns the line of a certificate profile in the CA
+// configuration of the plan; 0 when it has none with the name.
+func (r *Report) ProfileLine(name string) int {
+	if r == nil {
+		return 0
+	}
+	return r.profiles[name]
 }
 
 // RequestUse returns what the certificate of the request of a root or of
@@ -314,6 +340,13 @@ func (l *linter) run() (*Report, error) {
 		})
 	}
 	report.uses = l.used
+	if l.ca != nil {
+		report.profiles = make(map[string]int, len(l.ca.Profiles))
+		for _, p := range l.ca.Profiles {
+			report.profiles[p.Name] = p.Line
+		}
+	}
+	report.Variables = l.variables
 	report.Files = l.files()
 	if report.Files != nil {
 		report.Digest = evidence.Digest(report.Files)
@@ -388,6 +421,9 @@ type linter struct {
 	// the issuers of the signings, as they are worked out
 	signers []signer
 
+	// variables are the ones the files had.
+	variables []Variable
+
 	// withheld says that a file of the plan has a PIN that is not taken
 	// out of it: the report has no files and no digest.
 	withheld bool
@@ -426,6 +462,28 @@ func (l *linter) read(path string) ([]byte, error) {
 	}
 	l.order = append(l.order, key)
 	return data, err
+}
+
+// expanded puts the content of a file with the values of its variables in
+// the place of the one that was read: the plan is what they make of it, in
+// its digest, in a rehearsal and in the copy of a session, whatever the
+// environment is later. A file that could not be expanded has a finding and
+// stays as it is.
+func (l *linter) expanded(path string, data []byte, vars []pkiconf.Variable) {
+	if data == nil {
+		return
+	}
+	key := filepath.Clean(path)
+	c := l.cache[key]
+	c.data = data
+	l.cache[key] = c
+	rel, _ := l.inPlan(key)
+	for _, v := range vars {
+		l.variables = append(l.variables, Variable{
+			Variable: v,
+			File:     rel,
+		})
+	}
 }
 
 // add adds a finding about the plan file, at a line.
@@ -508,9 +566,6 @@ func (l *linter) file(name, what string, line int) (path string, data []byte, ok
 			fmt.Sprintf("%s %q is not in the folder of the plan: a session copies that folder, and the plan digest is of its files", what, name),
 			"copy the file into the folder of the plan and write its path from there")
 		return "", nil, false
-	case reserved(filepath.ToSlash(name)):
-		l.add(pkiconf.Error, RuleFile, line, reservedMessage(what, name), reservedSuggestion)
-		return "", nil, false
 	}
 	path = filepath.Join(l.dir, name)
 	data, err := l.read(path)
@@ -523,17 +578,6 @@ func (l *linter) file(name, what string, line int) (path string, data []byte, ok
 		return "", nil, false
 	}
 	return path, data, true
-}
-
-// reservedSuggestion is what to do with a file in a folder a rehearsal
-// writes.
-const reservedSuggestion = "move the file to another folder of the plan"
-
-// reservedMessage says that a file of a plan is in a folder a rehearsal
-// writes and removes.
-func reservedMessage(what, name string) string {
-	folder, _, _ := strings.Cut(path.Clean(filepath.ToSlash(name)), "/")
-	return fmt.Sprintf("%s %q is in %s/, which a rehearsal writes and replaces", what, name, folder)
 }
 
 // readError says in words why a file was not read.
@@ -609,6 +653,7 @@ const (
 	keyPlainKey    = "plain_key"
 	keyProfile     = "profile"
 	keyCSR         = "csr"
+	keyChain       = "chain"
 	keyIssuer      = "issuer"
 	keyCerts       = "certs"
 )
@@ -671,10 +716,6 @@ func (l *linter) crypto() {
 				fmt.Sprintf("the token configuration %s, which %s names: %s", token, p.Crypto, readError(l.cache[token].err)),
 				"copy the file itself into the folder of the plan")
 		}
-		if rel, ok := l.inPlan(token); ok && reserved(rel) {
-			l.add(pkiconf.Error, RuleFile, line,
-				reservedMessage(fmt.Sprintf("the token configuration that %s names", p.Crypto), rel), reservedSuggestion)
-		}
 		if _, ok := l.inPlan(token); !ok {
 			l.add(pkiconf.Error, RuleFile, line,
 				fmt.Sprintf("the token configuration %s, which %s names, is not in the folder of the plan: a session copies that folder, and the plan digest is of its files",
@@ -709,7 +750,11 @@ func (l *linter) caConfig() {
 	if !ok {
 		return
 	}
-	l.ca = pkiconf.LintCAConfigData(path, data, pkiconf.CAOptions{})
+	l.ca = pkiconf.LintCAConfigData(path, data, pkiconf.CAOptions{
+		Lookup: l.opts.Lookup,
+		Plan:   true,
+	})
+	l.expanded(path, l.ca.Content, l.ca.Variables)
 	l.addAll(l.ca.Findings)
 }
 

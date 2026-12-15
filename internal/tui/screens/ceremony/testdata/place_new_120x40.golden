@@ -1,0 +1,10 @@
+
+ Rehearse test-ca
+
+   Output     <output>
+   Folder     <output>/rehearsal/test-ca
+
+ The folder has no rehearsal: it is created when it is not there.
+
+ The plan runs in memory: no provider of it is loaded, and the folder of the plan is not changed. enter rehearses the
+ plan and writes the folder. f picks another output folder; esc goes back.

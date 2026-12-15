@@ -1,0 +1,23 @@
+# What the Root CA of the plan acme-prod signs, and nothing else.
+profiles:
+  # Root CA: its own certificate, once
+  ROOT:
+    expiry: 175200h
+    backdate: 30m
+    usages:
+      - cert sign
+      - crl sign
+    ca_constraint:
+      is_ca: true
+      max_path_len: -1
+
+  # Level 1 CA, signed in a ceremony of its own
+  L1_CA:
+    expiry: 87600h
+    backdate: 30m
+    usages:
+      - cert sign
+      - crl sign
+    ca_constraint:
+      is_ca: true
+      max_path_len: 1

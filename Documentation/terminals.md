@@ -81,7 +81,7 @@ What the rewrite does not do:
   characters of a paste, so the first is gone and the second leaves
   `[Z`. Neither is in what an operator pastes: a path, a name, a PIN.
 
-The editor of CSR Profiles gets the terminal itself as its input, not the
+The editor of Profiles gets the terminal itself as its input, not the
 input of the screen, which `os/exec` would give it through a pipe
 (`ttyExec`, `TestTTYExec`): vi said that its input is a terminal, and the
 first key after it was read by the program.

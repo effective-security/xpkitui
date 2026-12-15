@@ -387,6 +387,7 @@ func TestProgramASCII(t *testing.T) {
 	statePath := filepath.Join(base, state.FileName)
 	store := state.New(statePath)
 	store.Select(state.KindPlan, writePlan(t, plans))
+	store.Select(state.KindOutput, plans)
 	require.NoError(t, store.Save())
 
 	steps := []step{
@@ -395,6 +396,7 @@ func TestProgramASCII(t *testing.T) {
 		{until: shows("[2 Providers]"), keys: "7"},
 		{until: shows("Check selected plan"), keys: keyEnter},
 		{until: onPlan, keys: "h"},
+		{until: shows("The folder has no rehearsal"), keys: keyEnter},
 		{until: shows("h rehearses the plan again"), keys: keyEscape},
 		// a new plan is made from the start page
 		{until: onPlan, keys: keyEscape},

@@ -256,7 +256,8 @@ call too, so a key the provider could not identify is found by it.
 Templates built into the program fill a new plan: "root and two issuing
 levels" (the `trustyca` hierarchy), "issuing CA under an existing root",
 "root only", "request for an external CA", which has requests and no
-signings, and "the example, with a comment on each field", the plan of
+signings, "sign the request of another machine", which has a signing and
+makes no key, and "the example, with a comment on each field", the plan of
 `etc/dev/ceremony` as it is. The wizard asks for the names and providers
 and writes the plan, the CSR profiles and the CA configuration.
 
@@ -264,9 +265,25 @@ and writes the plan, the CSR profiles and the CA configuration.
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
 | `hierarchy`  | Root `root`; requests and signings `l1_ca` (issuer `root`) and `l2_ca` (issuer `l1_ca`); the bundle `cabundle` with `l2_ca` and `l1_ca` | `ROOT`, `L1_CA`, `L2_CA` |
 | `issuing-ca` | Request and signing `issuing_ca`, with `issuer: {cert, key}`; the bundle `cabundle`                                                     | `ISSUING_CA`             |
-| `root`       | Root `root`                                                                                                                             | `ROOT`                   |
-| `request`    | Request `ca`; no signing, no bundle and no `ca_config`                                                                                  | None                     |
+| `root`       | Root `root`; `ca-config.root.yaml`, the configuration of the root                                                                       | `ROOT`; `L1_CA` later    |
+| `request`    | Request `ca`; no signing, no bundle; `ca-config.l1.yaml`, the configuration of the CA                                                   | `L2_CA` later            |
+| `sign`       | Signing `ca` with `csr` and `issuer: {cert, key}`, `chain: true`; no key is made                                                        | Of the CA that signs     |
 | `example`    | The plan of `etc/dev/ceremony`: root `root`; requests and signings `l1` and `l2`; the bundle `cabundle`                                 | `ROOT`, `L1_CA`, `L2_CA` |
+
+In production a CA has a machine, an HSM and a CA configuration of its own
+(since 2026-12-15, PLAN.md, M9.3). A configuration belongs to the CA that
+signs with it, and has the profiles of what that CA signs, nothing else. So
+`root` writes the configuration of the root with the profile of a Level 1
+CA too, and `request` names a configuration none of its entries uses: it is
+checked with the plan and is in the evidence, with the key it is for. The
+template `sign` takes it back: it asks for the request (copied to
+`request/`), the certificate, the key reference and the CA configuration of
+the CA that signs (copied to `issuer/`), and the name of the certificate
+profile. It asks for no validity and no subject: they are in the profile and
+in the request. Its session takes no sealed session, because nothing of it
+comes from another session of the plan; the preflight asks for the SHA-256
+of the request. `etc/prod` has the plans of a root and of a Level 1 CA to
+copy and change, and its README the four ceremonies of a hierarchy.
 
 The development example uses `ca-config.bootstrap.yaml` for the three CA
 profiles. Root and L1 share kms1. L2 uses kms2 so routine issuance with
@@ -293,15 +310,15 @@ Read from `internal/ceremony` on 2026-12-10 (`template.go`, `draft.go`):
   not there yet, with mode 0700 and files with mode 0600. Nothing that
   exists is replaced or used: the files are created through the new
   folder itself, so a link or a folder that appears in it is an error and
-  no file lands in another place. The files are `ceremony.yaml`, `ca-config.yaml` and
+  no file lands in another place. The files are `ceremony.yaml`, the CA configuration and
   `csr_profile/<id>.yaml`; they have comments and no date, so the same
   answers give the same plan digest.
 - **Keys and validity.** A root gets ML-DSA 65 and the CAs below it ML-DSA
   44, the keys of the development hierarchy of `trustyca`; the wizard
   offers them and takes another. A root is valid for 20 years (175200h),
-  a Level 1 CA for 10 and a Level 2 CA or an issuing CA for 5, and not
-  43800h at every level as the development profiles of `trustyca` have
-  it: the library ends a validity with the one of the issuer, and the
+  a Level 1 CA for 10 and a Level 2 CA or an issuing CA for 5, as in
+  `etc/dev` and `etc/prod`, and not 43800h at every level as the development
+  profiles of `trustyca` have it: the library ends a validity with the one of the issuer, and the
   certificates of a ceremony are signed on different days, so with one
   validity for all, each certificate would be shorter than its rehearsal
   made it. The path lengths are the ones of `trustyca`: none for a root,
@@ -319,7 +336,7 @@ Read from `internal/ceremony` on 2026-12-10 (`template.go`, `draft.go`):
   plan without it. A PKCS#11 module and a PIN file stay where they are.
 - **A CA that is not in the plan.** The template `issuing-ca` takes the
   certificate of the CA that signs and a file with the `pkcs11:` URI of
-  its key, and copies both to `issuer/`. The URI is not drawn, and one
+  its key, as `sign` does, and copies both to `issuer/`. The URI is not drawn, and one
   with a PIN (`pin-value`) is not copied: a plan has none.
 - **What is not copied.** A file is copied only when it is what the
   answer takes it for: a configuration, a certificate, a key reference.
@@ -365,6 +382,8 @@ in the example (M6.10); `esc` goes back to where it was shown from.
 On top of the lint of each file ([DESIGN.md](DESIGN.md), section 7.1):
 
 - every `provider`, `issuer`, `profile` and file reference resolves;
+- every variable of a CSR profile and of the CA configuration is set
+  (below);
 - a signing names a request of the plan or a `csr` file, not both;
 - no root has the `id` of a request or of a signing;
 - the profile of a root has `ca_constraint.is_ca` and `cert sign`;
@@ -381,6 +400,22 @@ On top of the lint of each file ([DESIGN.md](DESIGN.md), section 7.1):
 
 Errors block a rehearsal and a session. Warnings must be acknowledged before
 a session, and the acknowledgment is in the transcript.
+
+**Variables** (since 2026-12-15, PLAN.md, M9.5). A value of a CSR profile and
+of the CA configuration may have variables of the environment, `${NAME}`, so
+that one set of files serves several subjects, key sizes and validities. The
+lint puts in their values once, when it reads the file (`csr.ExpandProfile`
+and `authority.ExpandConfig`, U10 of [DESIGN.md](DESIGN.md), section 14), and
+from then on the plan is the result: the digest, the rehearsal, the review
+and the copy in the evidence have the values. So a plan with another value is
+another plan, whose rehearsal is stale, and `ceremony verify` needs no
+environment. The request and the signing session need the same values, as
+they need the same files. A variable that is not set is an error at its line,
+and so is a value that has more than one line or a variable of its own. A
+value that the library would take from the environment later, `env://NAME`, is
+an error in a plan: the digest would not have it. `ceremony.yaml` and the
+configurations of the providers have no variables. The page of the plan shows
+each variable with its value.
 
 Two kinds of error block a session and not a rehearsal, because a rehearsal
 does not meet them. The first is about the machine and not about the plan:
@@ -487,7 +522,6 @@ configurations.
   of a CA that is not in the plan.
 - A file of the directory that the plan does not name is not a part of the
   plan: it is not in the digest and a session does not copy it. That holds
-  for `rehearsal/`, which is written after the digest it is bound to, and
   for a PIN file that somebody put next to the plan.
 - The lint reads every file once and the digest is of what it read: a file
   that changes between the lint and the digest cannot give a plan that was
@@ -503,10 +537,12 @@ Nothing else differs: the same profiles, the same library calls, the same
 checks. It is the only place where the key of an issuing CA and its
 certificate are made in one run, and no key of it leaves the process.
 
-A rehearsal writes, next to the plan:
+A rehearsal is written to the output folder of the program, the one Home
+has, and never to the folder of the plan, which may be a checkout, a
+read-only medium or the copy that the witnesses have:
 
 ```text
-rehearsal/
+<output>/rehearsal/<plan name>/
   <prefix><id>.pem     the certificates, for review (no keys are written)
   expect.json          what the sessions must reproduce
   plan.digest          the digest of the plan that was rehearsed
@@ -524,6 +560,10 @@ and dates. A rehearsal applies to exactly the plan it ran: when a file of the
 plan changes, the digest no longer matches and a session says that the plan
 was not rehearsed.
 
+The plan and its rehearsal do not travel together: the machine of a session
+has the rehearsal when it is made there, or when the folder is copied into
+its output folder.
+
 ### What the implementation adds
 
 Built in M5.5 (`internal/ceremony`, `rehearse.go`, `expect.go`):
@@ -531,7 +571,7 @@ Built in M5.5 (`internal/ceremony`, `rehearse.go`, `expect.go`):
 - **The same engine.** A rehearsal is a request session and a signing
   session of the engine, run one after the other in a folder that is
   removed at the end: the same reviews, operations and checks, and the
-  close of each session. Only `rehearsal/` stays.
+  close of each session. Only the folder of the rehearsal stays.
 - **Its own providers.** One provider in memory takes the name of every
   provider of the plan, as the crypto configuration names them, so that a
   key reference resolves as it does in the ceremony. It keeps its keys and
@@ -560,19 +600,25 @@ Built in M5.5 (`internal/ceremony`, `rehearse.go`, `expect.go`):
   next. A certificate that the rehearsal did not cut and a session does
   is not as rehearsed: it is shorter. A bundle has no entry; its
   certificate is written for review.
-- **Replaced whole.** A new rehearsal writes a new folder
-  (`.rehearsal-new`), moves `rehearsal/` aside (`.rehearsal-old`), puts
-  the new one in its place and removes the old one. When the new one
-  cannot be put in place, the old one is put back; a replacement that was
-  interrupted is put right by the next rehearsal, which puts back a
-  folder that was moved aside and has no successor. Between the two moves
-  there is no `rehearsal/`; no reader runs then, since the program runs
-  one operation at a time. `rehearsal/` is not a part of the plan, so a
-  rehearsal does not change the digest it is bound to.
-- **Reserved folders.** No file of a plan is in `rehearsal/`,
-  `.rehearsal-new` or `.rehearsal-old`: the lint refuses the path
-  (`plan-file`), and a rehearsal refuses a file that is a link into them
-  before it removes anything.
+- **Replaced whole, and only a rehearsal** (M9.1, `place.go`). A new
+  rehearsal writes a new folder (`rehearsal/.<plan name>-new`), moves the
+  one that is there aside (`.<plan name>-old`), puts the new one in its
+  place and removes the old one. When the new one cannot be put in place,
+  the old one is put back; a replacement that was interrupted is put right
+  by the next rehearsal, which puts back a folder that was moved aside and
+  has no successor. No reader runs between the two moves, since the program
+  runs one operation at a time. A folder is replaced only when the caller
+  says so (`RehearseOptions.Replace`) and when it has nothing but what a
+  rehearsal writes: regular files, `expect.json` and `plan.digest` among
+  them, and certificates. Any other folder, a file and a link in its place
+  are refused (`ErrNotRehearsal`) and never removed. The same holds for the
+  two folders of an interrupted replacement before they are put back or
+  removed: certificates without `expect.json` and `plan.digest` are not of a
+  rehearsal, which writes these two first and removes them last. A file of
+  the plan in any of the three folders stops the rehearsal.
+- **The plan stays as it is.** Everything is written through the output
+  folder, so a link that leads out of it is not followed, and a rehearsal
+  that would replace a file of the plan is refused before it runs.
 - **The comparison** is the check `rehearsal` of each root, request and
   signing step: the request, the certificate or both against the entry,
   field by field, and a difference names the field with the rehearsed and
@@ -589,11 +635,18 @@ Built in M6.2 (`internal/tui/screens/ceremony`, `rehearsal.go`):
 
 - **A plan says what its rehearsal is to it**: none, of this plan, of an
   earlier version (a file of the plan changed since), or why the one that
-  is there does not apply. It is read with the check of the plan, which
-  runs again each time the workspace is shown.
-- **`h` rehearses the open plan** in an operation the operator can cancel.
+  is there does not apply. It is read from the output folder with the check
+  of the plan, which runs again each time the workspace is shown.
+- **`h` asks before it writes** (M9.1). It shows the output folder and the
+  folder of the rehearsal in it, and says that it is created, or that it has
+  a rehearsal, of which plan and from when, which is replaced. `enter`
+  rehearses, `f` picks another output folder, which is the one of Home from
+  then on, and `esc` goes back. Without an output folder one is picked
+  first. A folder that is not one of a rehearsal offers no `enter`.
+- **The rehearsal** runs in an operation the operator can cancel.
   The plan is checked again first, so that what is rehearsed is the plan
-  as it is then; a plan with an error a rehearsal meets is not rehearsed.
+  as it is then; a plan with an error a rehearsal meets is not rehearsed,
+  and one whose name changed is asked for again.
   The rehearsal that was there is read before it is replaced, and the new
   one is compared with it entry by entry: the request and the certificate,
   field by field, in the words of `expect.json`, and the entries one of
@@ -601,7 +654,7 @@ Built in M6.2 (`internal/tui/screens/ceremony`, `rehearsal.go`):
   why, and the rehearsal that was there is kept.
 - **The page of a rehearsal** (also `v`, for the one that is there, without
   a comparison) lists the steps of the plan with their certificate in
-  `rehearsal/`, and shows the preview of the step under the cursor: the
+  the folder of the rehearsal, and shows the preview of the step under the cursor: the
   subject, the issuer, the key, CA and path length, the key usages, the
   names, the lifetime and the extensions by their names, or the request of
   a request; and what differs from the rehearsal before. `enter` opens the

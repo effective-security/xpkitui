@@ -40,6 +40,8 @@ func (e *engine) rehearseOptions() RehearseOptions {
 	folder := filepath.Join(e.dir, "rehearsals")
 	require.NoError(e.t, os.MkdirAll(folder, 0o700))
 	return RehearseOptions{
+		Output:   e.output,
+		Replace:  true,
 		Folder:   folder,
 		Redactor: &logcapture.Redactor{},
 		Clock:    e.clock,
@@ -97,11 +99,12 @@ func (e *engine) rehearsed(expect []byte) map[string]evidence.Check {
 func TestRehearse(t *testing.T) {
 	t.Parallel()
 	e := newEngine(t, false)
-	_, err := ReadRehearsal(e.report)
+	_, err := ReadRehearsal(e.report, e.output)
 	require.ErrorIs(t, err, ErrNotRehearsed)
 
 	out := e.rehearse()
-	assert.Equal(t, filepath.Join(e.planDir, RehearsalFolder), out.Dir)
+	assert.Equal(t, filepath.Join(e.output, "rehearsal", "test-ca"), out.Dir)
+	assert.NoDirExists(t, filepath.Join(e.planDir, "rehearsal"), "the folder of the plan is not written to")
 	names := func(dir string) []string {
 		list, err := os.ReadDir(dir)
 		require.NoError(t, err)
@@ -143,7 +146,7 @@ func TestRehearse(t *testing.T) {
 	assert.Contains(t, l2.Issuer, "Test Level 1 CA")
 	assert.NotEmpty(t, l2.Lifetime)
 
-	expect, err := ReadRehearsal(e.report)
+	expect, err := ReadRehearsal(e.report, e.output)
 	require.NoError(t, err)
 	checks := e.rehearsed(expect)
 	require.Len(t, checks, 5)
@@ -153,11 +156,12 @@ func TestRehearse(t *testing.T) {
 
 	// a rehearsal again replaces the one before
 	require.NoError(t, os.WriteFile(filepath.Join(out.Dir, "t_old.pem"), []byte("old"), 0o600))
-	require.NoError(t, os.Mkdir(filepath.Join(e.planDir, newFolder), 0o700))
+	fresh, aside := filepath.Join(e.output, newDir("rehearsal/test-ca")), filepath.Join(e.output, oldDir("rehearsal/test-ca"))
+	require.NoError(t, os.Mkdir(fresh, 0o700))
 	again := e.rehearse()
 	assert.NotContains(t, names(again.Dir), "t_old.pem")
-	assert.NoDirExists(t, filepath.Join(e.planDir, newFolder))
-	assert.NoDirExists(t, filepath.Join(e.planDir, oldFolder))
+	assert.NoDirExists(t, fresh)
+	assert.NoDirExists(t, aside)
 	relinted, err := Lint(filepath.Join(e.planDir, PlanFile), LintOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, e.report.Digest, relinted.Digest, "a rehearsal is not a part of the plan")
@@ -169,14 +173,14 @@ func TestNotRehearsed(t *testing.T) {
 	t.Parallel()
 	e := newEngine(t, false)
 	e.rehearse()
-	expect, err := ReadRehearsal(e.report)
+	expect, err := ReadRehearsal(e.report, e.output)
 	require.NoError(t, err)
 
 	e.write("csr/l1.yaml", csrProfile("Test Level 1 CA, changed", "ECDSA", "256"))
 	changed, err := Lint(filepath.Join(e.planDir, PlanFile), LintOptions{})
 	require.NoError(t, err)
 	require.False(t, changed.BlocksSession(), text(changed.Findings))
-	_, err = ReadRehearsal(changed)
+	_, err = ReadRehearsal(changed, e.output)
 	require.ErrorIs(t, err, ErrNotRehearsed)
 	assert.Contains(t, err.Error(), "the plan changed since its rehearsal")
 
@@ -215,20 +219,20 @@ func TestNotRehearsed(t *testing.T) {
 	require.NoError(t, err)
 	_, err = parseExpect(expect, &Report{})
 	require.ErrorIs(t, err, ErrPlanBlocked)
-	_, err = ReadRehearsal(&Report{})
+	_, err = ReadRehearsal(&Report{}, e.output)
 	require.ErrorIs(t, err, ErrPlanBlocked)
 
 	// a digest file of another plan, and one that is a link out of the
 	// folder
-	digest := filepath.Join(e.planDir, RehearsalFolder, DigestFile)
+	digest := filepath.Join(RehearsalPath(e.output, e.report), DigestFile)
 	require.NoError(t, os.WriteFile(digest, []byte("\n"), 0o600))
-	_, err = ReadRehearsal(e.report)
+	_, err = ReadRehearsal(e.report, e.output)
 	require.ErrorIs(t, err, ErrNotRehearsed)
 	outside := filepath.Join(e.dir, "digest")
 	require.NoError(t, os.WriteFile(outside, []byte(e.report.Digest+"\n"), 0o600))
 	require.NoError(t, os.Remove(digest))
 	require.NoError(t, os.Symlink(outside, digest))
-	_, err = ReadRehearsal(e.report)
+	_, err = ReadRehearsal(e.report, e.output)
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, ErrNotRehearsed)
 }
@@ -240,7 +244,7 @@ func TestNotAsRehearsed(t *testing.T) {
 	t.Parallel()
 	e := newEngine(t, false)
 	e.rehearse()
-	expect, err := ReadRehearsal(e.report)
+	expect, err := ReadRehearsal(e.report, e.output)
 	require.NoError(t, err)
 	var x Expect
 	require.NoError(t, json.Unmarshal(expect, &x))
@@ -320,7 +324,7 @@ func TestRehearseInMemory(t *testing.T) {
 	require.NotNil(t, leaf.Request)
 	assert.Equal(t, []string{"localhost"}, leaf.Request.Names)
 
-	expect, err := ReadRehearsal(e.report)
+	expect, err := ReadRehearsal(e.report, e.output)
 	require.NoError(t, err)
 	checks := e.rehearsed(expect)
 	require.Len(t, checks, 5)
@@ -348,7 +352,7 @@ func TestRehearseExternalIssuer(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, string(ca), rehearsalSerial)
 
-	expect, err := ReadRehearsal(e.report)
+	expect, err := ReadRehearsal(e.report, e.output)
 	require.NoError(t, err)
 	s := e.signing()
 	s.expect, err = parseExpect(expect, e.report)
@@ -407,8 +411,7 @@ func TestRehearsalStepFails(t *testing.T) {
 	report.Plan = &plan
 	_, err := Rehearse(e.ctx, &report, e.rehearseOptions())
 	require.ErrorContains(t, err, `rehearsal of "root"`)
-	assert.NoDirExists(t, filepath.Join(e.planDir, RehearsalFolder))
-	assert.NoDirExists(t, filepath.Join(e.planDir, newFolder))
+	assert.NoDirExists(t, filepath.Join(e.output, RehearsalFolder))
 	list, err := os.ReadDir(filepath.Join(e.dir, "rehearsals"))
 	require.NoError(t, err)
 	assert.Empty(t, list)
@@ -468,49 +471,29 @@ func writeTemp(t *testing.T, data []byte) string {
 	return name
 }
 
-// TestRehearsalFolderIsReserved: a file of the plan that is a link into
-// the folder a rehearsal replaces stops the rehearsal before anything is
-// removed.
-func TestRehearsalFolderIsReserved(t *testing.T) {
-	t.Parallel()
-	e := newEngine(t, false)
-	e.rehearse()
-	profile := filepath.Join(e.planDir, "csr", "l1.yaml")
-	inside := filepath.Join(e.planDir, RehearsalFolder, "l1.yaml")
-	data, err := os.ReadFile(profile)
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(inside, data, 0o600))
-	require.NoError(t, os.Remove(profile))
-	require.NoError(t, os.Symlink(filepath.Join("..", RehearsalFolder, "l1.yaml"), profile))
-	report, err := Lint(filepath.Join(e.planDir, PlanFile), LintOptions{})
-	require.NoError(t, err)
-	require.False(t, report.BlocksRehearsal(), text(report.Findings))
-
-	_, err = Rehearse(e.ctx, report, e.rehearseOptions())
-	require.ErrorIs(t, err, ErrPlanBlocked)
-	assert.Contains(t, err.Error(), "csr/l1.yaml is a link to rehearsal/l1.yaml")
-	assert.FileExists(t, inside)
-}
-
 // TestRehearsalRecovers: a replacement of the rehearsal that was
 // interrupted after the earlier one was moved aside is put right.
 func TestRehearsalRecovers(t *testing.T) {
 	t.Parallel()
 	e := newEngine(t, false)
 	e.rehearse()
-	current := filepath.Join(e.planDir, RehearsalFolder)
-	aside := filepath.Join(e.planDir, oldFolder)
-	fresh := filepath.Join(e.planDir, newFolder)
+	dir := rehearsalDir(e.report)
+	current := filepath.Join(e.output, dir)
+	aside := filepath.Join(e.output, oldDir(dir))
+	fresh := filepath.Join(e.output, newDir(dir))
 	expect, err := os.ReadFile(filepath.Join(current, ExpectFile))
 	require.NoError(t, err)
 
 	// moved aside, and the new one not in place
 	require.NoError(t, os.Rename(current, aside))
 	require.NoError(t, os.Mkdir(fresh, 0o700))
-	root, err := os.OpenRoot(e.planDir)
+	place, err := FindPlace(e.output, e.report)
+	require.NoError(t, err)
+	assert.True(t, place.There, "the rehearsal that was moved aside is the one that is replaced")
+	root, err := os.OpenRoot(e.output)
 	require.NoError(t, err)
 	defer func() { _ = root.Close() }()
-	require.NoError(t, recoverRehearsal(root))
+	require.NoError(t, recoverRehearsal(root, dir))
 	data, err := os.ReadFile(filepath.Join(current, ExpectFile))
 	require.NoError(t, err)
 	assert.Equal(t, expect, data, "the earlier rehearsal is put back")
@@ -519,11 +502,11 @@ func TestRehearsalRecovers(t *testing.T) {
 
 	// moved aside, and the new one in place: the earlier one goes
 	require.NoError(t, os.Mkdir(aside, 0o700))
-	require.NoError(t, recoverRehearsal(root))
+	require.NoError(t, recoverRehearsal(root, dir))
 	assert.NoDirExists(t, aside)
 	assert.FileExists(t, filepath.Join(current, ExpectFile))
 
-	_, err = ReadRehearsal(e.report)
+	_, err = ReadRehearsal(e.report, e.output)
 	require.NoError(t, err)
 	e.rehearse()
 	assert.NoDirExists(t, aside)
@@ -547,7 +530,7 @@ func TestLifetimeOfIssuer(t *testing.T) {
 	assert.Equal(t, "43800h0m0s", byID["root root"].Lifetime, "a root has no issuer to end with")
 	assert.Equal(t, LifetimeOfIssuer, byID["signing l1"].Lifetime)
 	assert.Equal(t, LifetimeOfIssuer, byID["signing l2"].Lifetime)
-	expect, err := ReadRehearsal(e.report)
+	expect, err := ReadRehearsal(e.report, e.output)
 	require.NoError(t, err)
 	checks := e.rehearsed(expect)
 	for step, c := range checks {

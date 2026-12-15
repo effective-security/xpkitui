@@ -44,6 +44,9 @@ const (
 	fieldCrypto       = "crypto"
 	fieldIssuerCert   = "issuer_cert"
 	fieldIssuerKey    = "issuer_key"
+	fieldIssuerConfig = "issuer_config"
+	fieldProfile      = "profile"
+	fieldCSR          = "csr"
 
 	// the values of a CA, after its number: ca0_algo
 	partCommonName = "cn"
@@ -251,8 +254,11 @@ func (m Model) wizardForm(answers form.Values) form.Model {
 		whereDefault = whereMemory
 	}
 	descriptionHint := descriptionText + "what the template makes, of the organization."
-	if info.Example {
+	switch {
+	case info.Example:
 		descriptionHint = descriptionText + "the one of the example."
+	case info.Sign:
+		descriptionHint = descriptionText + "the request, and the CA that signs it."
 	}
 
 	pages := []form.Page{
@@ -334,15 +340,35 @@ func (m Model) wizardForm(answers form.Values) form.Model {
 		},
 	}
 
-	if info.Example {
-		// the example has its own prefix, subjects and keys: the plan,
-		// where the keys are, and the provider of each key
+	without := func(keys ...string) {
 		for i := range pages {
 			pages[i].Fields = slices.DeleteFunc(pages[i].Fields, func(f form.Field) bool {
-				return f.Key == fieldPrefix || f.Key == fieldOrganization || f.Key == fieldCountry
+				return slices.Contains(keys, f.Key)
 			})
 		}
 		pages = slices.DeleteFunc(pages, func(p form.Page) bool { return len(p.Fields) == 0 })
+	}
+	if info.Sign {
+		// the subject and the key are those of the request
+		without(fieldOrganization, fieldCountry)
+		pages = append(pages, form.Page{
+			Title: info.Title + ": the request",
+			Fields: []form.Field{
+				{
+					Key:    fieldCSR,
+					Title:  "Request",
+					Hint:   "The certificate request of the other machine, in PEM. It is copied into the plan.",
+					Kind:   form.File,
+					Value:  value(fieldCSR, ""),
+					Browse: browse("Pick the certificate request to sign", filesFolder, filekind.Request),
+				},
+			},
+		})
+	}
+	if info.Example {
+		// the example has its own prefix, subjects and keys: the plan,
+		// where the keys are, and the provider of each key
+		without(fieldPrefix, fieldOrganization, fieldCountry)
 		pages = append(pages, m.exampleProviders(info, defaults, value))
 		return m.wizardSpec(info, pages)
 	}
@@ -425,7 +451,7 @@ func (m Model) wizardForm(answers form.Values) form.Model {
 	}
 
 	if info.ExistingIssuer {
-		pages = append(pages, form.Page{
+		signs := form.Page{
 			Title: info.Title + ": the CA that signs",
 			Fields: []form.Field{
 				{
@@ -445,7 +471,26 @@ func (m Model) wizardForm(answers form.Values) form.Model {
 					Browse: browse("Pick the key reference of the CA that signs", filesFolder, filekind.KeyRef),
 				},
 			},
-		})
+		}
+		if info.Sign {
+			signs.Fields = append(signs.Fields,
+				form.Field{
+					Key:    fieldIssuerConfig,
+					Title:  "Its CA configuration",
+					Hint:   "The certificate profiles it signs with, as ca-config.root.yaml of the plan of a root. It is copied into the plan.",
+					Kind:   form.File,
+					Value:  value(fieldIssuerConfig, ""),
+					Browse: browse("Pick the CA configuration of the CA that signs", filesFolder, filekind.CAConfig),
+				},
+				form.Field{
+					Key:   fieldProfile,
+					Title: "Certificate profile",
+					Hint:  "The profile of that configuration the certificate gets: L1_CA for a Level 1 CA, L2_CA for a Level 2 CA.",
+					Value: value(fieldProfile, ""),
+				},
+			)
+		}
+		pages = append(pages, signs)
 	}
 
 	return m.wizardSpec(info, pages)
@@ -549,6 +594,11 @@ func planRequest(info plan.TemplateInfo, values form.Values) (*plan.NewPlanReque
 	if info.ExistingIssuer {
 		req.IssuerCert = values[fieldIssuerCert]
 		req.IssuerKey = values[fieldIssuerKey]
+	}
+	if info.Sign {
+		req.CSR = values[fieldCSR]
+		req.IssuerConfig = values[fieldIssuerConfig]
+		req.Profile = values[fieldProfile]
 	}
 	return req, nil
 }

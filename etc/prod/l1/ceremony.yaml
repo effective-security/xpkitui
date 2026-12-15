@@ -1,0 +1,29 @@
+# The ceremony of the Level 1 CA, on its offline machine: one request
+# session, which makes its key and the certificate request for the root to
+# sign. The Level 1 CA signs the CAs below it later, each in a ceremony of
+# its own (../README.md).
+# The paths are relative to this file, and every file is in this folder.
+version: 1
+name: l1
+description: Key and certificate request of the Level 1 CA of Example Org
+
+# The HSM of the Level 1 CA. The key of the root is on another one.
+crypto: crypto.yaml
+
+# What the Level 1 CA signs later: no entry here uses it. It is in the plan
+# so that it is checked, and in the evidence, with the key it is for.
+ca_config: ca-config.l1.yaml
+
+# The session writes example_l1_ca.csr and .key (the URI of the key).
+output:
+  prefix: example_
+
+options:
+  # the machine has no network
+  network: false
+
+requests:
+  - id: l1_ca
+    provider: default
+    csr_profile: csr/l1_ca.yaml
+    key_label: example_l1_ca*

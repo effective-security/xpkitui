@@ -1,9 +1,9 @@
-   root      root        default              ROOT        csr_profile/root.yaml
-   request   l1_ca       default                          csr_profile/l1_ca.yaml
-   request   l2_ca       default                          csr_profile/l2_ca.yaml
-   signing   l1_ca       by root              L1_CA       ca-config.yaml
-   signing   l2_ca       by l1_ca             L2_CA       ca-config.yaml
-   bundle    cabundle    l2_ca, l1_ca
+   l1_ca       of l1_ca                  root                      L1_CA
+   l2_ca       of l2_ca                  l1_ca                     L2_CA
+
+ Bundles: files of certificates
+   ID          Certificates
+   cabundle    l2_ca, l1_ca
 
  Findings  1 error, 3 warnings
    warning  ceremony.yaml:25  root "root": provider inmem keeps its keys in the

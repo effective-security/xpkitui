@@ -1,0 +1,13 @@
+# What the Level 1 CA signs, and nothing else: signing CAs. The profiles of
+# the certificates those CAs issue are not here.
+profiles:
+  # a Level 2 CA, the signing CA of an org: 5 years
+  L2_CA:
+    expiry: 43800h
+    backdate: 30m
+    usages:
+      - cert sign
+      - crl sign
+    ca_constraint:
+      is_ca: true
+      max_path_len: 0

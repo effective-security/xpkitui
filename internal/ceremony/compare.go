@@ -15,9 +15,11 @@ import (
 	"github.com/effective-security/xpkitui/internal/pkiconf"
 )
 
-// Found is the rehearsal next to a plan, as it is found there: of the plan
-// as it is, or of an earlier version of it.
+// Found is the rehearsal of a plan in an output folder, as it is found there:
+// of the plan as it is, or of an earlier version of it.
 type Found struct {
+	// Dir is its folder (RehearsalPath).
+	Dir string
 	// Expect is its ExpectFile; nil when the file cannot be read.
 	Expect *Expect
 	// Current says that it is the rehearsal of the plan as it is: a
@@ -34,21 +36,26 @@ type Found struct {
 	Certificates map[string]string
 }
 
-// FindRehearsal reads RehearsalFolder of the plan of a report, of
-// whatever version of the plan it is, through the folder of the plan: a
-// link that leads out of it is not followed. It is nil when the plan has
-// no rehearsal. A rehearsal that does not apply to the plan says why
-// (Found.Problem); an error is a folder or a file that cannot be read.
-func FindRehearsal(r *Report) (*Found, error) {
-	if r == nil || r.Plan == nil {
+// FindRehearsal reads the rehearsal of the plan of a report in an output
+// folder (RehearsalPath), of whatever version of the plan it is, through the
+// output folder: a link that leads out of it is not followed. It is nil when
+// the plan has no rehearsal there, or when there is no output folder. A
+// rehearsal that does not apply to the plan says why (Found.Problem); an
+// error is a folder or a file that cannot be read.
+func FindRehearsal(r *Report, output string) (*Found, error) {
+	dir := rehearsalDir(r)
+	if dir == "" || output == "" {
 		return nil, nil
 	}
-	root, err := os.OpenRoot(filepath.Dir(r.Path))
+	root, err := openOutput(output)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil, errors.WithMessage(err, "open the folder of the plan")
+		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	name := path.Join(RehearsalFolder, ExpectFile)
+	name := path.Join(dir, ExpectFile)
 	data, err := pkiconf.ReadFileIn(root, name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -57,7 +64,10 @@ func FindRehearsal(r *Report) (*Found, error) {
 		return nil, errors.WithMessagef(err, "read %s", name)
 	}
 
-	found := &Found{Certificates: map[string]string{}}
+	found := &Found{
+		Dir:          RehearsalPath(output, r),
+		Certificates: map[string]string{},
+	}
 	expect, decodeErr := decodeExpect(data)
 	// the certificates of the entries of the plan as it is, and of the
 	// ones only the rehearsal has, with the prefix it was written with
@@ -74,9 +84,9 @@ func FindRehearsal(r *Report) (*Found, error) {
 			}
 		}
 	}
-	prefix := rehearsedPrefix(root, expect, r.Plan.Output.Prefix)
+	prefix := rehearsedPrefix(root, dir, expect, r.Plan.Output.Prefix)
 	for id := range ids {
-		name := path.Join(RehearsalFolder, prefix+id+ops.ExtCertificate)
+		name := path.Join(dir, prefix+id+ops.ExtCertificate)
 		if regularIn(root, name) {
 			found.Certificates[id] = filepath.Join(root.Name(), filepath.FromSlash(name))
 		}
@@ -86,7 +96,7 @@ func FindRehearsal(r *Report) (*Found, error) {
 		return found, nil
 	}
 	found.Expect = expect
-	if _, err := ReadRehearsal(r); err != nil {
+	if _, err := ReadRehearsal(r, output); err != nil {
 		if !errors.Is(err, ErrNotRehearsed) && !errors.Is(err, ErrPlanBlocked) {
 			return nil, err
 		}
@@ -104,7 +114,7 @@ func FindRehearsal(r *Report) (*Found, error) {
 // folder of the rehearsal, since a rehearsal of an earlier version of the
 // plan was written with the prefix the plan had then. The prefix of the
 // plan when no other fits.
-func rehearsedPrefix(root *os.Root, e *Expect, current string) string {
+func rehearsedPrefix(root *os.Root, dir string, e *Expect, current string) string {
 	var ids []string
 	if e != nil {
 		for _, x := range e.Entries {
@@ -118,13 +128,13 @@ func rehearsedPrefix(root *os.Root, e *Expect, current string) string {
 	}
 	fits := func(prefix string) bool {
 		return !slices.ContainsFunc(ids, func(id string) bool {
-			return !regularIn(root, path.Join(RehearsalFolder, prefix+id+ops.ExtCertificate))
+			return !regularIn(root, path.Join(dir, prefix+id+ops.ExtCertificate))
 		})
 	}
 	if fits(current) {
 		return current
 	}
-	list, err := fs.ReadDir(root.FS(), RehearsalFolder)
+	list, err := fs.ReadDir(root.FS(), dir)
 	if err != nil {
 		return current
 	}

@@ -285,7 +285,7 @@ func TestDraftCrypto(t *testing.T) {
 		d := s.draft(req)
 		assert.Empty(t, d.Report.Findings, text(d.Report.Findings))
 		assert.Equal(t, "tokens/softhsm.yaml", d.Report.Plan.Crypto)
-		assert.Equal(t, []string{"ceremony.yaml", "ca-config.yaml", "csr_profile/root.yaml", "tokens/softhsm.yaml"}, names(d))
+		assert.Equal(t, []string{"ceremony.yaml", "ca-config.root.yaml", "csr_profile/root.yaml", "tokens/softhsm.yaml"}, names(d))
 	})
 
 	t.Run("JSON, in memory and one file twice", func(t *testing.T) {
@@ -302,7 +302,7 @@ func TestDraftCrypto(t *testing.T) {
 		assert.Equal(t, "crypto.json", d.Report.Plan.Crypto)
 		assert.JSONEq(t, `{"default": "inmem", "providers": ["tokens/aws.json", "tokens/aws.json"]}`,
 			string(file(t, d, "crypto.json").Content))
-		assert.Equal(t, []string{"ceremony.yaml", "ca-config.yaml", "csr_profile/root.yaml", "tokens/aws.json", "crypto.json"}, names(d))
+		assert.Equal(t, []string{"ceremony.yaml", "ca-config.root.yaml", "csr_profile/root.yaml", "tokens/aws.json", "crypto.json"}, names(d))
 	})
 
 	t.Run("a PIN", func(t *testing.T) {

@@ -11,7 +11,7 @@
    2         Providers     Connect a provider or try temporary keys with m.
    3         Keys          List or generate keys on the open provider.
    4         Inspect       Read certificates and requests offline.
-   5         CSR Profiles  Check a request profile or CA configuration.
+   5         Profiles      Check a CSR profile or CA configuration.
    6         Sign          Create a request or issue a certificate.
    7         Ceremony      Create a plan and rehearse it in memory.
 

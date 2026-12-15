@@ -9,7 +9,7 @@ description: Root CA of Acme
 crypto: crypto.yaml
 
 # The certificate profiles the roots and the signings name.
-ca_config: ca-config.yaml
+ca_config: ca-config.root.yaml
 
 # A session writes <prefix><id>.csr, .key and .pem.
 output:

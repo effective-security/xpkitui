@@ -1,0 +1,14 @@
+
+ Rehearse test-ca
+
+   Output     <output>
+   Folder     <output>/rehearsal/test-ca
+
+ The folder has a rehearsal, which is replaced:
+   Plan       test-ca
+   Made       2026-03-04 05:06:07 UTC
+   State      of this plan
+
+ The plan runs in memory: no provider of it is loaded, and the folder of the
+ plan is not changed. enter rehearses the plan and replaces it. f picks another
+ output folder; esc goes back.
