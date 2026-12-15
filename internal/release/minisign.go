@@ -56,6 +56,19 @@ func (k PublicKey) ID() string {
 	return fmt.Sprintf("%016X", binary.LittleEndian.Uint64(k.id[:]))
 }
 
+// String returns the key as the line of base64 that minisign -P takes,
+// which ParsePublicKey reads; empty for a zero key.
+func (k PublicKey) String() string {
+	if len(k.key) != ed25519.PublicKeySize {
+		return ""
+	}
+	raw := make([]byte, 0, publicKeySize)
+	raw = append(raw, algorithmPure...)
+	raw = append(raw, k.id[:]...)
+	raw = append(raw, k.key...)
+	return base64.StdEncoding.EncodeToString(raw)
+}
+
 // ParsePublicKey reads a public key of minisign: the file minisign -G
 // writes, with its comment line, or its line of base64 alone.
 func ParsePublicKey(text []byte) (PublicKey, error) {

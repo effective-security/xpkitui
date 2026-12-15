@@ -84,7 +84,13 @@ func (r *Release) Asset(name string) (Asset, bool) {
 
 // Page returns the address of the page of the release on GitHub.
 func (r *Release) Page() string {
-	return pagesURL + r.Version
+	return ReleasePage(r.Version)
+}
+
+// ReleasePage returns the address of the page of the release of a tag on
+// GitHub.
+func ReleasePage(tag string) string {
+	return pagesURL + tag
 }
 
 // ClientOptions are the settings of the requests of a Client.

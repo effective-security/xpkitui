@@ -496,3 +496,80 @@ func TestNewInstaller(t *testing.T) {
 	assert.Equal(t, key.ID(), in.Key.ID(), "the key of the releases")
 	assert.Equal(t, "xpkitui_v0.1.40_linux_amd64.tar.gz", ArchiveName("v0.1.40", "linux_amd64"))
 }
+
+// TestUpgradeManual checks the refusals that leave the install to the
+// operator: they name the release, its archive and the executable, and
+// nothing is downloaded.
+func TestUpgradeManual(t *testing.T) {
+	t.Parallel()
+	s := upgradetest.NewSigner(t)
+	files := upgradetest.Release(t, s, newVersion, newBinary, platform)
+	srv, c := serve(t, newVersion, files)
+	path := executable(t)
+	in := installer(path, s)
+	for build, want := range map[string]error{
+		"v0.1.41": ErrOlder,
+		"devel":   ErrNotRelease,
+	} {
+		_, err := in.Upgrade(context.Background(), c, build)
+		var m *Manual
+		require.ErrorAs(t, err, &m, build)
+		assert.ErrorIs(t, err, want, build)
+		assert.Equal(t, newVersion, m.Release)
+		assert.Equal(t, upgradetest.ArchiveName(newVersion, platform), m.Archive)
+		assert.Equal(t, "xpkitui_v0.1.40_linux_amd64/xpkitui", m.Binary())
+		assert.Equal(t, path, m.Path)
+	}
+	// the build itself is no refusal
+	_, err := in.Upgrade(context.Background(), c, newVersion)
+	var m *Manual
+	assert.False(t, errors.As(err, &m))
+	assert.Zero(t, srv.Downloads.Load(), "nothing is downloaded")
+	assertUntouched(t, path)
+}
+
+// TestUpgradeReady checks that Ready is asked before anything is
+// downloaded, and again just before the rename: its error stops the
+// upgrade and leaves the executable and nothing next to it.
+func TestUpgradeReady(t *testing.T) {
+	t.Parallel()
+	s := upgradetest.NewSigner(t)
+	files := upgradetest.Release(t, s, newVersion, newBinary, platform)
+	refused := errors.New("a session is open")
+	for _, refuse := range []int{1, 2} {
+		srv, c := serve(t, newVersion, files)
+		path := executable(t)
+		in := installer(path, s)
+		asked := 0
+		in.Ready = func() error {
+			asked++
+			if asked == refuse {
+				return refused
+			}
+			return nil
+		}
+		_, err := in.Upgrade(context.Background(), c, oldVersion)
+		assert.ErrorIs(t, err, refused, refuse)
+		assert.Equal(t, refuse, asked)
+		if refuse == 1 {
+			assert.Zero(t, srv.Downloads.Load(), "nothing is downloaded")
+		}
+		assertUntouched(t, path)
+	}
+
+	// asked twice when the upgrade is done; not when there is nothing to do
+	_, c := serve(t, newVersion, files)
+	path := executable(t)
+	in := installer(path, s)
+	asked := 0
+	in.Ready = func() error {
+		asked++
+		return nil
+	}
+	_, err := in.Upgrade(context.Background(), c, newVersion)
+	assert.ErrorIs(t, err, ErrUpToDate)
+	assert.Zero(t, asked)
+	_, err = in.Upgrade(context.Background(), c, oldVersion)
+	require.NoError(t, err)
+	assert.Equal(t, 2, asked)
+}

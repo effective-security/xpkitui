@@ -2,8 +2,7 @@
 
 **Status:** Accepted, 2026-12-08. Built for release 1 (v0.1, M0 to M7 of
 [PLAN.md](../../PLAN.md)), and the sections describe the program as it
-is. Not built: of release 2 (section 13), the refusals (M8.4; the
-check, the upgrade and the offline upgrade are built),
+is. Release 2 (section 13, M8) is built. Not built:
 certificate profiles in a
 workspace of their own (section 7, F7 of PLAN.md), the search of Logs and
 the log pane under other workspaces (section 5), and the decisions D3 and
@@ -1363,13 +1362,42 @@ and contains nothing but the call into `internal/app`.
   refused only when it is not newer than the build; the command prints
   the release it installs, which the operator compares with the page of
   the releases where the files were downloaded. A FIFO or another file
-  that is not a regular one is refused without waiting. The two flags go together; they read no state file and ask
-  no network. The files of the media are only read. They are paths of the
+  that is not a regular one is refused without waiting. The two flags go together, and ask no
+  network; the state file is read for the sessions only (below). The files of the media are only read. They are paths of the
   command line, not inputs of an operation picked in the program (rule 2
   of AGENTS.md): the command has no screen.
 - It refuses when the executable is not writable (installed by a package
   manager) and prints the manual steps, and it refuses while a ceremony
   session is open: the version of the tool is part of the evidence.
+  Built in M8.4. When the release is known to be newer, before anything
+  is downloaded or copied, and again under the lock of the folder just
+  before the rename, so that a session opened meanwhile is found
+  (`upgrade.Installer.Ready`), the sessions the program knows are looked
+  at (`evidence.Look`, which reads a transcript only as a regular file,
+  without waiting): the session of the
+  state file, the recent ones, and every session in their folders and in
+  the folder of the sessions. A session is resumed only by the executable
+  that opened it (`evidence.ErrOtherTool`), so an upgrade would leave one
+  of this executable without an executable that can seal it: one that is
+  not sealed, open or ended without its seal, is named, with "resume it
+  in the Ceremony workspace and close or abort it". One that another
+  executable opened, by its digest, cannot be resumed by this one either:
+  it is named and is no refusal. The sessions are those of the state of
+  the user who runs the upgrade; when it cannot be read, the command
+  says that no session was looked at. When the release is known and newer, a
+  file is created and removed next to the executable before a download or
+  a copy: a folder that cannot be written is refused. That refusal, a
+  release older than the build and a build without a version
+  (`upgrade.Manual`) print the steps of an install by hand of that
+  release: its page, the archive (or, without a network, the folder of
+  the files that were given), `minisign -Vm` with the key of the build
+  and the trusted comment it must print, `sha256sum` (`shasum -a 256` on
+  macOS), `tar xzf`, and the executable the binary goes in place of. Every refusal leaves the
+  executable and ends with a status of 1; a build that is the release
+  is no refusal (0), even with a session open. A session opened by
+  another process of the program between the last look and the rename,
+  a matter of a millisecond, is not found: the program does not take the
+  lock of the folder when it opens a session.
 
 ## 14. Requests to xpki
 

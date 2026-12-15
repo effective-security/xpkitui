@@ -15,6 +15,14 @@ func TestKey(t *testing.T) {
 	k, err := Key()
 	require.NoError(t, err)
 	assert.Equal(t, releaseKeyID, k.ID())
+
+	// the line of the key file, which minisign -P takes
+	lines := splitLines(keyFile)
+	assert.Equal(t, lines[len(lines)-1], k.String())
+	again, err := ParsePublicKey([]byte(k.String()))
+	require.NoError(t, err)
+	assert.Equal(t, k, again)
+	assert.Empty(t, PublicKey{}.String(), "a zero key has no text")
 }
 
 func TestVerifyRelease(t *testing.T) {

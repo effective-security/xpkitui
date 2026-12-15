@@ -34,6 +34,9 @@ type Glance struct {
 	// Torn says that the last line of the transcript was not written
 	// whole: a resume takes it out.
 	Torn bool
+	// Tool is the program that opened the session, the only one that
+	// resumes it (Resume, ErrOtherTool).
+	Tool Tool
 }
 
 // Look reads the transcript of the folder of a session, and checks its
@@ -46,7 +49,7 @@ func Look(dir string) (*Glance, error) {
 		return nil, errors.WithMessage(err, "open the folder of the session")
 	}
 	defer func() { _ = root.Close() }()
-	data, err := root.ReadFile(TranscriptFile)
+	data, err := readRegular(root, TranscriptFile)
 	if err != nil {
 		return nil, errors.WithMessage(err, "read the transcript")
 	}
@@ -64,6 +67,7 @@ func Look(dir string) (*Glance, error) {
 		Opened:     read.entries[0].time,
 		Last:       read.records[len(read.records)-1],
 		Torn:       read.size < int64(len(data)),
+		Tool:       first.Tool,
 	}
 	if _, err := root.Lstat(ManifestFile); err == nil {
 		g.Sealed = true

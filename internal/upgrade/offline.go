@@ -51,7 +51,13 @@ func (in *Installer) InstallFrom(ctx context.Context, build, archive, checksums 
 	}
 	in.report("The checksum file is of " + tag + ", signed by the key of the releases; this is " + build + ".")
 	if err := newer(build, tag); err != nil {
+		return nil, offlineManual(in.manual(err, tag), archive, checksums)
+	}
+	if err := in.ready(); err != nil {
 		return nil, err
+	}
+	if err := in.writable(); err != nil {
+		return nil, offlineManual(in.manual(err, tag), archive, checksums)
 	}
 	name := ArchiveName(tag, in.Platform)
 	if base := filepath.Base(archive); base != name {
@@ -167,4 +173,14 @@ func (r readerWithContext) Read(p []byte) (int, error) {
 		return 0, err
 	}
 	return r.r.Read(p)
+}
+
+// offlineManual adds the files of an upgrade without a network to a
+// Manual, whose steps take them in place of a download.
+func offlineManual(err error, archive, checksums string) error {
+	var m *Manual
+	if errors.As(err, &m) {
+		m.From, m.Checksums = archive, checksums
+	}
+	return err
 }

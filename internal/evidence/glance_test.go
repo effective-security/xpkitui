@@ -29,6 +29,7 @@ func TestLook(t *testing.T) {
 	assert.False(t, g.Sealed)
 	assert.False(t, g.Torn)
 	assert.False(t, g.Opened.IsZero())
+	assert.Equal(t, opts.Tool, g.Tool, "the program that opened it, which alone resumes it")
 
 	// a line that was not written whole is not a record
 	f, err := os.OpenFile(s.Path(TranscriptFile), os.O_APPEND|os.O_WRONLY, 0)

@@ -86,6 +86,10 @@ var (
 	// ErrWrongRelease is a checksum file signed for another version: an
 	// older one, also signed, or a candidate.
 	ErrWrongRelease = errors.New("the signature is of another release")
+	// ErrNotWritable is a folder of the executable in which the upgrade
+	// cannot write: an executable installed by a package manager, or by
+	// another user. The upgrade is left to the operator (Manual).
+	ErrNotWritable = errors.New("the folder of the executable cannot be written")
 	// ErrWrongArchive is an archive of an offline upgrade that is not the
 	// one of the release of its checksum file for the platform.
 	ErrWrongArchive = errors.New("not the archive of the release for this machine")
@@ -133,6 +137,12 @@ type Installer struct {
 	// Report is told what the upgrade does, one line at a time: the
 	// release and the files it downloads. Nil says nothing.
 	Report func(line string)
+	// Ready is asked whether the upgrade may go on: when the release is
+	// known to be newer, before anything is downloaded or copied, and
+	// again under the lock of the folder just before the rename, so that
+	// what it checks (the ceremony sessions of the executable) has not
+	// changed meanwhile. Its error stops the upgrade. Nil lets it go on.
+	Ready func() error
 }
 
 // Result is what an upgrade did.
@@ -168,6 +178,14 @@ func NewInstaller() (*Installer, error) {
 	}, nil
 }
 
+// ready asks Ready whether the upgrade may go on.
+func (in *Installer) ready() error {
+	if in.Ready == nil {
+		return nil
+	}
+	return in.Ready()
+}
+
 // report tells a line, when the installer has someone to tell.
 func (in *Installer) report(line string) {
 	if in.Report != nil {
@@ -180,7 +198,9 @@ func (in *Installer) report(line string) {
 // and its signature and verifies them, then downloads the archive of the
 // platform, verifies its digest, and replaces the executable. A release
 // that is the build is ErrUpToDate, an older one ErrOlder, and a build
-// without a version ErrNotRelease: nothing is downloaded then.
+// without a version ErrNotRelease: nothing is downloaded then; the last
+// two are a Manual, as a folder of the executable that cannot be written
+// (ErrNotWritable), which is found before a download.
 func (in *Installer) Upgrade(ctx context.Context, c *Client, build string) (*Result, error) {
 	defer c.http.CloseIdleConnections()
 	// the executable that runs: another upgrade may replace it meanwhile
@@ -193,7 +213,13 @@ func (in *Installer) Upgrade(ctx context.Context, c *Client, build string) (*Res
 		return nil, err
 	}
 	if err := newer(build, rel.Version); err != nil {
+		return nil, in.manual(err, rel.Version)
+	}
+	if err := in.ready(); err != nil {
 		return nil, err
+	}
+	if err := in.writable(); err != nil {
+		return nil, in.manual(err, rel.Version)
 	}
 
 	name := ArchiveName(rel.Version, in.Platform)
@@ -333,6 +359,9 @@ func (in *Installer) install(ctx context.Context, sums release.Checksums, archiv
 	}
 	if !os.SameFile(running, now) {
 		return "", errors.WithStack(ErrReplaced)
+	}
+	if err := in.ready(); err != nil {
+		return "", err
 	}
 	return replace(in.Path, binary.Name())
 }
