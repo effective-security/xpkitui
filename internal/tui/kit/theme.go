@@ -28,7 +28,7 @@ type Theme struct {
 	// Tab and TabActive are the names of the workspaces.
 	Tab       lipgloss.Style
 	TabActive lipgloss.Style
-	// Key is the name of a key in the footer.
+	// Key is the name of a key in shortcuts and help.
 	Key lipgloss.Style
 	// Marker is the mark of a ceremony in the header: drawn reversed, so
 	// that it is seen without color as well.
@@ -42,19 +42,22 @@ func NewTheme(ascii bool) Theme {
 	if ascii {
 		border = lipgloss.ASCIIBorder()
 	}
+	label := lipgloss.NewStyle().Foreground(lipgloss.Color("6"))
+	heading := label.Bold(true)
+	accent := lipgloss.NewStyle().Foreground(lipgloss.Color("3")).Bold(true)
 	return Theme{
 		ASCII:     ascii,
 		Border:    border,
-		Title:     lipgloss.NewStyle().Bold(true),
-		Label:     lipgloss.NewStyle().Foreground(lipgloss.Color("6")),
+		Title:     heading,
+		Label:     label,
 		Muted:     lipgloss.NewStyle().Faint(true),
 		OK:        lipgloss.NewStyle().Foreground(lipgloss.Color("2")),
-		Warn:      lipgloss.NewStyle().Foreground(lipgloss.Color("3")).Bold(true),
+		Warn:      accent,
 		Error:     lipgloss.NewStyle().Foreground(lipgloss.Color("1")).Bold(true),
-		Header:    lipgloss.NewStyle().Bold(true),
+		Header:    heading,
 		Tab:       lipgloss.NewStyle(),
-		TabActive: lipgloss.NewStyle().Bold(true).Reverse(true),
-		Key:       lipgloss.NewStyle().Bold(true),
+		TabActive: heading.Reverse(true),
+		Key:       accent.Underline(true),
 		Marker:    lipgloss.NewStyle().Bold(true).Reverse(true),
 	}
 }

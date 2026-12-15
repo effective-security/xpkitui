@@ -276,7 +276,7 @@ func (m Model) promptLines(width int) []string {
 		k := m.start.target
 		lines = append(lines, " "+m.theme.Title.Render("Destroy a key the session left over"), "")
 		if n := len(m.destroyables()); n > 1 {
-			lines = append(lines, m.theme.HintLines(fmt.Sprintf("Key %d of %d the session can destroy: up and down choose another.",
+			lines = append(lines, m.theme.HintLines(fmt.Sprintf("Key %d of %d the session can destroy: "+m.theme.Key.Render("up")+" and "+m.theme.Key.Render("down")+" choose another.",
 				m.start.targetAt+1, n), width)...)
 			lines = append(lines, "")
 		}
@@ -438,9 +438,9 @@ func (m Model) sessionLines(width int) (lines []string, at int) {
 		lines = append(lines, m.theme.HintLines(fmt.Sprintf("%d sessions of other plans are not listed.", l.others), width)...)
 	}
 	lines = append(lines, "")
-	return append(lines, m.theme.HintLines("enter resumes a session that can go on: the providers of the plan are loaded, "+
+	return append(lines, m.theme.HintLines(m.theme.Key.Render("enter")+" resumes a session that can go on: the providers of the plan are loaded, "+
 		"the transcript is checked, a step that ran when the program stopped is failed, and the preflight runs again. "+
-		"f lists another folder.", width)...), at
+		m.theme.Key.Render("f")+" lists another folder.", width)...), at
 }
 
 // glanceLines say when a session was opened and what it recorded last.
@@ -547,7 +547,7 @@ func (m Model) resumeLines(width int) (lines []string, at int) {
 		lines = append(lines, "", " "+m.theme.Title.Render("Input sessions"))
 		if len(s.inputs) < len(g.Inputs) {
 			lines = append(lines, m.theme.HintLines(fmt.Sprintf("The session took from %d sealed sessions, and %d are next to it: "+
-				"a adds the others.", len(g.Inputs), len(s.inputs)), width)...)
+				m.theme.Key.Render("a")+" adds the others.", len(g.Inputs), len(s.inputs)), width)...)
 		}
 		for i, path := range s.inputs {
 			mark := "  "
@@ -558,10 +558,10 @@ func (m Model) resumeLines(width int) (lines []string, at int) {
 		}
 	}
 	lines = append(lines, "")
-	hint := "enter loads the providers of the plan, in the place of the ones the program has open, and resumes the session: " +
+	hint := m.theme.Key.Render("enter") + " loads the providers of the plan, in the place of the ones the program has open, and resumes the session: " +
 		"its transcript is checked, a step that ran when the program stopped is failed, and the preflight runs again."
 	if s.typ == evidence.SessionSigning {
-		hint += " a adds an input session, d removes the one under the cursor."
+		hint += " " + m.theme.Key.Render("a") + " adds an input session, " + m.theme.Key.Render("d") + " removes the one under the cursor."
 	}
 	return append(lines, m.theme.HintLines(hint, width)...), at
 }

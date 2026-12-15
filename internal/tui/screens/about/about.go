@@ -455,7 +455,7 @@ func (m Model) View(width, _ int) string {
 	// as the body of the smallest screen
 	switch {
 	case m.confirm:
-		b.WriteString("\n " + m.theme.Warn.Render("Delete the remembered state?") + " Press y to delete it, any other key to keep it.\n")
+		b.WriteString("\n " + m.theme.Warn.Render("Delete the remembered state?") + " Press " + m.theme.Key.Render("y") + " to delete it, any other key to keep it.\n")
 	case m.typing:
 		line := " " + m.theme.Label.Render("Proxy") + " > " + kit.FitPath(m.typed, max(width-12, 0)) + "_"
 		if m.refused != "" {

@@ -51,6 +51,17 @@ func TestValueLines(t *testing.T) {
 	assert.Equal(t, []string{" a"}, stripped(theme.HintLines("a", 0)))
 }
 
+func TestInlineShortcuts(t *testing.T) {
+	t.Parallel()
+	theme := NewTheme(false)
+	key := theme.Key.Render("enter")
+	lines := theme.HintLines("Press "+key+" to connect", 14)
+	assert.Equal(t, []string{" Press enter", " to connect"}, stripped(lines))
+	assert.Contains(t, lines[0], key)
+	assert.NotContains(t, lines[0], theme.Muted.Render("Press "+key))
+	assert.Contains(t, theme.Progress("Connecting"), theme.Key.Render("esc"))
+}
+
 func TestScroll(t *testing.T) {
 	t.Parallel()
 	lines := []string{"0", "1", "2", "3", "4"}

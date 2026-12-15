@@ -10,4 +10,5 @@
    Size            21 bytes
    SHA-256         145485fdff8da7bcc4b30a18b2b7884de4db0cd52367626bc8b5dadadd89f063
 
- y loads the module and lists its tokens. esc goes back to the form, where the label or the serial number is typed.
+   y         Load the module and list its tokens
+   esc       Return to the form to type a label or serial number

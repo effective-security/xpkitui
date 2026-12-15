@@ -58,7 +58,7 @@ The program asks for one operator at least, and any number of witnesses.
 The footer lists the keys of the page; `?` lists all of them.
 
 - `tab` and `shift+tab` go from one workspace to the next, and a digit
-  opens the workspace it has on the bar (Ceremony is `2`). In a form they
+  opens the workspace it has on the bar (Ceremony is `7`). In a form they
   move between the fields instead.
 - **In a form**, `tab` goes to the next field and `shift+tab` back. `enter`
   on a field of a file or a folder opens the browser to pick one; on any
@@ -76,7 +76,7 @@ The footer lists the keys of the page; `?` lists all of them.
   full, the result of a step and a preflight are often longer than 24
   lines.
 - `esc` leaves a form, a question or a page. Inspect, which a page of
-  Ceremony may open, is another workspace: `2` comes back to Ceremony.
+  Ceremony may open, is another workspace: `7` comes back to Ceremony.
 
 ## 4. Before the day
 
@@ -124,18 +124,18 @@ The Linux binaries need glibc 2.35 or newer.
 
 ### 4.2 The plan
 
-1. In the Ceremony workspace (`2`), `n` writes a new plan from a template:
+1. In the Ceremony workspace (`7`), `n` writes a new plan from a template:
    a root and two levels of issuing CAs, an issuing CA under a root that
    exists, a root only, or a request for a CA outside the plan. `i` says
    what each field of a plan is. A plan names a configuration of its
-   providers, which is made first in Providers (`3`, `n`); see 4.3.
+   providers, which is made first in Providers (`2`, `n`); see 4.3.
 2. Open the plan (`o`). The page lists its entries and its findings. A
    plan with an error opens no session; a warning is acknowledged in the
    preflight. `enter` on an entry opens its CSR profile in CSR Profiles,
-   where `p` previews the certificate; `2` comes back.
+   where `p` previews the certificate; `7` comes back.
 3. Rehearse it (`h`). The page lists the steps, and the certificate of
    the step under the cursor; a request step has no certificate. `enter`
-   opens the certificate in Inspect, and `2` comes back. Read every
+   opens the certificate in Inspect, and `7` comes back. Read every
    subject, key, validity, usage and extension. The rehearsal is written
    next to the plan, in `rehearsal/`.
    A certificate starts before the time it is signed, by the backdate of
@@ -154,7 +154,7 @@ must be writable.
 
 ### 4.3 The providers
 
-- The configuration of a token is written in Providers (`3`) with `n`. For
+- The configuration of a token is written in Providers (`2`) with `n`. For
   a PKCS#11 token it asks for the module (the library of the HSM), a
   manufacturer and a model (names you choose, which name the provider),
   and the label or serial of the token.
@@ -220,7 +220,7 @@ The operator reads each page aloud. The keys are listed at the foot of the
 screen.
 
 1. **Start the program** in the folder the plan is in:
-   `xpkitui <folder>`. Open the plan: Ceremony (`2`), then `enter` for
+   `xpkitui <folder>`. Open the plan: Ceremony (`7`), then `enter` for
    the plan in use, or `o` and pick `ceremony.yaml`. Check the digest
    against the one noted.
 2. **Choose the session.** `s`. The page says "request" and lists the
@@ -402,7 +402,7 @@ disk, for example), the session runs no step, and `enter` seals it again.
   modes changed on the copy, never on the original.
 - **Hand over** `HANDOVER.md` and the files it names to whoever configures
   the CA service ([ceremony.md](design/ceremony.md), section 8).
-- **Destroy** keys that were left over, if any, in Keys (`4`): `d` on the
+- **Destroy** keys that were left over, if any, in Keys (`3`): `d` on the
   key, then type its label.
 
 ## Appendix A: a practice run on SoftHSM
@@ -439,7 +439,7 @@ xpkitui ~/practice/work
 
 `SOFTHSM2_CONF` makes SoftHSM use this token folder and no other.
 
-**2. The configuration of the token.** Providers (`3`), `n`, choose
+**2. The configuration of the token.** Providers (`2`), `n`, choose
 "PKCS#11 token".
 
 - PKCS#11 module: `enter` opens the browser, which may start at a SoftHSM
@@ -456,7 +456,7 @@ xpkitui ~/practice/work
 - `tab` to the last field and `enter` shows the review; `enter` checks
   ("no findings"), `enter` writes it.
 
-**3. The plan.** Ceremony (`2`), `n`, "Root and two issuing levels".
+**3. The plan.** Ceremony (`7`), `n`, "Root and two issuing levels".
 
 - Folder: `~/practice/work`. Name: `practice-ca`. The rest of the page
   can stay empty.
@@ -471,7 +471,7 @@ xpkitui ~/practice/work
 
 **4. Rehearse.** `h`. Six steps: the root, two requests, two signings and a
 bundle. `down` moves to a step; `enter` opens its certificate in Inspect,
-and `2` comes back to Ceremony. The requests have no certificate. Read
+and `7` comes back to Ceremony. The requests have no certificate. Read
 the subject of each.
 
 **5. The request session.** `esc` to the plan, then section 5 from step 2:

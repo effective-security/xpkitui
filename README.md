@@ -8,6 +8,8 @@ of `hsm-tool` and `xpki-tool`.
 `xpkitui` links the `xpki` packages and calls them in its own process. It
 does not run `hsm-tool` or `xpki-tool`.
 
+![xpkitui Home with workspace shortcuts and the first-run guide](Documentation/xpkitui.png)
+
 ## Install
 
 From a release: download the archive of your platform, `checksums.txt` and
@@ -54,24 +56,39 @@ xpkitui            # needs a terminal of 80x24 or larger
 xpkitui <folder>   # every file is picked from this folder first
 ```
 
-The program opens on Home. `tab` and `shift+tab` go from one workspace to
-the next, the digit on the bar opens one, `?` lists the keys of the
-screen, and `ctrl+c` quits.
+Home remembers your selections. Use the arrows and `enter` to pick a file
+or folder. Press a workspace number to go there directly, even if the tab
+is off screen. Use `tab` and `shift+tab` to move between workspaces,
+`?` for shortcuts (`f1` while typing), and `ctrl+c` to quit. Shortcuts
+are underlined and use the terminal's yellow unless color is disabled
+(for example, by `NO_COLOR`).
 
-1. **Providers** (`3`): `n` writes the configuration of a PKCS#11 token,
-   of AWS KMS or of Google Cloud KMS, and `o` opens one. `m` opens a
-   provider that keeps its keys in memory, to try things.
-2. **Keys** (`4`) lists the keys of the open provider and generates one.
-3. **Ceremony** (`2`): `n` writes a ceremony plan from a template, `h`
-   rehearses it in memory, and `s` runs its sessions.
+- **Try temporary keys** with `2` (Providers), then `m`. Press `3` (Keys)
+  to list or generate keys. Disconnecting discards the in-memory keys.
+- **Check files offline** with `4` (Inspect) for certificates and requests
+  or `5` (CSR Profiles) for a CSR profile or CA configuration.
+- **Use a provider** with `2`, then `o` to browse configurations or `n`
+  to create one. Once connected, `6` (Sign) opens the signing tools.
+- **Rehearse a ceremony** with `7`, then `n` for a template, `o` to browse
+  plans or `enter` to check the selected plan. Press `h` to rehearse in
+  memory. A live session loads the providers specified in the plan.
+
+To try the [development SoftHSM token](etc/dev/README.md) on its own,
+start `bin/xpkitui`, press `2`, then `o` and choose
+`etc/dev/ceremony/softhsm.json`. Verify the module and press `y`.
+When Providers shows **Connected**, press `3` to list the keys.
+
+The module installed by `make hsmconfig` uses its own token store
+automatically. An explicit `SOFTHSM2_CONF` takes precedence. If the token
+is missing, check that setting before recreating anything.
 
 The [operator guide](Documentation/operator-guide.md) goes through a
 ceremony, and its Appendix A is a whole ceremony on a SoftHSM token, alone.
 
 ## What it does
 
-Nine workspaces: Home, Ceremony, Providers, Keys, Inspect, CSR Profiles,
-Sign, Logs and About.
+Nine workspaces: Home, Providers, Keys, Inspect, CSR Profiles, Sign,
+Ceremony, Logs and About.
 
 - **Ceremony** writes, checks, rehearses and runs a key ceremony. A plan
   is a folder with `ceremony.yaml` and the files it names; `n` writes one

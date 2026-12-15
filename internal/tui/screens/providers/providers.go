@@ -90,8 +90,8 @@ const (
 )
 
 var (
-	openKey    = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open"))
-	pickKey    = key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "pick a configuration"))
+	openKey    = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "connect"))
+	pickKey    = key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "browse configs"))
 	memoryKey  = key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "keys in memory"))
 	addKey     = key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "add a token"))
 	clearKey   = key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "remove added"))
@@ -216,9 +216,10 @@ type Model struct {
 	// session is what is open, and cursor the provider whose details are
 	// shown. stale says that another workspace changed what is open since
 	// it was read.
-	session session
-	cursor  int
-	stale   bool
+	session    session
+	tokenIssue string
+	cursor     int
+	stale      bool
 
 	// wizard is the configuration wizard, in stageKind, stageWizard,
 	// stageModule, stageTokens and stagePlan.
@@ -334,6 +335,7 @@ func providerName(manufacturer, model string) string {
 // inspect starts the operation that reads a configuration, with the token
 // configurations that were added.
 func (m Model) inspect(config string) (Model, tea.Cmd) {
+	m.tokenIssue = ""
 	manager := m.manager
 	src := provider.Source{
 		Config:     config,
@@ -619,6 +621,18 @@ func (m Model) changed(msg sessionMsg) (kit.Workspace, tea.Cmd) {
 	if msg.shown {
 		return m, nil
 	}
+	// crypto11's missing-token error is private. Keep the remedy in
+	// the body even when the configuration path fills the footer.
+	m.tokenIssue = ""
+	if msg.err != nil {
+		text := msg.err.Error()
+		switch {
+		case strings.HasSuffix(text, "crypto11: could not find PKCS#11 token"):
+			m.tokenIssue = "PKCS#11 token not found"
+		case strings.Contains(text, "initialize PKCS#11 library:") && strings.Contains(strings.ToLower(text), "libsofthsm"):
+			m.tokenIssue = "SoftHSM could not initialize"
+		}
+	}
 	m.session = msg.state
 	m.cursor = max(min(m.cursor, len(m.session.infos)-1), 0)
 	// the generation of the manager orders the changes of every
@@ -847,8 +861,17 @@ func (m Model) View(width, height int) string {
 	} else {
 		lines = m.closedView(width)
 	}
+	if m.tokenIssue != "" {
+		lines = append(lines, "",
+			" "+m.theme.Warn.Render(m.tokenIssue),
+			" Check the token label, slot and module in the configuration.",
+			" For SoftHSM, set SOFTHSM2_CONF before restarting xpkitui.",
+			" For the development token, run this in your shell before launch:",
+			"   export SOFTHSM2_CONF=~/.xpkitui/softhsm2pqc/softhsm2.conf",
+		)
+	}
 	if m.busy != "" {
-		lines = append(lines, "", " "+m.theme.Warn.Render(m.busy+": in progress. esc cancels."))
+		lines = append(lines, "", " "+m.theme.Progress(m.busy))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -877,21 +900,25 @@ func (m Model) closedView(width int) []string {
 	}
 	lines = append(lines, m.added(width)...)
 	lines = append(lines, "")
-	text := "Nothing is picked yet. Press o to pick a crypto configuration or the configuration of one token, n to write a new one, or m for a provider that keeps its keys in memory."
 	if m.store.Selected(state.KindCrypto) != "" {
-		text = "enter opens the configuration, and v checks its files without opening it. The file of a PKCS#11 module is shown before it is loaded, and a PIN the configuration does not have is asked for. Nothing is opened before you ask."
+		lines = append(lines,
+			m.theme.Shortcut("enter", "Connect using the selected configuration"),
+			m.theme.Shortcut("v", "Check configuration files without connecting"),
+		)
 	}
-	return append(lines, m.theme.HintLines(text, width)...)
+	return append(lines,
+		m.theme.Shortcut("o", "Browse for a crypto or token configuration"),
+		m.theme.Shortcut("n", "Create a configuration"),
+		m.theme.Shortcut("m", "Try keys in memory (lost when disconnected)"),
+	)
 }
 
 // openView is the list of the providers that are open, with the details
 // and the tokens of the one under the cursor.
 func (m Model) openView(width, height int) []string {
-	lines := []string{
-		"",
-		" " + m.theme.Title.Render(title),
-		"",
-	}
+	heading := " " + m.theme.Title.Render(title) + "   " + m.theme.OK.Render("Connected")
+	heading += "    " + m.theme.Key.Render("3") + " Keys    " + m.theme.Key.Render("6") + " Sign"
+	lines := []string{"", heading, ""}
 	config := m.session.config
 	if config == provider.InMemory {
 		config = memoryText
@@ -1017,7 +1044,10 @@ func (m Model) confirmView(width int) string {
 	lines = append(lines, m.moduleLines(module, width)...)
 	lines = append(lines, m.theme.ValueLines("Used by", strings.Join(users, ", "), nameWidth, width)...)
 	lines = append(lines, m.moduleWarning(module)...)
-	lines = append(lines, "", " y loads the module. esc leaves it, and nothing is opened.")
+	lines = append(lines, "",
+		m.theme.Shortcut("y", "Load the module and continue connecting"),
+		m.theme.Shortcut("esc", "Cancel without loading the module"),
+	)
 	return strings.Join(lines, "\n")
 }
 

@@ -7,4 +7,12 @@
    Ceremony plan         (none)
    Output folder         (none)
 
- Nothing is picked yet. Press enter to pick a file, or o to browse a folder.
+ Get started
+   2         Providers     Connect a provider or try temporary keys with m.
+   3         Keys          List or generate keys on the open provider.
+   4         Inspect       Read certificates and requests offline.
+   5         CSR Profiles  Check a request profile or CA configuration.
+   6         Sign          Create a request or issue a certificate.
+   7         Ceremony      Create a plan and rehearse it in memory.
+
+ Press enter to pick the highlighted item, or o to browse a folder.

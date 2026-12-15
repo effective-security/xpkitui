@@ -287,7 +287,15 @@ func (m *Manager) load(t Token, pin string) (cryptoprov.Provider, error) {
 		"model", t.Model,
 		"type", string(t.Type),
 	)
-	p, err := load(cfg)
+	var p cryptoprov.Provider
+	var err error
+	if t.Module != nil {
+		p, err = withModuleConfig(t.Module.Path, func() (cryptoprov.Provider, error) {
+			return load(cfg)
+		})
+	} else {
+		p, err = load(cfg)
+	}
 	if err != nil {
 		return nil, errors.WithMessagef(err, "unable to load %s", t.Location)
 	}

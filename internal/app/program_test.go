@@ -167,8 +167,8 @@ func writePlan(t *testing.T, dir string) string {
 // openPlan opens the Ceremony workspace and the plan in use there.
 func openPlan() []step {
 	return []step{
-		{until: drawn, keys: "2"},
-		{until: shows("enter opens the plan in use and checks it"), keys: keyEnter},
+		{until: drawn, keys: "7"},
+		{until: shows("Check selected plan"), keys: keyEnter},
 	}
 }
 

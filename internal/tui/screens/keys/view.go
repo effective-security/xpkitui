@@ -47,7 +47,7 @@ func (m Model) View(width, height int) string {
 		lines = m.listView(width, height)
 	}
 	if m.busy != "" {
-		lines = append(lines, "", " "+m.theme.Warn.Render(m.busy+": in progress. esc cancels."))
+		lines = append(lines, "", " "+m.theme.Progress(m.busy))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -84,8 +84,7 @@ func keyType(k cryptoprov.KeyInfo) string {
 func (m Model) listView(width, height int) []string {
 	info, ok := m.info()
 	if !ok {
-		lines := []string{"", " " + m.theme.Title.Render(title), "", " No provider is open.", ""}
-		return append(lines, m.theme.HintLines("Open a configuration in Providers. The keys of its token are listed here, and a key is generated in it.", width)...)
+		return m.theme.NeedProvider(title)
 	}
 
 	head := " " + m.theme.Label.Render("Provider") + " " + kit.SanitizeLine(providerName(info.Ref)) + " (" + string(info.Type) + ")"
@@ -106,9 +105,9 @@ func (m Model) listView(width, height int) []string {
 	case m.problem != "":
 		lines = append(lines, " "+m.theme.Error.Render("The keys were not listed."))
 		lines = append(lines, m.theme.ValueLines("Reason", m.problem, nameWidth, width)...)
-		return append(lines, "", " r lists them again.")
+		return append(lines, "", " "+m.theme.Key.Render("r")+" lists them again.")
 	case !m.loaded:
-		return append(lines, m.theme.HintLines("The keys are not listed yet. r lists them.", width)...)
+		return append(lines, m.theme.HintLines("The keys are not listed yet. "+m.theme.Key.Render("r")+" lists them.", width)...)
 	}
 
 	table := kit.Table{
@@ -148,13 +147,17 @@ func (m Model) listView(width, height int) []string {
 	if k, ok := m.selected(); ok {
 		lines = append(lines, m.theme.ValueLine("ID", k.ID, 4, width))
 	} else {
-		lines = append(lines, " "+m.theme.Muted.Render("No key passes the filter."))
+		empty := " " + m.theme.Muted.Render("No key passes the filter.")
+		if m.stage == stageList && m.busy == "" {
+			empty += "  " + m.theme.Key.Render("f") + " change filter    " + m.theme.Key.Render("g") + " generate key"
+		}
+		lines = append(lines, empty)
 	}
-	status := "Page " + strconv.Itoa(m.page+1) + ", " + strconv.Itoa(len(m.keys)) + " keys."
+	status := m.theme.Muted.Render("Page " + strconv.Itoa(m.page+1) + ", " + strconv.Itoa(len(m.keys)) + " keys.")
 	if m.next != "" {
-		status += " n reads the next page."
+		status += " " + m.theme.Key.Render("n") + " reads the next page."
 	}
-	return append(lines, " "+m.theme.Muted.Render(status))
+	return append(lines, " "+status)
 }
 
 // lines are the lines of the description of a key or of the result of a
@@ -240,12 +243,12 @@ func (m Model) detailLines(width int) []string {
 	if m.tags {
 		lines = append(lines, value("Tags", pairs(k.Tags))...)
 	} else {
-		lines = append(lines, value("Tags", notRead+": t reads them")...)
+		lines = append(lines, m.theme.ValueLine("Tags", notRead+":", nameWidth, width)+" "+m.theme.Key.Render("t")+" reads them")
 	}
 	if m.public {
 		lines = append(lines, value("Public key", strings.TrimSpace(k.PublicKey))...)
 	} else {
-		lines = append(lines, value("Public key", notRead+": p reads it")...)
+		lines = append(lines, m.theme.ValueLine("Public key", notRead+":", nameWidth, width)+" "+m.theme.Key.Render("p")+" reads it")
 	}
 	return lines
 }

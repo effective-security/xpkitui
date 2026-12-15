@@ -133,7 +133,11 @@ func (f Frame) tabs() string {
 	for i, name := range f.Tabs {
 		if i < MaxWorkspaces {
 			// the digit that opens the workspace
-			name = strconv.Itoa(i+1) + " " + name
+			digit := strconv.Itoa(i + 1)
+			if i != f.Active {
+				digit = f.Theme.Key.Render(digit)
+			}
+			name = digit + " " + name
 		}
 		if i == f.Active {
 			// the brackets carry the state where there is no color

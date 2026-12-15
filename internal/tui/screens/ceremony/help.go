@@ -25,17 +25,17 @@ const (
 	// helpEndText ends the page, with the title of the template of the
 	// example.
 	helpEndText = "Each field is said as the comment above it in the example of xpkitui (etc/dev/ceremony/ceremony.yaml), " +
-		"whose plan the template %q of New plan writes, comments and all. esc goes back."
+		"whose plan the template %q of New plan writes, comments and all. %s goes back."
 )
 
 // helpEnd is the end of the page: what the fields are said from.
-func helpEnd() string {
+func helpEnd(back string) string {
 	for _, t := range plan.Templates() {
 		if t.Example {
-			return fmt.Sprintf(helpEndText, t.Title)
+			return fmt.Sprintf(helpEndText, t.Title, back)
 		}
 	}
-	return "esc goes back."
+	return back + " goes back."
 }
 
 // fieldsKey shows what each field of a plan is.
@@ -113,7 +113,7 @@ func (m Model) helpLines(width int) []string {
 	lines = append(lines, wrapped(h.About, " ", width)...)
 	lines = append(lines, "")
 	for _, f := range h.Fields {
-		head := " " + m.theme.Key.Render(kit.SanitizeLine(f.Path))
+		head := " " + m.theme.Label.Render(kit.SanitizeLine(f.Path))
 		switch {
 		case f.Unused:
 			head += helpGap + m.theme.Muted.Render(unusedText)
@@ -124,5 +124,5 @@ func (m Model) helpLines(width int) []string {
 		lines = append(lines, wrapped(f.About, helpIndent, width)...)
 	}
 	lines = append(lines, "")
-	return append(lines, m.theme.HintLines(helpEnd(), width)...)
+	return append(lines, m.theme.HintLines(helpEnd(m.theme.Key.Render("esc")), width)...)
 }

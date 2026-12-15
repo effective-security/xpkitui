@@ -291,30 +291,6 @@ func run(cfg config) int {
 		Clock:    time.Now,
 		Workspaces: []kit.Workspace{
 			homeScreen,
-			// the plans and the sessions of a ceremony, next to Home
-			// (DESIGN.md, section 5.2)
-			ceremony.New(theme, ceremony.Options{
-				Store:  store,
-				Dir:    lookDir,
-				Redact: func(secret string) { log.redactor.Add(secret) },
-				// a rehearsal keeps the secrets of the run out of the log
-				// of its sessions
-				Redactor: log.redactor,
-				// a session loads the providers of its plan in the place of
-				// the ones the Providers workspace opened
-				Manager: manager,
-				Machine: readMachine,
-				// the log of the program, and the output of the libraries,
-				// go to the files of a session while it is open
-				Attach:  log.sessions.attach,
-				Log:     log.capture,
-				Context: ctx,
-				Network: network,
-				// what is printed after the screen, kept outside the
-				// model and before the sealed page is drawn: a quit at
-				// once, or a panic of the screen, loses none of it
-				Keep: afterExit.add,
-			}),
 			providers.New(theme, providers.Options{
 				Store:    store,
 				Manager:  manager,
@@ -347,6 +323,28 @@ func run(cfg config) int {
 				Manager: manager,
 				Runner:  runner,
 				Dir:     lookDir,
+			}),
+			ceremony.New(theme, ceremony.Options{
+				Store:  store,
+				Dir:    lookDir,
+				Redact: func(secret string) { log.redactor.Add(secret) },
+				// a rehearsal keeps the secrets of the run out of the log
+				// of its sessions
+				Redactor: log.redactor,
+				// a session loads the providers of its plan in the place of
+				// the ones the Providers workspace opened
+				Manager: manager,
+				Machine: readMachine,
+				// the log of the program, and the output of the libraries,
+				// go to the files of a session while it is open
+				Attach:  log.sessions.attach,
+				Log:     log.capture,
+				Context: ctx,
+				Network: network,
+				// what is printed after the screen, kept outside the
+				// model and before the sealed page is drawn: a quit at
+				// once, or a panic of the screen, loses none of it
+				Keep: afterExit.add,
 			}),
 			logs.New(theme, logs.Options{
 				Context: ctx,

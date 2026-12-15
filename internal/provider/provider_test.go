@@ -860,3 +860,35 @@ func TestGeneration(t *testing.T) {
 	assert.Nil(t, session)
 	assert.Equal(t, 4, gen)
 }
+
+func TestDevelopmentModuleConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv(softHSMEnv, "")
+	require.NoError(t, os.Unsetenv(softHSMEnv))
+	dir := filepath.Join(home, ".xpkitui", "softhsm2pqc")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	module := filepath.Join(dir, "lib", "softhsm", "libsofthsm2.so")
+	conf := filepath.Join(dir, "softhsm2.conf")
+	read := func() (string, error) { return os.Getenv(softHSMEnv), nil }
+	check := func(path, want string) {
+		t.Helper()
+		got, err := withModuleConfig(path, read)
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+	}
+	check(module, "")
+	require.NoError(t, os.WriteFile(conf, nil, 0o600))
+	check(module, conf)
+	_, set := os.LookupEnv(softHSMEnv)
+	assert.False(t, set)
+	check(filepath.Join(home, "libsofthsm2.so"), "")
+	_, err := withModuleConfig(module, func() (string, error) { return "", ErrClosed })
+	require.ErrorIs(t, err, ErrClosed)
+	_, set = os.LookupEnv(softHSMEnv)
+	assert.False(t, set)
+	const custom = "/custom/softhsm.conf"
+	t.Setenv(softHSMEnv, custom)
+	check(module, custom)
+	assert.Equal(t, custom, os.Getenv(softHSMEnv))
+}

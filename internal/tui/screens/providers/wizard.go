@@ -958,7 +958,7 @@ func (m Model) kindView(width int) string {
 	}
 	lines = append(lines, strings.Split(table.View(width, len(kinds)+1), "\n")...)
 	lines = append(lines, "")
-	lines = append(lines, m.theme.HintLines("enter chooses. The wizard asks what the configuration needs, shows the file and its check, and writes nothing before you say so. No token is logged in to.", width)...)
+	lines = append(lines, m.theme.HintLines(m.theme.Key.Render("enter")+" chooses. The wizard asks what the configuration needs, shows the file and its check, and writes nothing before you say so. No token is logged in to.", width)...)
 	return strings.Join(lines, "\n")
 }
 
@@ -979,9 +979,12 @@ func (m Model) moduleView(width int) string {
 	lines = append(lines, m.moduleLines(*module, width)...)
 	lines = append(lines, m.moduleWarning(*module)...)
 	if m.busy != "" {
-		return strings.Join(append(lines, "", " "+m.theme.Warn.Render(m.busy+": in progress. esc cancels.")), "\n")
+		return strings.Join(append(lines, "", " "+m.theme.Progress(m.busy)), "\n")
 	}
-	lines = append(lines, "", " y loads the module and lists its tokens. esc goes back to the form, where the label or the serial number is typed.")
+	lines = append(lines, "",
+		m.theme.Shortcut("y", "Load the module and list its tokens"),
+		m.theme.Shortcut("esc", "Return to the form to type a label or serial number"),
+	)
 	return strings.Join(lines, "\n")
 }
 
@@ -1015,7 +1018,7 @@ func (m Model) tokensView(width, height int) string {
 			token.Model,
 		})
 	}
-	hint := m.theme.HintLines("enter takes the label and the serial number of the token for the configuration. esc goes back to the form.", width)
+	hint := m.theme.HintLines(m.theme.Key.Render("enter")+" takes the label and the serial number of the token for the configuration. "+m.theme.Key.Render("esc")+" goes back to the form.", width)
 	room := max(height-len(lines)-len(hint)-1, 2)
 	lines = append(lines, strings.Split(table.View(width, room), "\n")...)
 	lines = append(lines, "")
@@ -1073,10 +1076,10 @@ func (m Model) planLines(width int) []string {
 	case m.wizard.saving:
 		lines = append(lines, " "+m.theme.Muted.Render("Writing..."))
 	case list.HasErrors():
-		lines = append(lines, m.theme.HintLines("A configuration with an error is not written. esc goes back to the form.", width)...)
+		lines = append(lines, m.theme.HintLines("A configuration with an error is not written. "+m.theme.Key.Render("esc")+" goes back to the form.", width)...)
 	default:
-		lines = append(lines, m.theme.HintLines("Nothing was written yet. enter writes the files; esc goes back to the form. "+
-			"The providers are loaded when you open the configuration: the module is shown and the PIN asked for then, and v checks what they answer.", width)...)
+		lines = append(lines, m.theme.HintLines("Nothing was written yet. "+m.theme.Key.Render("enter")+" writes the files; "+m.theme.Key.Render("esc")+" goes back to the form. "+
+			"The providers are loaded when you open the configuration: the module is shown and the PIN asked for then, and "+m.theme.Key.Render("v")+" checks what they answer.", width)...)
 	}
 	return lines
 }

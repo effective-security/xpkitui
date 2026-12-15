@@ -210,6 +210,11 @@ sequenceDiagram
 
 `internal/provider` owns the `*cryptoprov.Crypto` of the program.
 
+- **Development token.** When `SOFTHSM2_CONF` is unset, the module at
+  `~/.xpkitui/softhsm2pqc/lib/softhsm/libsofthsm2.so` uses the local
+  `~/.xpkitui/softhsm2pqc/softhsm2.conf` if present. Module initialization
+  is serialized. The variable is set only while opening that module or
+  listing its tokens in the wizard and is restored even after failure.
 - **Open** takes what the operator picked in the browser (section 5.5): a
   crypto configuration (`loader.CryptoConfig`: `default`, `providers`,
   `pkcs11_manufacturers`), or one token configuration as the default
@@ -575,7 +580,7 @@ nothing else.
 
 ```text
  xpkitui v0.1.42    SoftHSM/xpki_ceremony (pkcs11, local)         INFO  12:04Z
-< 2 Ceremony    3 Providers   [4 Keys]   5 Inspect    6 CSR Profiles           >
+  1 Home    2 Providers   [3 Keys]   4 Inspect    5 CSR Profiles    6 Sign     >
 +------------------------------------------------------------------------------+
 | Token: xpki_ceremony (serial 5d2c…)   Filter: type=RSA,ECDSA,ML-DSA  state=… |
 |                                                                              |
@@ -612,19 +617,34 @@ nothing else.
 
 ### 5.2 Workspaces
 
+The bar follows the table order. On first use Home shows the number and
+purpose of each workspace from Providers through Ceremony. Providers and
+Ceremony distinguish acting on the displayed file (`enter`) from browsing
+for a file (`o`). If crypto11 cannot find a token or SoftHSM fails to initialize,
+Providers shows recovery steps in the body so a long path cannot hide them.
+When disconnected, Keys and Sign show how to reach Providers. A connection
+that completes while Keys is visible triggers its first listing. A hidden
+Keys workspace waits until it is shown.
+
 | Workspace    | Content                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Home         | First screen: the selections in use (crypto configuration, CA configuration, ceremony plan) with open and change, recent files and folders, and the common entries: start a ceremony, open a configuration, look at a folder                                                                                                                                                                                                                                                                                                                           |
-| Ceremony     | Plans (new from a template, open), rehearsal, execution, sessions (resume, verify). [ceremony.md](ceremony.md). Built (PLAN.md, M6.1): the plan in use; a new plan from a template, by a wizard whose answers make a draft that shows every file it writes and their check before anything is written; a plan opened in the browser, with its entries and the findings of its lint. `enter` on an entry or a finding hands its CSR profile or the CA configuration to CSR Profiles, which opens it with what the certificate is for and the line of the finding. Built (PLAN.md, M6.2): the rehearsal of the open plan, run in an operation, the preview of each step from `expect.json`, what differs from the rehearsal before, and the certificate of a step handed to Inspect. Built (PLAN.md, M6.3): the start of a request or a signing session with the entries of its type, its inputs picked in the browser, the providers of the plan loaded after their modules are confirmed and their PINs typed, and the preflight with its form and its checks; a failed check blocks the session. Built (PLAN.md, M6.4): the steps, reviewed, approved with the typed word and run, with their results, and the marker of the session in the header. Built (PLAN.md, M6.5): retry, abort with a reason, the destroy of a key left over, the list of the sessions of a plan and the resume of one. Built (PLAN.md, M6.6): the close, the head of the transcript and the digest of the manifest on the screen and printed after it, and the verification of a sealed session |
 | Providers    | Loaded providers and their tokens; open a configuration; the configuration wizard; validate; disconnect                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Keys         | Section 5.1                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Inspect      | The folder browser of section 5.5 with the kind and a summary of every file, and the preview of the file under the cursor on a screen of 100 columns or more. A view for a certificate or a chain, a CSR, a CRL and an OCSP response: the text `x/print` gives, with a search; a chain tree over the certificates of a file, a filter and every extension (`f`, `x`); the issuer of an OCSP response (`i`). Validate (`v`), Fetch CRL (`c`), Ask OCSP (`o`), each with a result page; save (`s`). PEM is pasted with `p`, or while the folder is shown |
 | CSR Profiles | CSR profiles and CA configurations (section 7), until certificate profiles have a workspace of their own: the folder browser; a file with the findings of its lint over its text; the form of its fields, its text in a text area or in `$EDITOR`; the preview of its certificate; the difference before a save                                                                                                                                                                                                                                                                                                  |
 | Sign         | New request, Sign a request, and Issue, which runs both in a row or creates a root. Each is a form, a review page with the approval of section 5.6, and a result page. It is after the workspaces of the files it takes. Without an open provider, as in Keys, it says so and opens no action: a key in a file in plain needs the provider in memory, opened in Providers (`m`)                                                                                                                                                                                                                                                                                                                                                                                  |
+| Ceremony     | Plans (new from a template, open), rehearsal, execution, sessions (resume, verify). [ceremony.md](ceremony.md). Built (PLAN.md, M6.1): the plan in use; a new plan from a template, by a wizard whose answers make a draft that shows every file it writes and their check before anything is written; a plan opened in the browser, with its entries and the findings of its lint. `enter` on an entry or a finding hands its CSR profile or the CA configuration to CSR Profiles, which opens it with what the certificate is for and the line of the finding. Built (PLAN.md, M6.2): the rehearsal of the open plan, run in an operation, the preview of each step from `expect.json`, what differs from the rehearsal before, and the certificate of a step handed to Inspect. Built (PLAN.md, M6.3): the start of a request or a signing session with the entries of its type, its inputs picked in the browser, the providers of the plan loaded after their modules are confirmed and their PINs typed, and the preflight with its form and its checks; a failed check blocks the session. Built (PLAN.md, M6.4): the steps, reviewed, approved with the typed word and run, with their results, and the marker of the session in the header. Built (PLAN.md, M6.5): retry, abort with a reason, the destroy of a key left over, the list of the sessions of a plan and the resume of one. Built (PLAN.md, M6.6): the close, the head of the transcript and the digest of the manifest on the screen and printed after it, and the verification of a sealed session |
 | Logs         | The `xpki` log of this run: level filter, follow, the whole record of a line; search                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | About        | Version, build information, compiled providers, settings (log level, ASCII borders from the next start; the timeout and the proxy of the requests of Inspect and of the check for updates), Forget (delete the remembered state); the check for updates (`u`)                                                                                                                                                                                                                                                                                                                    |
 
 ### 5.3 Keys
+
+Headings and the active tab use terminal cyan. Shortcut keys use yellow
+and an underline in the footer, Help, menus, inline instructions and
+confirmation prompts, including the numbers of inactive tabs. Help lists
+enabled shortcuts and omits ordinary workspace navigation while a form
+or text input keeps those keys. Its footer shows only back and quit.
 
 Bindings live in one key map (`internal/tui/kit`), are shown in the footer
 and on the help screen (`?`), and are the same on every screen:

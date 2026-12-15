@@ -362,20 +362,20 @@ func (m Model) checkLines(width int) []string {
 	var hint string
 	switch {
 	case m.start.ending != nil:
-		return append(lines, m.theme.HintLines(m.endingText(), width)...)
+		return append(lines, m.theme.HintLines(strings.Replace(m.endingText(), "enter", m.theme.Key.Render("enter"), 1), width)...)
 	case m.passed() && more:
-		hint = "The checks are recorded in the transcript of the session. enter reviews the next step: " +
+		hint = "The checks are recorded in the transcript of the session. " + m.theme.Key.Render("enter") + " reviews the next step: " +
 			"what it makes and with which key, and, when a key signs, the word that approves it."
 	case m.passed():
-		hint = allDoneText
+		hint = strings.Replace(allDoneText, "enter", m.theme.Key.Render("enter"), 1)
 	case s.result == nil:
-		hint = "enter answers the questions of the preflight."
+		hint = m.theme.Key.Render("enter") + " answers the questions of the preflight."
 	default:
-		hint = "enter answers again: the clock is confirmed again, and what was typed is kept. Each run of the preflight is recorded."
+		hint = m.theme.Key.Render("enter") + " answers again: the clock is confirmed again, and what was typed is kept. Each run of the preflight is recorded."
 	}
-	hint += " a aborts the session: it is sealed as aborted, with a reason."
+	hint += " " + m.theme.Key.Render("a") + " aborts the session: it is sealed as aborted, with a reason."
 	if _, ok := m.destroyable(); ok {
-		hint += " d destroys a key the session left over, after its label is typed."
+		hint += " " + m.theme.Key.Render("d") + " destroys a key the session left over, after its label is typed."
 	}
 	return append(lines, m.theme.HintLines(hint, width)...)
 }

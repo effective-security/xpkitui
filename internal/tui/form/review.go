@@ -114,7 +114,7 @@ func (m Model) reviewView() string {
 	if len(body) > room {
 		top := m.reviewTop(len(body), room)
 		shown := append([]string(nil), body[top:top+room-1]...)
-		shown = append(shown, " "+m.theme.Muted.Render(fmt.Sprintf("lines %d-%d of %d: up and down scroll", top+1, top+room-1, len(body))))
+		shown = append(shown, " "+fmt.Sprintf("lines %d-%d of %d: %s and %s scroll", top+1, top+room-1, len(body), m.theme.Key.Render("up"), m.theme.Key.Render("down")))
 		body = shown
 	}
 	var b strings.Builder
@@ -167,14 +167,14 @@ func (m Model) reviewParts() (head, body, tail []string) {
 	case m.review.done:
 		tail = append(tail, " "+m.theme.Muted.Render("Confirmed."))
 	case m.review.problem != "":
-		tail = append(tail, " "+m.theme.Error.Render(m.review.problem), " Press esc to go back to the form.")
+		tail = append(tail, " "+m.theme.Error.Render(m.review.problem), " Press "+m.theme.Key.Render("esc")+" to go back to the form.")
 	case !m.review.checked:
 		tail = append(tail, " "+m.theme.Muted.Render("Looking at the files..."))
 	case len(m.review.missing) > 0:
-		tail = append(tail, " "+m.theme.Error.Render("A file or folder is missing.")+" Press esc to go back to the form.")
+		tail = append(tail, " "+m.theme.Error.Render("A file or folder is missing.")+" Press "+m.theme.Key.Render("esc")+" to go back to the form.")
 	default:
 		tail = append(tail, " Nothing was done yet.")
-		hint := "Press enter to " + m.action() + ", or esc to go back to the form."
+		hint := "Press " + m.theme.Key.Render("enter") + " to " + m.action() + ", or " + m.theme.Key.Render("esc") + " to go back to the form."
 		for line := range strings.SplitSeq(ansi.Wrap(hint, max(m.width-2, 1), ""), "\n") {
 			tail = append(tail, " "+line)
 		}

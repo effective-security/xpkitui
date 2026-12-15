@@ -221,7 +221,7 @@ func TestNoWorkspaces(t *testing.T) {
 	// the list of the keys without a workspace
 	m = tuitest.Drive(t, m, tuitest.Key("?"))
 	text := tuitest.Plain(m.View().Content)
-	assert.Contains(t, text, "Everywhere")
+	assert.Contains(t, text, "Global shortcuts")
 	assert.NotContains(t, text, "Keys of")
 	assert.NotContains(t, text, "workspace")
 }
@@ -235,14 +235,14 @@ func TestHelp(t *testing.T) {
 	m = tuitest.Drive(t, m, tuitest.Key("?"))
 	text := tuitest.Plain(m.View().Content)
 	tuitest.Golden(t, "help_80x24", m.View().Content)
-	assert.Contains(t, text, " Keys of Keys")
+	assert.Contains(t, text, " Shortcuts for Keys")
 	assert.Contains(t, text, "   n                notice")
-	assert.Contains(t, text, "   tab, shift+tab   the next and the previous workspace")
-	assert.Contains(t, text, "   1-3              the workspace at that place on the bar")
-	assert.Contains(t, text, "   alt+1-3, f2-f4   the same; they also work in a form and a typed line")
-	assert.Contains(t, text, "   ? or f1          this list; f1 while a field is typed in")
+	assert.Contains(t, text, "   tab, shift+tab   Next or previous workspace")
+	assert.Contains(t, text, "   1-3              Go to a workspace by number")
+	assert.Contains(t, text, "   alt+1-3, f2-f4   Switch workspaces even while typing")
+	assert.Contains(t, text, "   ? or f1          Show shortcuts (use f1 while typing)")
 	assert.Contains(t, text, "   ctrl+c           quit")
-	assert.Equal(t, " any key back  ? help  tab next workspace  ctrl+c quit", footer(m))
+	assert.Equal(t, " any key back  ctrl+c quit", footer(m))
 	assert.Contains(t, text, "[2 Keys]", "the bar still says which workspace is open")
 
 	// any key closes the list and is not given to the workspace, a
@@ -254,7 +254,7 @@ func TestHelp(t *testing.T) {
 
 	// f1 opens it too
 	m = tuitest.Drive(t, m, tuitest.Key("x"), tuitest.Key("f1"))
-	assert.Contains(t, tuitest.Plain(m.View().Content), " Keys of Keys")
+	assert.Contains(t, tuitest.Plain(m.View().Content), " Shortcuts for Keys")
 	closed := tuitest.Drive(t, m, tuitest.Key("esc"))
 	assert.Equal(t, before, tuitest.Plain(closed.View().Content), "the workspace is under the list as it was")
 
@@ -527,12 +527,12 @@ func TestHelpWhileTyping(t *testing.T) {
 	m = tuitest.Drive(t, m, tuitest.Key("?"))
 	text := tuitest.Plain(m.View().Content)
 	assert.Contains(t, text, "key ?")
-	assert.NotContains(t, text, "Keys of Form")
+	assert.NotContains(t, text, "Shortcuts for Form")
 
 	// f1 is not
 	m = tuitest.Drive(t, m, tuitest.Key("f1"))
 	text = tuitest.Plain(m.View().Content)
-	assert.Contains(t, text, " Keys of Form")
+	assert.Contains(t, text, " Shortcuts for Form")
 	assert.NotContains(t, text, "workspace", "one workspace has no keys to switch")
 }
 
@@ -873,7 +873,7 @@ func TestFormInAWorkspace(t *testing.T) {
 	m = tuitest.Drive(t, m, tuitest.Key("enter"))
 	assert.Equal(t, " up/down choose  enter review  esc leave  shift+tab back  ? help  ctrl+c quit", footer(m))
 	m = tuitest.Drive(t, m, tuitest.Key("?"))
-	assert.Contains(t, tuitest.Plain(m.View().Content), "Keys of Keys")
+	assert.Contains(t, tuitest.Plain(m.View().Content), "Shortcuts for Keys")
 	m = tuitest.Drive(t, m, tuitest.Key("esc"))
 	assert.False(t, m.(Model).workspaces[0].(formHost).left, "the key that closed the list did not leave the form")
 

@@ -392,19 +392,21 @@ func TestProgramASCII(t *testing.T) {
 	steps := []step{
 		// f3 opens the second workspace
 		{until: drawn, keys: linuxF3},
-		{until: shows("enter opens the plan in use and checks it"), keys: keyEnter},
+		{until: shows("[2 Providers]"), keys: "7"},
+		{until: shows("Check selected plan"), keys: keyEnter},
 		{until: onPlan, keys: "h"},
 		{until: shows("h rehearses the plan again"), keys: keyEscape},
 		// a new plan is made from the start page
 		{until: onPlan, keys: keyEscape},
-		{until: shows("n makes a new plan from a template"), keys: "n"},
+		{until: shows("Create a plan from a template"), keys: "n"},
 		{until: shows("Which hierarchy is the plan for?"), keys: keyEnter},
 		{until: shows("the plan (page 1 of 6)"), keys: keyEscape},
 		{until: shows("Which hierarchy is the plan for?"), keys: keyEscape},
 		// shift+tab goes to the workspace before, f1 shows the keys
-		{until: shows("n makes a new plan from a template"), keys: linuxShiftTab},
+		{until: shows("Create a plan from a template"), keys: "2"},
+		{until: shows("[2 Providers]"), keys: linuxShiftTab},
 		{until: shows("[1 Home]"), keys: linuxF1},
-		{until: shows("Keys of Home"), keys: keyEscape},
+		{until: shows("Shortcuts for Home"), keys: keyEscape},
 		{until: shows("Files in use"), keys: "2"},
 	}
 	for i := 3; i <= 9; i++ {

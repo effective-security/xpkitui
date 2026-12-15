@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"sync"
 
 	"github.com/cockroachdb/errors"
 	"github.com/effective-security/xlog"
@@ -283,7 +284,9 @@ func (m *Manager) ModuleTokens(ctx context.Context, module Module) ([]cryptoprov
 		"status", "listing_tokens",
 		"module", module.Path,
 	)
-	tokens, err := m.listTokens(ctx, path)
+	tokens, err := withModuleConfig(module.Path, func() ([]cryptoprov.TokenInfo, error) {
+		return m.listTokens(ctx, path)
+	})
 	// the module has run: what it answered counts only when the file is
 	// still what was read
 	if cerr := held.unchanged(); cerr != nil {
@@ -293,4 +296,41 @@ func (m *Manager) ModuleTokens(ctx context.Context, module Module) ([]cryptoprov
 		return nil, errors.WithMessagef(err, "list the tokens of PKCS#11 module %s", module.Path)
 	}
 	return tokens, nil
+}
+
+const softHSMEnv = "SOFTHSM2_CONF"
+
+// SoftHSM reads the process environment during initialization. Serialize
+// module initialization across managers, including the wizard's token list.
+var moduleInit sync.Mutex
+
+// withModuleConfig uses the private token store installed by make hsmconfig
+// only for its own module. Never infer a store from an arbitrary picked file.
+func withModuleConfig[T any](path string, load func() (T, error)) (out T, err error) {
+	moduleInit.Lock()
+	defer moduleInit.Unlock()
+	if _, set := os.LookupEnv(softHSMEnv); set {
+		return load()
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return load()
+	}
+	dir := filepath.Join(home, ".xpkitui", "softhsm2pqc")
+	if path != filepath.Join(dir, "lib", "softhsm", "libsofthsm2.so") {
+		return load()
+	}
+	conf := filepath.Join(dir, "softhsm2.conf")
+	if info, statErr := os.Stat(conf); statErr != nil || !info.Mode().IsRegular() {
+		return load()
+	}
+	if err := os.Setenv(softHSMEnv, conf); err != nil {
+		return out, errors.WithMessage(err, "select development SoftHSM store")
+	}
+	defer func() {
+		if restore := os.Unsetenv(softHSMEnv); restore != nil {
+			err = errors.CombineErrors(err, errors.WithMessage(restore, "restore SoftHSM environment"))
+		}
+	}()
+	return load()
 }

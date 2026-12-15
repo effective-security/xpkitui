@@ -161,9 +161,9 @@ func (m Model) View(width, height int) string {
 	}
 	switch {
 	case m.busy != "":
-		lines = append(lines, "", " "+m.theme.Warn.Render(m.busy+": in progress. esc cancels."))
+		lines = append(lines, "", " "+m.theme.Progress(m.busy))
 	case m.reading && m.stage == stageBrowse:
-		lines = append(lines, "", " "+m.theme.Warn.Render("Reading. esc goes back."))
+		lines = append(lines, "", " "+m.theme.Warn.Render("Reading.")+" "+m.theme.Key.Render("esc")+" goes back.")
 	}
 	return strings.Join(lines, "\n")
 }

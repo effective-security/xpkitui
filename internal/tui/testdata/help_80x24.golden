@@ -2,16 +2,16 @@
   1 Home   [2 Keys]   3 About
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │                                                                              │
-│ Keys of Keys                                                                 │
+│ Shortcuts for Keys                                                           │
 │                                                                              │
 │   n                notice                                                    │
 │                                                                              │
-│ Everywhere                                                                   │
+│ Global shortcuts                                                             │
 │                                                                              │
-│   tab, shift+tab   the next and the previous workspace                       │
-│   1-3              the workspace at that place on the bar                    │
-│   alt+1-3, f2-f4   the same; they also work in a form and a typed line       │
-│   ? or f1          this list; f1 while a field is typed in                   │
+│   tab, shift+tab   Next or previous workspace                                │
+│   1-3              Go to a workspace by number                               │
+│   alt+1-3, f2-f4   Switch workspaces even while typing                       │
+│   ? or f1          Show shortcuts (use f1 while typing)                      │
 │   ctrl+c           quit                                                      │
 │                                                                              │
 │                                                                              │
@@ -21,4 +21,4 @@
 │                                                                              │
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
- any key back  ? help  tab next workspace  ctrl+c quit
+ any key back  ctrl+c quit

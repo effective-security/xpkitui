@@ -858,7 +858,7 @@ func (m Model) setupLines(width int) (lines []string, at int) {
 	if s.typ == evidence.SessionSigning {
 		lines = append(lines, "", " "+m.theme.Title.Render("Input sessions"))
 		if len(s.inputs) == 0 {
-			lines = append(lines, m.theme.HintLines("None: a adds a sealed session the requests and the certificates of the issuers come from.", width)...)
+			lines = append(lines, m.theme.HintLines("None: "+m.theme.Key.Render("a")+" adds a sealed session the requests and the certificates of the issuers come from.", width)...)
 		}
 		for i, path := range s.inputs {
 			mark := "  "
@@ -869,14 +869,14 @@ func (m Model) setupLines(width int) (lines []string, at int) {
 		}
 	}
 	lines = append(lines, "")
-	hint := "space says whether an entry runs; a session offers only the entries of its type."
+	hint := m.theme.Key.Render("space") + " says whether an entry runs; a session offers only the entries of its type."
 	if len(m.sessionTypes()) > 1 {
-		hint += " t switches between a request session and a signing session."
+		hint += " " + m.theme.Key.Render("t") + " switches between a request session and a signing session."
 	}
 	if s.typ == evidence.SessionSigning {
-		hint += " a adds an input session, d removes the one under the cursor."
+		hint += " " + m.theme.Key.Render("a") + " adds an input session, " + m.theme.Key.Render("d") + " removes the one under the cursor."
 	}
-	hint += " f picks the folder the session is made in. enter loads the providers of the plan, " +
+	hint += " " + m.theme.Key.Render("f") + " picks the folder the session is made in. " + m.theme.Key.Render("enter") + " loads the providers of the plan, " +
 		"in the place of the ones the program has open, and opens the session: its preflight is next."
 	return append(lines, m.theme.HintLines(hint, width)...), at
 }

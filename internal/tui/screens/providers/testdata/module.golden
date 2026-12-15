@@ -10,4 +10,5 @@
    SHA-256         145485fdff8da7bcc4b30a18b2b7884de4db0cd52367626bc8b5dadadd89f063
    Used by         SoftHSM/ceremony
 
- y loads the module. esc leaves it, and nothing is opened.
+   y         Load the module and continue connecting
+   esc       Cancel without loading the module

@@ -281,7 +281,7 @@ func (m Model) View(width, height int) string {
 		lines = append(lines, m.row(m.entries[m.shown[i]], i == m.cursor, width))
 	}
 	if len(m.shown) == 0 {
-		lines = append(lines, " "+m.theme.Muted.Render(m.empty()))
+		lines = append(lines, " "+m.empty())
 	}
 	for len(lines) < headLines+rows {
 		lines = append(lines, "")
@@ -304,9 +304,9 @@ func (m Model) head(width int) string {
 
 func (m Model) empty() string {
 	if len(m.entries) == 0 {
-		return "Nothing was logged yet."
+		return m.theme.Muted.Render("Nothing was logged yet.")
 	}
-	return "No line of this level. Press l for another level."
+	return "No line of this level. Press " + m.theme.Key.Render("l") + " for another level."
 }
 
 func (m Model) status() string {

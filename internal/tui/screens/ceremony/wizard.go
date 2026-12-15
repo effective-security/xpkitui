@@ -673,9 +673,9 @@ func (m Model) templateLines(width int) []string {
 	}
 	lines = append(lines, "")
 	return append(lines, m.theme.HintLines(
-		"enter chooses. The wizard asks for the names, the keys and where they are, shows the files of the plan and their check, "+
+		m.theme.Key.Render("enter")+" chooses. The wizard asks for the names, the keys and where they are, shows the files of the plan and their check, "+
 			"and writes nothing before you say so. It writes no configuration of a provider: that is made in Providers. "+
-			"i says what each field of a plan is.", width)...)
+			m.theme.Key.Render("i")+" says what each field of a plan is.", width)...)
 }
 
 // fileText draws the lines of a file of a draft. The text is of the
@@ -725,10 +725,10 @@ func (m Model) draftLines(width int) []string {
 	lines = append(lines, "")
 	switch {
 	case draft.Report.BlocksRehearsal():
-		return append(lines, m.theme.HintLines("A plan with an error that a rehearsal meets too is not written. esc goes back to the form.", width)...)
+		return append(lines, m.theme.HintLines("A plan with an error that a rehearsal meets too is not written. "+m.theme.Key.Render("esc")+" goes back to the form.", width)...)
 	case draft.Report.BlocksSession():
-		return append(lines, m.theme.HintLines("Nothing was written yet. enter writes the plan; esc goes back to the form. "+
+		return append(lines, m.theme.HintLines("Nothing was written yet. "+m.theme.Key.Render("enter")+" writes the plan; "+m.theme.Key.Render("esc")+" goes back to the form. "+
 			"Its errors are about this machine: the plan is rehearsed here and run where its providers are.", width)...)
 	}
-	return append(lines, m.theme.HintLines("Nothing was written yet. enter writes the plan; esc goes back to the form.", width)...)
+	return append(lines, m.theme.HintLines("Nothing was written yet. "+m.theme.Key.Render("enter")+" writes the plan; "+m.theme.Key.Render("esc")+" goes back to the form.", width)...)
 }

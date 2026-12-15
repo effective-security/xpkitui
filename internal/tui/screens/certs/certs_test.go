@@ -482,7 +482,7 @@ func TestMenu(t *testing.T) {
 	assert.Nil(t, w.(Model).Init())
 	assert.False(t, w.(kit.Typist).Typing())
 	assert.False(t, w.(kit.Modal).Modal())
-	assert.Equal(t, []string{"enter open", "up/down move"}, helps(w.Keys()))
+	assert.Empty(t, w.Keys())
 
 	// without a provider no action is opened, as in Keys
 	tuitest.Golden(t, "menu_none", tuitest.Plain(w.View(tuitest.Small.Width, tuitest.Small.Height)))
@@ -494,6 +494,7 @@ func TestMenu(t *testing.T) {
 
 	f.memory()
 	w, _ = screentest.Drive(t, w, kit.ProviderMsg{})
+	assert.Equal(t, []string{"enter open", "up/down move"}, helps(w.Keys()))
 	tuitest.Golden(t, "menu", tuitest.Plain(w.View(tuitest.Small.Width, tuitest.Small.Height)))
 
 	// the cursor stays on the list

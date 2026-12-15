@@ -183,7 +183,12 @@ func (m Model) View(width, height int) string {
 		lines = append(lines, "", " "+m.theme.Muted.Render("Reading..."))
 	}
 	if m.busy != "" {
-		lines = append(lines, "", " "+m.theme.Warn.Render(m.busy))
+		before, after, cancel := strings.Cut(m.busy, " esc ")
+		status := m.theme.Warn.Render(before)
+		if cancel {
+			status += " " + m.theme.Key.Render("esc") + " " + m.theme.Warn.Render(after)
+		}
+		lines = append(lines, "", " "+status)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -215,15 +220,17 @@ func (m Model) startLines(width int) []string {
 		m.theme.ValueLine("Plan", m.inUse, labelWidth, width),
 		"",
 	}
-	lines = append(lines, m.theme.HintLines(
-		"A plan is the script of a key ceremony: the keys it makes and where, and the certificates that bind them. "+
-			"It is checked here before it is rehearsed in memory and run in a request session and a signing session.", width)...)
-	lines = append(lines, "")
-	if m.inUse == "" {
-		return append(lines, m.theme.HintLines("n makes a new plan from a template. o opens a plan. i says what each field of a plan is.", width)...)
+	if m.inUse != "" {
+		lines = append(lines, m.theme.Shortcut("enter", "Check selected plan and review its entries"))
 	}
-	return append(lines, m.theme.HintLines("enter opens the plan in use and checks it. o opens another plan. n makes a new plan from a template. "+
-		"i says what each field of a plan is.", width)...)
+	return append(lines,
+		m.theme.Shortcut("o", "Browse for a plan file"),
+		m.theme.Shortcut("n", "Create a plan from a template"),
+		m.theme.Shortcut("i", "Explore the fields of an example plan"),
+		"",
+		" Rehearse in memory before starting a request or signing session.",
+		" A live session loads the providers named in the plan.",
+	)
 }
 
 // providersText names the providers of a plan, as its crypto
@@ -351,9 +358,9 @@ func (m Model) planLines(width int) (lines []string, at int) {
 	lines = append(lines, "")
 	hint := m.planHint()
 	if m.start.session != nil {
-		hint += " s goes back to the session that is open."
+		hint += " " + m.theme.Key.Render("s") + " goes back to the session that is open."
 	} else if m.report.Plan != nil && !m.report.BlocksSession() {
-		hint += " s starts a request or a signing session."
+		hint += " " + m.theme.Key.Render("s") + " starts a request or a signing session."
 	}
 	return append(lines, m.theme.HintLines(hint, width)...), at
 }
@@ -361,17 +368,17 @@ func (m Model) planLines(width int) (lines []string, at int) {
 // planHint says what the keys of an open plan do with the item under the
 // cursor.
 func (m Model) planHint() string {
-	const reread = " The plan is checked again when you come back to this workspace, and with r."
+	reread := " The plan is checked again when you come back to this workspace, and with " + m.theme.Key.Render("r") + "."
 	if m.cursor < len(m.rows) {
 		r := m.rows[m.cursor]
 		switch {
 		case r.file == "":
 			return "A bundle has no file of its own." + reread
 		case r.csrProfile:
-			return fmt.Sprintf("enter opens the CSR profile of %s in CSR Profiles, checked as the profile of %s; c opens the CA configuration.",
+			return fmt.Sprintf(m.theme.Key.Render("enter")+" opens the CSR profile of %s in CSR Profiles, checked as the profile of %s; "+m.theme.Key.Render("c")+" opens the CA configuration.",
 				kit.SanitizeLine(r.id), r.use) + reread
 		}
-		return "enter opens the CA configuration of the plan in CSR Profiles." + reread
+		return m.theme.Key.Render("enter") + " opens the CA configuration of the plan in CSR Profiles." + reread
 	}
-	return "enter opens the file of the finding in CSR Profiles when it is a CSR profile or the CA configuration." + reread
+	return m.theme.Key.Render("enter") + " opens the file of the finding in CSR Profiles when it is a CSR profile or the CA configuration." + reread
 }

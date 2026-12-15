@@ -3,6 +3,8 @@
 
  No provider is open.
 
- Open a configuration in Providers: a request, a root and a signature are made
- with the keys of its tokens. m in Providers opens the provider in memory,
- whose keys are written in plain to their files, for a test.
+   2         Open Providers to connect or retry a failed connection.
+
+ In Providers, press o to browse configurations or m for temporary keys.
+
+ For testing only: in-memory private keys are written to files in plain text.
