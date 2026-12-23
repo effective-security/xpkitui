@@ -12,7 +12,7 @@ require (
 	github.com/charmbracelet/x/ansi v0.12.1
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/cockroachdb/errors v1.14.0
-	github.com/effective-security/x v1.1.116
+	github.com/effective-security/x v1.1.117
 	github.com/effective-security/xlog v1.0.72
 	github.com/effective-security/xpki/v2 v2.1.345
 	github.com/stretchr/testify v1.12.1
