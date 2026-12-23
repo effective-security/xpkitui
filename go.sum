@@ -115,8 +115,8 @@ github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
 github.com/effective-security/metrics v0.10.164 h1:krNC0N+d04z+VhXSEvS3OOBNyE0QlO3oaquA4xb5t7M=
 github.com/effective-security/metrics v0.10.164/go.mod h1:jFCwcUKjcXkVal4/GV8uS9sDdNe/8NeyfguQiyRjgBs=
-github.com/effective-security/x v1.1.116 h1:Vy55/X8ppf1hh/tJb+nXUvQEz9RqwM9u9h3MvW99+VM=
-github.com/effective-security/x v1.1.116/go.mod h1:TUBrqmCUwASrd/Z7CazhbUboikjWf9yf982Mbc2wFpU=
+github.com/effective-security/x v1.1.117 h1:EjYz0Fbm3RRjkJ9oa67+0BEvPr6RANfqlfC0cXEQ0IQ=
+github.com/effective-security/x v1.1.117/go.mod h1:VEQUj/BVbNPlErZMbdv+9SXXKxiWb8NGQpYgX5vuf+o=
 github.com/effective-security/xlog v1.0.72 h1:z3d9euldG1mL9cYnU8fFoL46O5xry0OmBP/xgtKttzI=
 github.com/effective-security/xlog v1.0.72/go.mod h1:ANLmgBmPefY3ZZArl6Gt/rz+U+2ZSBfMXC0nv+jG9zA=
 github.com/effective-security/xpki/v2 v2.1.345 h1:rlOQW1i1lbwZOAyoq2pi0M8NXdjSXm2RNHAOOXJbD7I=
