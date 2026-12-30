@@ -12,7 +12,7 @@ require (
 	github.com/charmbracelet/x/ansi v0.12.1
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/cockroachdb/errors v1.14.0
-	github.com/effective-security/x v1.1.116
+	github.com/effective-security/x v1.1.118
 	github.com/effective-security/xlog v1.0.72
 	github.com/effective-security/xpki/v2 v2.1.345
 	github.com/stretchr/testify v1.12.1
@@ -74,7 +74,7 @@ require (
 	github.com/kr/pretty v0.3.1 // indirect
 	github.com/kr/text v0.2.0 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
-	github.com/mattn/go-runewidth v0.0.33 // indirect
+	github.com/mattn/go-runewidth v0.0.34 // indirect
 	github.com/miekg/pkcs11 v1.1.2 // indirect
 	github.com/mitchellh/hashstructure/v2 v2.0.2 // indirect
 	github.com/muesli/cancelreader v0.2.2 // indirect
