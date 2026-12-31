@@ -5,10 +5,13 @@ import (
 	"context"
 	"crypto"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"maps"
+	"math/big"
 	"os"
 	"path"
 	"path/filepath"
@@ -36,8 +39,9 @@ const (
 	VerifyFiles = "files"
 	// VerifyReport: REPORT.md is the report of the transcript.
 	VerifyReport = "report"
-	// VerifyResults: each request and certificate against its digest, the
-	// signature of each request, the chain of each certificate.
+	// VerifyResults: each request, certificate and CRL against its digest,
+	// the signature of each request, the chain of each certificate, the CA
+	// of each CRL and the CRL before it.
 	VerifyResults = "results"
 	// VerifyRecords: the transcript is consistent with the results.
 	VerifyRecords = "records"
@@ -51,12 +55,23 @@ const (
 // root.
 const maxChain = 16
 
-// pemCertificate and pemRequest are the types of the PEM blocks of the
-// results.
+// pemCertificate, pemRequest and pemCRL are the types of the PEM blocks of
+// the results.
 const (
 	pemCertificate = "CERTIFICATE"
 	pemRequest     = "CERTIFICATE REQUEST"
+	pemCRL         = "X509 CRL"
 )
+
+// The extensions of a CRL that has a part of the revocations only: a delta
+// CRL, and the CRL of a distribution point (RFC 5280, 5.2).
+var (
+	oidDeltaCRL         = asn1.ObjectIdentifier{2, 5, 29, 27}
+	oidIssuingDistPoint = asn1.ObjectIdentifier{2, 5, 29, 28}
+)
+
+// resultTypes are the types of the PEM blocks a result has.
+var resultTypes = []string{pemCertificate, pemRequest, pemCRL}
 
 // VerifyOptions say what Verify checks.
 type VerifyOptions struct {
@@ -157,21 +172,23 @@ type verifier struct {
 	// transcript to read. raw are its records as they were read.
 	s   *Session
 	raw []Record
-	// results are the certificates and requests in out/ and in/, and plan
-	// the certificates in plan/.
-	results []parsed
-	plan    []*x509.Certificate
+	// results are the certificates, requests and CRLs in out/ and in/, and
+	// plan and planCRLs the certificates and the CRLs in plan/.
+	results  []parsed
+	plan     []*x509.Certificate
+	planCRLs []*x509.RevocationList
 }
 
-// parsed is a certificate or a request of a file of a session.
+// parsed is a certificate, a request or a CRL of a file of a session.
 type parsed struct {
 	file string
-	// index counts the certificates and requests of its file from 0.
+	// index counts the PEM blocks of its file from 0.
 	index int
 	// sha256 is the digest of its DER.
 	sha256 string
 	cert   *x509.Certificate
 	req    *x509.CertificateRequest
+	crl    *x509.RevocationList
 }
 
 // openVerifier reads the manifest and the transcript of a session.
@@ -442,9 +459,9 @@ func (v *verifier) checkReport(m *Manifest) {
 	v.out.fail(VerifyReport, "%s is not the report of the transcript from its line %d", ReportFile, line)
 }
 
-// readResults parses the certificates and the requests of out/ and in/,
-// and the certificates of plan/. A file of out/ or in/ with a certificate
-// or a request has PEM blocks of these two types, without headers, blank
+// readResults parses the certificates, the requests and the CRLs of out/
+// and in/, and the certificates and the CRLs of plan/. A file of out/ or
+// in/ with one of them has PEM blocks of these types, without headers, blank
 // lines, and before a certificate the comment xpki writes for it
 // (certutil.EncodeToPEM with comments), and nothing else: text that is not
 // of a block is not evidence of anything.
@@ -468,10 +485,14 @@ func (v *verifier) readResults(files []FileInfo) {
 	}
 }
 
-// readFile parses the certificates and the requests of a file.
+// readFile parses the certificates, the requests and the CRLs of a file.
 func (v *verifier) readFile(name string, data []byte, inPlan bool) {
 	blocks, prefixes, problem := pemBlocks(data)
-	if !slices.ContainsFunc(blocks, func(b *pem.Block) bool { return b.Type == pemCertificate || b.Type == pemRequest }) {
+	if inPlan && len(blocks) == 0 {
+		v.readDER(data)
+		return
+	}
+	if !slices.ContainsFunc(blocks, func(b *pem.Block) bool { return slices.Contains(resultTypes, b.Type) }) {
 		// a key, a key reference, the handover, a file of the plan
 		// without a certificate
 		return
@@ -496,6 +517,8 @@ func (v *verifier) readFile(name string, data []byte, inPlan bool) {
 			if err == nil {
 				err = errors.WithMessage(p.req.CheckSignature(), "the signature of the request")
 			}
+		case block.Type == pemCRL:
+			p.crl, err = x509.ParseRevocationList(block.Bytes)
 		case strict:
 			v.out.fail(VerifyResults, "%s has a PEM block of the type %q", name, block.Type)
 			continue
@@ -506,7 +529,11 @@ func (v *verifier) readFile(name string, data []byte, inPlan bool) {
 			v.out.fail(VerifyResults, "%s: %s", name, err.Error())
 			continue
 		}
-		if inPlan {
+		switch {
+		case inPlan && p.crl != nil:
+			v.planCRLs = append(v.planCRLs, p.crl)
+			continue
+		case inPlan:
 			v.plan = append(v.plan, p.cert)
 			continue
 		}
@@ -518,6 +545,19 @@ func (v *verifier) readFile(name string, data []byte, inPlan bool) {
 		}
 		v.results = append(v.results, p)
 		index++
+	}
+}
+
+// readDER takes the certificate or the CRL of a file of the plan in DER: a
+// step takes such a file, so what it made is checked against it. Any other
+// file is none of them. What is parsed has the bytes it was parsed from, and
+// the caller clears data: it is of a copy.
+func (v *verifier) readDER(data []byte) {
+	data = bytes.Clone(data)
+	if cert, err := x509.ParseCertificate(data); err == nil {
+		v.plan = append(v.plan, cert)
+	} else if list, err := x509.ParseRevocationList(data); err == nil {
+		v.planCRLs = append(v.planCRLs, list)
 	}
 }
 
@@ -561,8 +601,9 @@ func comment(crt *x509.Certificate) []byte {
 	return bytes.TrimSpace(text)
 }
 
-// checkResults checks each step that is done against a request or a
-// certificate its step wrote, and the chain of every certificate in out/.
+// checkResults checks each step that is done against a request, a
+// certificate or a CRL its step wrote, the chain of every certificate in
+// out/, and every CRL there.
 func (v *verifier) checkResults() {
 	for _, step := range v.s.opts.Steps {
 		f, ok := v.s.finished(step)
@@ -570,7 +611,7 @@ func (v *verifier) checkResults() {
 			continue
 		}
 		if _, ok := v.resultOf(step, f.SHA256); !ok {
-			v.out.fail(VerifyResults, "the step %s has no request or certificate with the digest %s of its %s record",
+			v.out.fail(VerifyResults, "the step %s has no request, certificate or CRL with the digest %s of its %s record",
 				step, f.SHA256, TypeStepFinish)
 		}
 	}
@@ -581,7 +622,13 @@ func (v *verifier) checkResults() {
 		}
 	}
 	for _, p := range v.results {
-		if _, ok := cutFolder(p.file, OutFolder); !ok || p.cert == nil {
+		_, inOut := cutFolder(p.file, OutFolder)
+		if inOut && p.crl != nil {
+			if err := v.checkCRL(p.crl, pool); err != nil {
+				v.out.fail(VerifyResults, "%s: %s", p.file, err.Error())
+			}
+		}
+		if !inOut || p.cert == nil {
 			continue
 		}
 		if _, err := chainUp(p.cert, pool, v.plan); err != nil {
@@ -590,8 +637,97 @@ func (v *verifier) checkResults() {
 	}
 }
 
-// resultOf returns the request or the certificate with this digest that a
-// step wrote.
+// checkCRL checks that a certificate of the session, in pool, or of its plan
+// signs a CRL, and that the CRL has every entry of the one before it, when
+// the session or its plan has that one: the CRL of the same CA whose number
+// is one less.
+func (v *verifier) checkCRL(list *x509.RevocationList, pool []*x509.Certificate) error {
+	signs := func(c *x509.Certificate) bool {
+		return bytes.Equal(c.RawSubject, list.RawIssuer) && list.CheckSignatureFrom(c) == nil
+	}
+	i := slices.IndexFunc(v.plan, signs)
+	var ca *x509.Certificate
+	if i >= 0 {
+		ca = v.plan[i]
+	} else if i = slices.IndexFunc(pool, signs); i >= 0 {
+		ca = pool[i]
+	}
+	if ca == nil {
+		return errors.Errorf("no certificate of the session or of its plan signs the CRL of %q", list.Issuer.String())
+	}
+	switch {
+	case list.Number == nil || list.Number.Sign() <= 0:
+		return errors.New("the CRL has no number")
+	case !list.NextUpdate.After(list.ThisUpdate):
+		return errors.New("the CRL ends when it starts")
+	case slices.ContainsFunc(list.Extensions, func(e pkix.Extension) bool {
+		return e.Id.Equal(oidDeltaCRL) || e.Id.Equal(oidIssuingDistPoint)
+	}):
+		return errors.New("the CRL is not a complete one")
+	}
+	if _, err := chainUp(ca, pool, v.plan); err != nil {
+		return errors.WithMessage(err, "the CA of the CRL")
+	}
+	return v.follows(list, ca)
+}
+
+// follows checks that a CRL is the next one of its CA: a CRL the session took
+// has a lower number, and the one with the highest number below that of the
+// CRL is the last one, or the CRL is the first.
+func (v *verifier) follows(list *x509.RevocationList, ca *x509.Certificate) error {
+	ofCA := func(other *x509.RevocationList) bool {
+		return other.Number != nil && bytes.Equal(other.RawIssuer, list.RawIssuer) && other.CheckSignatureFrom(ca) == nil
+	}
+	taken := slices.Clone(v.planCRLs)
+	var made []*x509.RevocationList
+	for _, p := range v.results {
+		if p.crl == nil {
+			continue
+		}
+		if _, ok := cutFolder(p.file, InFolder); ok {
+			taken = append(taken, p.crl)
+		} else {
+			made = append(made, p.crl)
+		}
+	}
+	last := &x509.RevocationList{Number: new(big.Int)}
+	for i, other := range slices.Concat(taken, made) {
+		if !ofCA(other) || bytes.Equal(other.Raw, list.Raw) {
+			continue
+		}
+		switch c := other.Number.Cmp(list.Number); {
+		case c == 0, c > 0 && i < len(taken):
+			return errors.Errorf("the CRL %s does not follow the CRL %s", list.Number, other.Number)
+		case c < 0 && other.Number.Cmp(last.Number) > 0:
+			last = other
+		}
+	}
+	if want := new(big.Int).Add(last.Number, big.NewInt(1)); list.Number.Cmp(want) != 0 {
+		return errors.Errorf("the CRL has the number %s, and %s is the next one", list.Number, want)
+	}
+	if !list.ThisUpdate.After(last.ThisUpdate) {
+		return errors.Errorf("the CRL %s is not newer than the CRL %s", list.Number, last.Number)
+	}
+	for _, entry := range last.RevokedCertificateEntries {
+		if !slices.ContainsFunc(list.RevokedCertificateEntries, func(e x509.RevocationListEntry) bool {
+			return e.SerialNumber.Cmp(entry.SerialNumber) == 0 && e.ReasonCode == entry.ReasonCode &&
+				e.RevocationTime.Equal(entry.RevocationTime)
+		}) {
+			return errors.Errorf("the CRL %s does not have the entry of %s as the CRL %s has it", list.Number, entry.SerialNumber, last.Number)
+		}
+	}
+	return nil
+}
+
+// madeCRL reports whether a CRL is the one a step.finish record describes.
+func madeCRL(f StepFinish, list *x509.RevocationList) bool {
+	return f.CRL != nil && list.Number != nil && f.Subject == certutil.NameToString(&list.Issuer) && f.CRL.Number == list.Number.String() &&
+		f.CRL.Entries == len(list.RevokedCertificateEntries) &&
+		f.CRL.ThisUpdate.Equal(list.ThisUpdate) && f.CRL.NextUpdate.Equal(list.NextUpdate)
+}
+
+// resultOf returns the request, the certificate or the CRL with this digest
+// that a step wrote.
 func (v *verifier) resultOf(step, sha256 string) (parsed, bool) {
 	for _, r := range v.s.records {
 		w, ok := r.data.(fileWritten)
@@ -607,12 +743,12 @@ func (v *verifier) resultOf(step, sha256 string) (parsed, bool) {
 	return parsed{}, false
 }
 
-// checkResultKinds checks each certificate and request in out/ against the
-// step that wrote it, when the step is done: a root writes its certificate
-// and a request of its key, a request step its request, a signing step its
-// certificate and after it the chain of its issuers, a bundle certificates
-// of the session. A result that no step wrote, or that its step does not
-// make, is not evidence of the step.
+// checkResultKinds checks each certificate, request and CRL in out/ against
+// the step that wrote it, when the step is done: a root writes its
+// certificate and a request of its key, a request step its request, a
+// signing step its certificate and after it the chain of its issuers, a
+// bundle certificates of the session, a CRL step its CRL. A result that no
+// step wrote, or that its step does not make, is not evidence of the step.
 func (v *verifier) checkResultKinds() {
 	kinds := v.kinds()
 	for i, p := range v.results {
@@ -627,6 +763,15 @@ func (v *verifier) checkResultKinds() {
 		f, done := v.s.finished(step)
 		if !done {
 			// a step that failed, in a session that was aborted
+			continue
+		}
+		if kinds[step] == KindCRL || p.crl != nil {
+			switch {
+			case p.crl == nil || kinds[step] != KindCRL:
+				v.out.fail(VerifyResults, "%s: the block %d is not what the step %s makes", p.file, p.index+1, step)
+			case p.index != 0 || p.sha256 != f.SHA256 || !madeCRL(f, p.crl):
+				v.out.fail(VerifyResults, "%s: the CRL %d is not the CRL of the step %s", p.file, p.index+1, step)
+			}
 			continue
 		}
 		switch kinds[step] {
@@ -723,7 +868,7 @@ func selfSigned(crt *x509.Certificate) bool {
 func (v *verifier) checkRecords(files []FileInfo, opts VerifyOptions) {
 	kinds := []string{KindRoot, KindRequest}
 	if v.s.opts.Type == SessionSigning {
-		kinds = []string{KindSigning, KindBundle}
+		kinds = []string{KindSigning, KindBundle, KindCRL}
 	}
 	approved := make(map[string]Approval)
 	started := make(map[string]bool)
@@ -789,7 +934,8 @@ func (v *verifier) checkRecords(files []FileInfo, opts VerifyOptions) {
 		}
 	}
 	for _, p := range v.results {
-		if _, ok := cutFolder(p.file, OutFolder); !ok {
+		if _, ok := cutFolder(p.file, OutFolder); !ok || p.crl != nil {
+			// a CRL is checkResultKinds'
 			continue
 		}
 		step := v.writer(p.file)
@@ -943,7 +1089,8 @@ func (v *verifier) checkKeys(ctx context.Context, opts VerifyOptions) {
 	v.out.KeysChecked = true
 	for _, step := range v.s.opts.Steps {
 		f, ok := v.s.finished(step)
-		if !ok || f.SHA256 == "" {
+		if !ok || f.SHA256 == "" || f.CRL != nil {
+			// a CRL is of no key: its CA is checked with its signature
 			continue
 		}
 		if f.Key.URI == "" {

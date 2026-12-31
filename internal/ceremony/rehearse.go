@@ -66,8 +66,10 @@ type Rehearsal struct {
 	// Expect is ExpectFile.
 	Expect *Expect
 	// Certificates are the files of the certificates of the roots, the
-	// signings and the bundles, in the order of the plan.
+	// signings and the bundles, in the order of the plan, and CRLs the
+	// files of its CRLs.
 	Certificates []string
+	CRLs         []string
 }
 
 // Rehearse runs the whole plan of a report in memory, and writes its
@@ -230,8 +232,8 @@ func rehearseSteps(
 // rehearsalFiles is a rehearsal and the content of its files.
 type rehearsalFiles struct {
 	*Rehearsal
-	// certs has the content of each certificate, by its name.
-	certs map[string][]byte
+	// results has the content of each certificate and CRL, by its name.
+	results map[string][]byte
 }
 
 // rehearsalOf reads what the sessions of a rehearsal made, which is written
@@ -247,7 +249,7 @@ func rehearsalOf(r *Report, target, requestDir, signingDir string) (*rehearsalFi
 				PlanDigest: r.Digest,
 			},
 		},
-		certs: make(map[string][]byte),
+		results: make(map[string][]byte),
 	}
 	file := func(dir, id, ext string) string {
 		return filepath.Join(dir, evidence.OutFolder, p.Output.Prefix+id+ext)
@@ -262,14 +264,20 @@ func rehearsalOf(r *Report, target, requestDir, signingDir string) (*rehearsalFi
 			return nil, err
 		}
 		base := filepath.Base(name)
-		out.certs[base] = data
+		out.results[base] = data
 		out.Certificates = append(out.Certificates, filepath.Join(out.Dir, base))
 		return certs[0], nil
 	}
+	var err error
 	for _, e := range p.entries() {
 		x := Expectation{
 			ID:   e.id,
 			Kind: e.kind,
+		}
+		if e.kind == kindCRL {
+			if x.CRL, err = out.keepCRL(file(signingDir, e.id, ops.ExtCRL), p, e, requestDir, signingDir); err != nil {
+				return nil, errors.WithMessagef(err, "the CRL of %q", e.id)
+			}
 		}
 		if e.kind == kindRoot || e.kind == kindRequest {
 			req, err := readRequest(file(requestDir, e.id, ops.ExtRequest))
@@ -305,20 +313,40 @@ func rehearsalOf(r *Report, target, requestDir, signingDir string) (*rehearsalFi
 	return out, nil
 }
 
-// issuerOf returns the certificate of the issuer of a signing of a
+// keepCRL keeps a CRL of the rehearsal, and describes it.
+func (out *rehearsalFiles) keepCRL(name string, p *Plan, e entry, requestDir, signingDir string) (*CRLShape, error) {
+	data, err := os.ReadFile(name)
+	if err != nil {
+		return nil, errors.WithMessage(err, "read a CRL of the rehearsal")
+	}
+	list, err := ops.ParseCRL(data)
+	if err != nil {
+		return nil, err
+	}
+	ca, err := issuerOf(p, e, requestDir, signingDir)
+	if err != nil {
+		return nil, err
+	}
+	base := filepath.Base(name)
+	out.results[base] = data
+	out.CRLs = append(out.CRLs, filepath.Join(out.Dir, base))
+	return crlShape(list, ca), nil
+}
+
+// issuerOf returns the certificate of the issuer of a signing or a CRL of a
 // rehearsal: of a root, of a signing, or the one that stands in for a CA
 // from outside the plan in the plan of the signing session; nil for a
 // root, which is its own issuer.
 func issuerOf(p *Plan, e entry, requestDir, signingDir string) (*x509.Certificate, error) {
-	if e.kind != kindSigning {
+	issuer, ok := p.issuerOf(e)
+	if !ok {
 		return nil, nil
 	}
-	issuer := p.Signings[e.index].Issuer
 	var name string
 	switch {
 	case issuer.External():
 		name = filepath.Join(signingDir, evidence.PlanFolder, filepath.FromSlash(issuer.Cert))
-	case slices.ContainsFunc(p.Roots, func(r Root) bool { return r.ID == issuer.ID }):
+	case p.isRoot(issuer.ID):
 		name = filepath.Join(requestDir, evidence.OutFolder, p.Output.Prefix+issuer.ID+ops.ExtCertificate)
 	default:
 		name = filepath.Join(signingDir, evidence.OutFolder, p.Output.Prefix+issuer.ID+ops.ExtCertificate)
@@ -371,7 +399,7 @@ func (out *rehearsalFiles) write(r *Report, opts RehearseOptions) (err error) {
 			_ = removeFiles(root, fresh)
 		}
 	}()
-	for _, files := range []map[string][]byte{marks, out.certs} {
+	for _, files := range []map[string][]byte{marks, out.results} {
 		for _, name := range slices.Sorted(maps.Keys(files)) {
 			if err := writeNew(root, path.Join(fresh, name), files[name]); err != nil {
 				return err
@@ -503,9 +531,21 @@ func (r *rehearsalProviders) Providers() []provider.Info {
 	return out
 }
 
+// outsideCA is a CA that stands in for a CA from outside the plan: the
+// contents of the files of its certificate and its key reference, its
+// certificate, and its key.
+type outsideCA struct {
+	cert, key []byte
+	crt       *x509.Certificate
+	signer    crypto.Signer
+}
+
 // standIns returns the files of the plan of a rehearsal: the files of the
 // report, with the certificate and the key reference of each CA from
-// outside the plan in place of the files of the CA.
+// outside the plan in place of the files of the CA. Its last CRL and the
+// certificates it signed, which a CRL of the plan names, are signed again
+// by the CA that stands in for it: the lint checked that the CA signed
+// them.
 func (r *rehearsalProviders) standIns(ctx context.Context, report *Report) ([]File, error) {
 	files := slices.Clone(report.Files)
 	at := func(name string) int {
@@ -513,56 +553,128 @@ func (r *rehearsalProviders) standIns(ctx context.Context, report *Report) ([]Fi
 		return slices.IndexFunc(files, func(f File) bool { return f.Path == name })
 	}
 	// one stand-in for each certificate, whatever file has its key
-	type pair struct{ cert, key []byte }
-	made := map[int]pair{}
-	for _, sg := range report.Plan.Signings {
-		if !sg.Issuer.External() {
+	made := map[int]*outsideCA{}
+	for _, e := range report.Plan.entries() {
+		issuer, ok := report.Plan.issuerOf(e)
+		if !ok || !issuer.External() {
 			continue
 		}
-		certAt, keyAt := at(sg.Issuer.Cert), at(sg.Issuer.Key)
+		certAt, keyAt := at(issuer.Cert), at(issuer.Key)
 		if certAt < 0 || keyAt < 0 {
-			return nil, errors.Errorf("the files of the issuer %s are not files of the plan", sg.Issuer.Cert)
+			return nil, errors.Errorf("the files of the issuer %s are not files of the plan", issuer.Cert)
 		}
-		standIn, ok := made[certAt]
-		if !ok {
-			cert, key, err := r.standIn(ctx, report.Files[certAt].Data, report.Files[keyAt].Data)
+		if made[certAt] == nil {
+			standIn, err := r.standIn(ctx, report.Files[certAt].Data, report.Files[keyAt].Data)
 			if err != nil {
-				return nil, errors.WithMessagef(err, "the issuer %s", sg.Issuer.Cert)
+				return nil, errors.WithMessagef(err, "the issuer %s", issuer.Cert)
 			}
-			standIn = pair{cert, key}
 			made[certAt] = standIn
 		}
-		files[certAt].Data, files[keyAt].Data = standIn.cert, standIn.key
+		files[certAt].Data, files[keyAt].Data = made[certAt].cert, made[certAt].key
+	}
+
+	for _, c := range report.Plan.CRLs {
+		if !c.Issuer.External() {
+			continue
+		}
+		ca := made[at(c.Issuer.Cert)]
+		again := func(name string, sign func([]byte) ([]byte, error)) error {
+			i := at(name)
+			if i < 0 {
+				return errors.Errorf("%s is not a file of the plan", name)
+			}
+			if made[i] != nil {
+				return errors.Errorf("%s is the certificate of an issuer of the plan too: give what a CRL revokes a file of its own", name)
+			}
+			data, err := sign(report.Files[i].Data)
+			files[i].Data = data
+			return errors.WithMessagef(err, "%s", name)
+		}
+		if c.Last != "" && !isEntryID(c.Last) {
+			if err := again(c.Last, ca.crlAgain); err != nil {
+				return nil, err
+			}
+		}
+		for _, rev := range c.Revoke {
+			if rev.Cert != "" && !isEntryID(rev.Cert) {
+				if err := again(rev.Cert, ca.certAgain); err != nil {
+					return nil, err
+				}
+			}
+		}
 	}
 	return files, nil
 }
 
-// standIn returns the certificate and the key reference of a CA that
-// stands in for a CA from outside the plan: its subject, its issuer, its
+// crlAgain returns a CRL of the CA from outside the plan, signed by the one
+// that stands in for it.
+func (ca *outsideCA) crlAgain(data []byte) ([]byte, error) {
+	list, err := ops.ParseCRL(data)
+	if err != nil {
+		return nil, err
+	}
+	der, err := x509.CreateRevocationList(rand.Reader, &x509.RevocationList{
+		Number:                    list.Number,
+		ThisUpdate:                list.ThisUpdate,
+		NextUpdate:                list.NextUpdate,
+		RevokedCertificateEntries: ops.KeptEntries(list),
+	}, ca.crt, ca.signer)
+	if err != nil {
+		return nil, errors.WithMessage(err, "sign the last CRL for the rehearsal")
+	}
+	return ops.EncodeCRL(der), nil
+}
+
+// certAgain returns a certificate the CA from outside the plan signed,
+// signed by the one that stands in for it.
+func (ca *outsideCA) certAgain(data []byte) ([]byte, error) {
+	certs, err := parseCerts(data)
+	if err != nil {
+		return nil, err
+	}
+	crt := certs[0]
+	der, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{
+		SerialNumber:    crt.SerialNumber,
+		RawSubject:      crt.RawSubject,
+		NotBefore:       crt.NotBefore,
+		NotAfter:        crt.NotAfter,
+		ExtraExtensions: crt.Extensions,
+	}, ca.crt, crt.PublicKey, ca.signer)
+	if err != nil {
+		return nil, errors.WithMessage(err, "sign the certificate for the rehearsal")
+	}
+	return pem.EncodeToMemory(&pem.Block{
+		Type:  pemCertificate,
+		Bytes: der,
+	}), nil
+}
+
+// standIn returns a CA that stands in for a CA from outside the plan, with
+// its key reference: its subject, its issuer, its
 // validity and its constraints, and a new key of the kind of its key, on
 // the provider its key reference names. It is signed by its own key when
 // the CA is, and by another key otherwise.
-func (r *rehearsalProviders) standIn(ctx context.Context, certPEM, keyRef []byte) ([]byte, []byte, error) {
+func (r *rehearsalProviders) standIn(ctx context.Context, certPEM, keyRef []byte) (*outsideCA, error) {
 	certs, err := parseCerts(certPEM)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	ca := certs[0]
 	uri, err := cryptoprov.ParsePrivateKeyURI(strings.TrimSpace(string(keyRef)))
 	if err != nil {
-		return nil, nil, errors.New("the key reference of the CA cannot be used")
+		return nil, errors.New("the key reference of the CA cannot be used")
 	}
 	p, err := r.Provider(provider.Ref{
 		Manufacturer: uri.Manufacturer(),
 		Model:        uri.Model(),
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	token := p.(*rehearsalToken)
 	signer, keyID, err := token.newKey(ctx, ca.PublicKey)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	// every extension as it is, its name constraints among them: none is
@@ -578,7 +690,7 @@ func (r *rehearsalProviders) standIn(ctx context.Context, certPEM, keyRef []byte
 	if ca.CheckSignatureFrom(ca) != nil || !bytes.Equal(ca.RawSubject, ca.RawIssuer) {
 		// a CA with an issuer: that issuer is stood in for too
 		if parentKey, _, err = token.newKey(ctx, ca.PublicKey); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		parent = &x509.Certificate{
 			SerialNumber:          ca.SerialNumber,
@@ -592,13 +704,22 @@ func (r *rehearsalProviders) standIn(ctx context.Context, certPEM, keyRef []byte
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, parent, signer.Public(), parentKey)
 	if err != nil {
-		return nil, nil, errors.WithMessage(err, "make the certificate that stands in for the CA")
+		return nil, errors.WithMessage(err, "make the certificate that stands in for the CA")
 	}
 	cert := pem.EncodeToMemory(&pem.Block{
 		Type:  pemCertificate,
 		Bytes: der,
 	})
-	return cert, []byte(token.uri(keyID) + "\n"), nil
+	crt, err := x509.ParseCertificate(der)
+	if err != nil {
+		return nil, errors.WithMessage(err, "the certificate that stands in for the CA")
+	}
+	return &outsideCA{
+		cert:   cert,
+		key:    []byte(token.uri(keyID) + "\n"),
+		crt:    crt,
+		signer: signer,
+	}, nil
 }
 
 // rehearsalToken is a provider of a plan in a rehearsal: the provider in

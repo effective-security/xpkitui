@@ -302,8 +302,8 @@ The signing session needs the plan folder (the same digest) and the sealed
 request session folder, next to each other or anywhere you can pick them.
 
 1. Start the program, open the plan as in step 1 above.
-2. `s`, then `t`: the page says "signing" and lists the signings and
-   bundles of the plan.
+2. `s`, then `t`: the page says "signing" and lists the signings, the
+   bundles and the CRLs of the plan.
 3. `a` adds an input: pick the folder of the sealed request session
    (the browser marks it "ceremony session"). Add each session the
    signings take a request or an issuer from. A plan that signs the
@@ -323,13 +323,78 @@ request session folder, next to each other or anywhere you can pick them.
    key of the request and is signed by the key of its issuer.
 6. **A bundle**: `enter` shows what it writes, and `enter` again writes
    it. No key signs it.
-7. **Close** as in a request session: the close verifies the chain of each
+7. **A CRL** (section 6.1): the review shows its number, its date, the date
+   by which the next one is there, the last CRL with its SHA-256, each
+   certificate that is revoked with it, the ones that were revoked before,
+   and the key that signs. Type `approve`, `enter`. The result checks the
+   signature, the number, and that no entry of the last CRL is lost.
+8. **Close** as in a request session: the close verifies the chain of each
    certificate to the root. The witnesses write down the two values.
 
 The folder `signing-<time>-<plan>/out` has the certificates, the bundles
 and `HANDOVER.md`, which lists, for each CA, its certificate file, the URI
 of its key and the provider of the key: what the configuration of a CA
 service needs.
+
+### 6.1 The CRL of an offline CA
+
+A root or a Level 1 CA that is offline signs its CRL in a signing session.
+Do it before the next update of the last CRL is over, also when nothing is
+revoked, and soon after a certificate under the CA has to be revoked: a
+client that finds no current CRL may refuse every certificate of the CA.
+
+On the machine of the CA, the plan is a folder with the certificate of the
+CA, the `.key` file with the URI of its key, its last CRL, the certificate to
+revoke, the configuration of the providers, and this `ceremony.yaml`:
+
+```yaml
+version: 1
+name: root-crl-2
+description: The CRL of the root, which revokes the first Level 1 CA
+crypto: crypto.yaml
+output:
+  prefix: example_
+crls:
+  - id: root_crl_2
+    issuer:
+      cert: example_root.pem
+      key: example_root.key
+    last: example_root_crl_1.crl
+    valid: 4380h
+    revoke:
+      - cert: example_l1_ca.pem
+        reason: superseded
+```
+
+- The first CRL of a CA has no `last`. The page of the plan warns about it:
+  a second "first" CRL has the number 1 again, and is not taken.
+- Without `revoke`, the CRL renews the last one.
+- `last` is the CRL that was published last. Keep each CRL with the evidence
+  of its session, and compare the number and the SHA-256 of the review with
+  the record of the last session. The program cannot know of a newer one.
+- `serial` in the place of `cert` revokes a certificate of which there is no
+  file. The program cannot check that the CA signed one with that number,
+  and the review says so.
+- Rehearse the plan and run its signing session as any other. It needs no
+  request session, unless the CA is of the same plan.
+
+The CRL is `out/<prefix><id>.crl` of the session. Import it into the service
+that publishes it, for `trustyca` with `trustyca ca crl import <file>`, the
+CRLs of a CA in the order of their numbers.
+
+The certificates under the CA have to say where the CRL is. The plan that
+signs them gives the address:
+
+```yaml
+signings:
+  - id: l1_ca
+    addresses:
+      crl: http://pki.example.com/v1/crl/:ISSUER_ID
+      issuer: http://pki.example.com/v1/cert/:ISSUER_ID
+```
+
+`:ISSUER_ID` stays as it is written: the program puts the key identifier of
+the CA in its place. A certificate cannot be given an address later.
 
 ### Two digests of one result
 

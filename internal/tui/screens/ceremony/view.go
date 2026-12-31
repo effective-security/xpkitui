@@ -29,7 +29,7 @@ type row struct {
 	kind string
 	id   string
 	// where is the provider of a root or a request, the issuer of a
-	// signing, the certificates of a bundle.
+	// signing, the certificates of a bundle, the CA of a CRL.
 	where string
 	// request is the request a signing signs, and issuer the CA that
 	// signs it.
@@ -45,22 +45,33 @@ type row struct {
 	// its line in the CA configuration; 0 when it is not there.
 	profile string
 	line    int
+	// last is the CRL a CRL follows, valid the time to its next update, and
+	// revokes how many certificates it adds.
+	last    string
+	valid   string
+	revokes int
 }
 
-// session is the type of the session that runs the entry; empty for a
-// bundle, which the signing session writes.
-func (r row) session() evidence.SessionType {
-	switch r.kind {
-	case evidence.KindRoot, evidence.KindRequest:
-		return evidence.SessionRequest
-	case evidence.KindSigning:
-		return evidence.SessionSigning
+// kindName is the kind of an entry as it is shown. The one of an earlier
+// rehearsal is a text of a file.
+func kindName(kind string) string {
+	if kind == evidence.KindCRL {
+		return "CRL"
 	}
-	return ""
+	return kit.SanitizeLine(kind)
+}
+
+// part is the table an entry is in, by the kind of its entries: the roots
+// and the requests are in one.
+func (r row) part() string {
+	if r.kind == evidence.KindRoot {
+		return evidence.KindRequest
+	}
+	return r.kind
 }
 
 // rowsOf returns the entries of a plan in the order of the plan file:
-// the roots, the requests, the signings, the bundles.
+// the roots, the requests, the signings, the bundles, the CRLs.
 func rowsOf(report *plan.Report) []row {
 	if report == nil || report.Plan == nil {
 		return nil
@@ -122,6 +133,17 @@ func rowsOf(report *plan.Report) []row {
 			kind:  evidence.KindBundle,
 			id:    b.ID,
 			where: strings.Join(b.Certs, ", "),
+		})
+	}
+	for _, c := range p.CRLs {
+		rows = append(rows, row{
+			kind:    evidence.KindCRL,
+			id:      c.ID,
+			where:   "of " + c.Issuer.String(),
+			issuer:  c.Issuer.String(),
+			last:    cmp.Or(c.Last, "(none: the first)"),
+			valid:   c.Valid,
+			revokes: len(c.Revoke),
 		})
 	}
 	return rows
@@ -339,11 +361,11 @@ type group struct {
 // has both.
 func (m Model) groups() []group {
 	var out []group
-	// the rows are in the order of the plan: the entries of a session are
-	// next to each other
+	// the rows are in the order of the plan: the entries of a table are next
+	// to each other
 	for first := 0; first < len(m.rows); {
-		last, typ := first, m.rows[first].session()
-		for last < len(m.rows) && m.rows[last].session() == typ {
+		last, part := first, m.rows[first].part()
+		for last < len(m.rows) && m.rows[last].part() == part {
 			last++
 		}
 		rows := m.rows[first:last]
@@ -352,8 +374,8 @@ func (m Model) groups() []group {
 			Cursor: -1,
 		}
 		var title string
-		switch typ {
-		case evidence.SessionRequest:
+		switch part {
+		case evidence.KindRequest:
 			title = "Request session: creates the keys"
 			// the file is what enter opens: it gets its room
 			fileWidth := len("CSR profile")
@@ -370,7 +392,19 @@ func (m Model) groups() []group {
 			for _, r := range rows {
 				table.Rows = append(table.Rows, []string{r.kind, r.id, r.where, r.csrProfile, r.profile})
 			}
-		case evidence.SessionSigning:
+		case evidence.KindCRL:
+			title = "CRLs: the signing session signs them"
+			table.Columns = []kit.Column{
+				{Title: "ID", Width: 10},
+				{Title: "CA", Max: 30},
+				{Title: "Last CRL", Max: 30},
+				{Title: "Valid", Width: 8},
+				{Title: "Revokes", Width: 8},
+			}
+			for _, r := range rows {
+				table.Rows = append(table.Rows, []string{r.id, r.issuer, r.last, r.valid, strconv.Itoa(r.revokes)})
+			}
+		case evidence.KindSigning:
 			title = "Signing session: signs the requests"
 			table.Columns = []kit.Column{
 				{Title: "ID", Width: 10},
@@ -492,6 +526,8 @@ func (m Model) planHint() string {
 				enter, kit.SanitizeLine(r.id), r.use, ca) + reread
 		case evidence.KindSigning:
 			return enter + " opens " + profile + " in the CA configuration." + reread
+		case evidence.KindCRL:
+			return "A CRL has every entry of the last one, and the certificates the plan revokes." + reread
 		}
 		return "A bundle has no file of its own." + reread
 	}

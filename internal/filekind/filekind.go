@@ -354,14 +354,16 @@ func describeConfig(text []byte) Info {
 		// the PIN of the file is not a part of the summary
 		return Info{Kind: Token, Summary: join(" ", str(doc["manufacturer"]), str(doc["model"]))}
 
-	// a plan of the template "root" has roots and nothing else
-	case has(doc, "roots") || has(doc, "requests") || has(doc, "signings"):
+	// a plan of the template "root" has roots and nothing else, and one that
+	// renews the CRL of a CA has CRLs only
+	case has(doc, "roots") || has(doc, "requests") || has(doc, "signings") || has(doc, "crls"):
 		return Info{Kind: Plan, Summary: join(", ",
 			str(doc["name"]),
 			count(doc["roots"], "root", "roots"),
 			count(doc["requests"], "request", "requests"),
 			count(doc["signings"], "signing", "signings"),
-			count(doc["bundles"], "bundle", "bundles"))}
+			count(doc["bundles"], "bundle", "bundles"),
+			count(doc["crls"], "CRL", "CRLs"))}
 
 	case has(doc, "profiles") || has(doc, "authority"):
 		var profiles []string

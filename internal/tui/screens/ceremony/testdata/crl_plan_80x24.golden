@@ -1,0 +1,24 @@
+   Rehearsal  none
+
+ Request session: creates the keys
+   Kind      ID          Key in             CSR profile             Cert profile
+   root      root        default            csr_profile/root.yaml   ROOT
+   request   l1_ca       default            csr_profile/l1_ca.yaml
+   request   l2_ca       default            csr_profile/l2_ca.yaml
+
+ Signing session: signs the requests
+   ID          Request                   Signed by                 Cert profile
+   l1_ca       of l1_ca                  root                      L1_CA
+   l2_ca       of l2_ca                  l1_ca                     L2_CA
+
+ Bundles: files of certificates
+   ID          Certificates
+   cabundle    l2_ca, l1_ca
+
+ CRLs: the signing session signs them
+   ID          CA                     Last CRL               Valid     Revokes
+   root_crl_1  root                   (none: the first)      4380h     0
+ > root_crl_2  root                   root_crl_1             4380h     1
+
+ Findings  3 warnings
+   warning  ceremony.yaml:25  root "root": provider inmem keeps its keys in the

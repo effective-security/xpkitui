@@ -6,8 +6,8 @@
  two days or two machines if need be:
  - the request session makes the root (its key and its self-signed certificate,
    in one step) and the key and the request of each CA;
- - the signing session signs each request with the key of its issuer and writes
-   the bundles. It creates no key.
+ - the signing session signs each request with the key of its issuer, writes
+   the bundles and signs the CRLs. It creates no key.
  Each session is a folder of evidence: what was approved, what was made, and a
  log, sealed at its end. `xpkitui ceremony verify <folder>...` checks them
  later.

@@ -190,7 +190,7 @@ func TestPublicKeys(t *testing.T) {
 // its operation.
 func TestApprovalDigest(t *testing.T) {
 	t.Parallel()
-	for _, req := range []ops.Signing{&ops.CreateCSRRequest{}, &ops.CreateRootRequest{}, &ops.SignCSRRequest{}} {
+	for _, req := range []ops.Signing{&ops.CreateCSRRequest{}, &ops.CreateRootRequest{}, &ops.SignCSRRequest{}, &ops.SignCRLRequest{}} {
 		data, err := json.Marshal(req)
 		require.NoError(t, err)
 		digest, err := ApprovalDigest(req.Operation(), data)

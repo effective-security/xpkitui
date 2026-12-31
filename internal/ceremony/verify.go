@@ -66,6 +66,8 @@ func ApprovalDigest(operation string, request json.RawMessage) (string, error) {
 		req = &ops.CreateRootRequest{}
 	case (&ops.SignCSRRequest{}).Operation():
 		req = &ops.SignCSRRequest{}
+	case (&ops.SignCRLRequest{}).Operation():
+		req = &ops.SignCRLRequest{}
 	default:
 		return "", errors.Errorf("%q is not an operation in which a key signs", operation)
 	}

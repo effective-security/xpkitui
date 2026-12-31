@@ -140,7 +140,8 @@ For either layout, follow these steps.
 - On the page of the sealed session, `v` verifies it and `esc` goes back to
   the plan. There `s` again, `t` for a signing session, and `a` to pick the
   sealed request session as its input; then as before. The bundle needs no
-  word.
+  word. The last step signs the first CRL of the root (`root_crl`), with an
+  approval.
 - `l` on the plan lists its sessions; `v` there verifies the one under the
   cursor.
 

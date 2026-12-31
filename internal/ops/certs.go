@@ -40,6 +40,7 @@ const (
 	opCreateCSR  = "create a certificate request"
 	opCreateRoot = "create a root certificate"
 	opSignCSR    = "sign a certificate"
+	opSignCRL    = "sign a CRL"
 )
 
 // The extensions of the files an operation writes: each is added to the
@@ -52,6 +53,9 @@ const (
 	// ExtKey is the extension of the file with a key in plain, or with
 	// the URI of a key a provider keeps. The file has mode 0600.
 	ExtKey = ".key"
+	// ExtCRL is the extension of the file with a CRL: one PEM block and
+	// nothing else, which is what trustyca imports.
+	ExtCRL = ".crl"
 )
 
 const (

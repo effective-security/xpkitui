@@ -233,10 +233,12 @@ func TestExampleTemplate(t *testing.T) {
 			Output:   output,
 			Folder:   t.TempDir(),
 			Redactor: &logcapture.Redactor{},
-			Clock:    func() time.Time { return testNow },
+			// the library dates the certificates by the clock of the
+			// machine, and the CRL is of a CA that is valid
+			Clock: time.Now,
 		})
 		require.NoError(t, err)
-		assert.Len(t, rehearsal.Expect.Entries, 5)
+		assert.Len(t, rehearsal.Expect.Entries, 6)
 	})
 
 	t.Run("the providers of the example", func(t *testing.T) {

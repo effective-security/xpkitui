@@ -34,10 +34,16 @@ var HSMToolCommands = map[string][]string{
 	"csr sign":         {"SignCSR"},
 }
 
-// Pending are the commands of hsm-tool that have no operation yet: none.
-// A command that an update of xpki adds can wait here until it has one;
-// its flags then have no mapping.
-var Pending = []string{}
+// Pending are the commands of hsm-tool that have no operation. A command
+// that an update of xpki adds can wait here until it has one; its flags
+// then have no mapping.
+//
+// softhsm install (xpki v2.1.362) downloads a SoftHSM and makes a token for
+// development: this program loads the token configuration it writes, and
+// make hsmconfig makes the token of the fixtures.
+var Pending = []string{
+	"softhsm install",
+}
 
 // HSMTool has the mapping of every flag and argument of hsm-tool, except
 // those of the commands in Pending. The --plain-key of the tool is the

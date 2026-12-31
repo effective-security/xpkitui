@@ -30,6 +30,11 @@ func third(f *fixture) {
 	f.plan("bundles:\n", thirdSigning+"\nbundles:\n")
 }
 
+// crls gives a plan these CRLs.
+func crls(f *fixture, list string) {
+	f.plan("    certs: [l2_ca, l1_ca]\n", "    certs: [l2_ca, l1_ca]\ncrls:\n"+list)
+}
+
 // rule is a test of one rule: a change of the plan of the tests, and the
 // finding it gives.
 type rule struct {
@@ -260,7 +265,7 @@ func TestRules(t *testing.T) {
 			},
 			rule:     RuleEmpty,
 			severity: pkiconf.Error,
-			message:  []string{"no root, no request and no signing"},
+			message:  []string{"no root, no request, no signing and no CRL"},
 		},
 
 		// every provider, issuer, profile and file reference resolves
@@ -834,6 +839,442 @@ func TestRules(t *testing.T) {
 			message:    []string{`bundle "cabundle" has no certificates`},
 			at:         "certs: []",
 			suggestion: "l1_ca, l2_ca",
+		},
+		// the CRLs
+		{
+			name: "a CRL with the id of a signing",
+			change: func(f *fixture) {
+				crls(f, `  - id: l1_ca # crl
+    issuer: root
+    valid: 720h
+`)
+			},
+			rule:       RuleID,
+			severity:   pkiconf.Error,
+			message:    []string{`CRL "l1_ca" has the id of signing "l1_ca"`},
+			at:         `- id: l1_ca # crl`,
+			suggestion: `l1_ca_crl`,
+		},
+		{
+			name: "a CRL of an unknown CA",
+			change: func(f *fixture) {
+				crls(f, `  - id: crl_1
+    issuer: Root
+    valid: 720h
+`)
+			},
+			rule:       RuleIssuer,
+			severity:   pkiconf.Error,
+			message:    []string{`CRL "crl_1"`, `issuer "Root" is no root and no signing`},
+			at:         `issuer: Root`,
+			suggestion: `write "root"`,
+		},
+		{
+			name: "a CRL without an issuer",
+			change: func(f *fixture) {
+				crls(f, `  - id: crl_1
+    valid: 720h
+`)
+			},
+			rule:       RuleIssuer,
+			severity:   pkiconf.Error,
+			message:    []string{`CRL "crl_1" has no issuer`},
+			at:         `  - id: crl_1`,
+			suggestion: `the id of a root`,
+		},
+		{
+			name: "a CRL of a CA whose profile signs none",
+			change: func(f *fixture) {
+				f.edit(caFile, "      - cert sign\n      - crl sign\n    ca_constraint:\n      is_ca: true\n      max_path_len: -1", "      - cert sign\n    ca_constraint:\n      is_ca: true\n      max_path_len: -1")
+				crls(f, `  - id: crl_1
+    issuer: root # crl
+    valid: 720h
+`)
+			},
+			rule:       RuleIssuer,
+			severity:   pkiconf.Error,
+			message:    []string{`the profile "ROOT", which signs no CRL`},
+			at:         `issuer: root # crl`,
+			suggestion: `crl sign`,
+		},
+		{
+			name: "two CRLs after the same one",
+			change: func(f *fixture) {
+				crls(f, `  - id: crl_1
+    issuer: root
+    valid: 720h
+  - id: crl_2
+    issuer: root
+    valid: 720h
+`)
+			},
+			rule:       RuleCRL,
+			severity:   pkiconf.Error,
+			message:    []string{`CRL "crl_1" and CRL "crl_2" follow the same CRL of root`},
+			at:         `  - id: crl_2`,
+			suggestion: `last: crl_1`,
+		},
+		{
+			name: "a certificate the CRL before revokes",
+			change: func(f *fixture) {
+				crls(f, `  - id: crl_1
+    issuer: root
+    valid: 720h
+    revoke:
+      - serial: "31"
+  - id: crl_2
+    issuer: root
+    last: crl_1
+    valid: 720h
+    revoke:
+      - serial: "0x1f"
+`)
+			},
+			rule:     RuleCRL,
+			severity: pkiconf.Error,
+			message:  []string{`CRL "crl_2" revokes "0x1f", which is revoked already`},
+			at:       `serial: "0x1f"`,
+		},
+		{
+			name: "a certificate that was revoked in the year 1",
+			change: func(f *fixture) {
+				crls(f, `  - id: crl_1
+    issuer: root
+    valid: 720h
+    revoke:
+      - serial: 31
+        date: "0001-01-01"
+`)
+			},
+			rule:       RuleCRL,
+			severity:   pkiconf.Error,
+			message:    []string{`"0001-01-01" is no date`},
+			at:         `date: "0001-01-01"`,
+			suggestion: `2026-12-31`,
+		},
+		{
+			name: "a CRL of a CA whose key usage is an extension without crl sign",
+			change: func(f *fixture) {
+				f.edit(caFile, "  ROOT:\n", "  ROOT:\n    allowed_extensions: [2.5.29.15]\n    extensions:\n      - id: 2.5.29.15\n        value: hex:03020204\n")
+				crls(f, `  - id: crl_1
+    issuer: root # crl
+    valid: 720h
+`)
+			},
+			rule:       RuleIssuer,
+			severity:   pkiconf.Error,
+			message:    []string{`the profile "ROOT", which signs no CRL`},
+			at:         `issuer: root # crl`,
+			suggestion: `crl sign`,
+		},
+		{
+			name: "a CRL of a CA whose request comes from elsewhere",
+			change: func(f *fixture) {
+				f.write("in/ext.csr", request(f.t, "one"))
+				f.plan("bundles:\n", "  - id: ext\n    csr: in/ext.csr\n    issuer: root\n    profile: L1_CA\n\nbundles:\n")
+				crls(f, `  - id: crl_1
+    issuer: ext
+    valid: 720h
+`)
+			},
+			rule:       RuleIssuer,
+			severity:   pkiconf.Error,
+			message:    []string{`the key of "ext" was created elsewhere`},
+			at:         `issuer: ext`,
+			suggestion: `its cert and its key`,
+		},
+		{
+			name: "an address with a variable",
+			change: func(f *fixture) {
+				f.plan("    profile: L1_CA\n", "    profile: L1_CA\n    addresses:\n      crl: http://pki.example.com/${ORG}/${ISSUER_ID}\n")
+			},
+			rule:       RuleAddress,
+			severity:   pkiconf.Error,
+			message:    []string{`has a variable that nothing replaces`},
+			at:         `      crl: `,
+			suggestion: `:ISSUER_ID`,
+		},
+		{
+			name: "a last CRL that is a later one",
+			change: func(f *fixture) {
+				crls(f, `  - id: crl_1
+    issuer: root
+    last: crl_2
+    valid: 720h
+  - id: crl_2
+    issuer: root
+    valid: 720h
+`)
+			},
+			rule:     RuleCRL,
+			severity: pkiconf.Error,
+			message:  []string{`"crl_2" is no earlier CRL of root`},
+			at:       `last: crl_2`,
+		},
+		{
+			name: "a last CRL of another CA",
+			change: func(f *fixture) {
+				crls(f, `  - id: crl_1
+    issuer: root
+    valid: 720h
+  - id: crl_2
+    issuer: l1_ca
+    last: crl_1
+    valid: 720h
+`)
+			},
+			rule:     RuleCRL,
+			severity: pkiconf.Error,
+			message:  []string{`"crl_1" is no earlier CRL of l1_ca`},
+			at:       `last: crl_1`,
+		},
+		{
+			name: "the file of the last CRL of a CA of the plan",
+			change: func(f *fixture) {
+				crls(f, `  - id: crl_1
+    issuer: root
+    last: in/last.crl
+    valid: 720h
+`)
+			},
+			rule:     RuleCRL,
+			severity: pkiconf.Error,
+			message:  []string{`the last CRL is the file "in/last.crl"`, `is of the plan`},
+			at:       `last: in/last.crl`,
+		},
+		{
+			name: "a CRL without a time",
+			change: func(f *fixture) {
+				crls(f, `  - id: crl_1
+    issuer: root
+`)
+			},
+			rule:       RuleCRL,
+			severity:   pkiconf.Error,
+			message:    []string{`CRL "crl_1" has no valid`},
+			at:         `  - id: crl_1`,
+			suggestion: `4380h`,
+		},
+		{
+			name: "a CRL with a time that is none",
+			change: func(f *fixture) {
+				crls(f, `  - id: crl_1
+    issuer: root
+    valid: 6 months
+`)
+			},
+			rule:       RuleCRL,
+			severity:   pkiconf.Error,
+			message:    []string{`"6 months" is no time`},
+			at:         `valid: 6 months`,
+			suggestion: `4380h`,
+		},
+		{
+			name: "a certificate of another CA",
+			change: func(f *fixture) {
+				crls(f, `  - id: crl_1
+    issuer: root
+    valid: 720h
+    revoke:
+      - cert: l2_ca
+`)
+			},
+			rule:       RuleCRL,
+			severity:   pkiconf.Error,
+			message:    []string{`"l2_ca" is no signing of the plan with the issuer root`},
+			at:         `- cert: l2_ca`,
+			suggestion: `l1_ca`,
+		},
+		{
+			name: "the file of a certificate of a CA of the plan",
+			change: func(f *fixture) {
+				crls(f, `  - id: crl_1
+    issuer: root
+    valid: 720h
+    revoke:
+      - cert: in/l1.pem
+`)
+			},
+			rule:       RuleCRL,
+			severity:   pkiconf.Error,
+			message:    []string{`the certificate is the file "in/l1.pem"`},
+			at:         `- cert: in/l1.pem`,
+			suggestion: `serial`,
+		},
+		{
+			name: "a certificate to revoke without a name",
+			change: func(f *fixture) {
+				crls(f, `  - id: crl_1
+    issuer: root
+    valid: 720h
+    revoke:
+      - reason: superseded
+`)
+			},
+			rule:       RuleCRL,
+			severity:   pkiconf.Error,
+			message:    []string{`named by its cert or by its serial`},
+			at:         `- reason: superseded`,
+			suggestion: `one of the two`,
+		},
+		{
+			name: "a serial number that is none",
+			change: func(f *fixture) {
+				crls(f, `  - id: crl_1
+    issuer: root
+    valid: 720h
+    revoke:
+      - serial: 12ab
+`)
+			},
+			rule:     RuleCRL,
+			severity: pkiconf.Error,
+			message:  []string{`12ab`},
+			at:       `- serial: 12ab`,
+		},
+		{
+			name: "a reason that is none",
+			change: func(f *fixture) {
+				crls(f, `  - id: crl_1
+    issuer: root
+    valid: 720h
+    revoke:
+      - cert: l1_ca
+        reason: lost
+`)
+			},
+			rule:     RuleCRL,
+			severity: pkiconf.Error,
+			message:  []string{`lost`},
+			at:       `reason: lost`,
+		},
+		{
+			name: "a date that is none",
+			change: func(f *fixture) {
+				crls(f, `  - id: crl_1
+    issuer: root
+    valid: 720h
+    revoke:
+      - cert: l1_ca
+        date: yesterday
+`)
+			},
+			rule:       RuleCRL,
+			severity:   pkiconf.Error,
+			message:    []string{`"yesterday" is no date`},
+			at:         `date: yesterday`,
+			suggestion: `2026-12-31`,
+		},
+		{
+			name: "a date that is not there yet",
+			change: func(f *fixture) {
+				crls(f, `  - id: crl_1
+    issuer: root
+    valid: 720h
+    revoke:
+      - cert: l1_ca
+        date: 2026-12-11
+`)
+			},
+			rule:     RuleCRL,
+			severity: pkiconf.Error,
+			message:  []string{`"2026-12-11" is not there yet`},
+			at:       `date: 2026-12-11`,
+		},
+		{
+			name: "a certificate twice in a CRL",
+			change: func(f *fixture) {
+				crls(f, `  - id: crl_1
+    issuer: root
+    valid: 720h
+    revoke:
+      - cert: l1_ca
+      - cert: l1_ca # again
+`)
+			},
+			rule:     RuleCRL,
+			severity: pkiconf.Error,
+			message:  []string{`revokes "l1_ca", which is revoked already`},
+			at:       `l1_ca # again`,
+		},
+		{
+			name: "a request with its key in the file",
+			change: func(f *fixture) {
+				f.write("in/ext.csr", request(f.t, "one")+"-----BEGIN EC PRIVATE KEY-----\n")
+				f.plan("bundles:\n", "  - id: ext\n    csr: in/ext.csr\n    issuer: l2_ca\n    profile: server\n\nbundles:\n")
+			},
+			rule:     RuleFile,
+			severity: pkiconf.Error,
+			message:  []string{`"in/ext.csr" holds a private key`},
+			at:       "csr: in/ext.csr",
+		},
+		// the addresses
+		{
+			name: "an address of a file",
+			change: func(f *fixture) {
+				f.plan("    profile: L1_CA\n", "    profile: L1_CA\n    addresses:\n      crl: file:///etc/ca.crl\n")
+			},
+			rule:       RuleAddress,
+			severity:   pkiconf.Error,
+			message:    []string{`signing "l1_ca"`, `is not an address`},
+			at:         `      crl: `,
+			suggestion: `:ISSUER_ID`,
+		},
+		{
+			name: "an address with a port and no host",
+			change: func(f *fixture) {
+				f.plan("    profile: L1_CA\n", "    profile: L1_CA\n    addresses:\n      crl: http://:8080/ca.crl\n")
+			},
+			rule:       RuleAddress,
+			severity:   pkiconf.Error,
+			message:    []string{`signing "l1_ca"`, `is not an address`},
+			at:         `      crl: `,
+			suggestion: `:ISSUER_ID`,
+		},
+		{
+			name: "an address of another scheme",
+			change: func(f *fixture) {
+				f.plan("    profile: L1_CA\n", "    profile: L1_CA\n    addresses:\n      crl: ldap://pki.example.com/ca\n")
+			},
+			rule:       RuleAddress,
+			severity:   pkiconf.Error,
+			message:    []string{`signing "l1_ca"`, `is not of http or https`},
+			at:         `      crl: `,
+			suggestion: `:ISSUER_ID`,
+		},
+		{
+			name: "an address with an escape sequence",
+			change: func(f *fixture) {
+				f.plan("    profile: L1_CA\n", "    profile: L1_CA\n    addresses:\n      crl: \"http://pki.example.com/\\e[31m\"\n")
+			},
+			rule:       RuleAddress,
+			severity:   pkiconf.Error,
+			message:    []string{`signing "l1_ca"`, `has a character no address has`},
+			at:         `      crl: `,
+			suggestion: `:ISSUER_ID`,
+		},
+		{
+			name: "an address with a user",
+			change: func(f *fixture) {
+				f.plan("    profile: L1_CA\n", "    profile: L1_CA\n    addresses:\n      crl: http://me@pki.example.com/ca\n")
+			},
+			rule:       RuleAddress,
+			severity:   pkiconf.Error,
+			message:    []string{`signing "l1_ca"`, `has a user`},
+			at:         `      crl: `,
+			suggestion: `:ISSUER_ID`,
+		},
+		{
+			name: "an address the profile has too",
+			change: func(f *fixture) {
+				f.edit(caFile, "  L1_CA:\n", "  L1_CA:\n    allowed_extensions: [1.3.6.1.5.5.7.1.1]\n    extensions:\n      - id: 1.3.6.1.5.5.7.1.1\n        value: hex:3000\n")
+				f.plan("    profile: L1_CA\n", "    profile: L1_CA\n    addresses:\n      issuer: http://pki.example.com/ca\n")
+			},
+			rule:       RuleAddress,
+			severity:   pkiconf.Error,
+			message:    []string{`signing "l1_ca"`, `has the extension 1.3.6.1.5.5.7.1.1, and the address is not used`},
+			at:         `      issuer: `,
+			suggestion: `remove the extension`,
 		},
 		{
 			name: "a certificate twice in a bundle",

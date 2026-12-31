@@ -174,6 +174,7 @@ func TestDescribeContent(t *testing.T) {
 		// a plan of the template "root" has a root and nothing else
 		{"plan, a root only", []byte("version: 1\nname: r\nroots:\n  - id: root\n"), Plan, "r, 1 root"},
 		{"plan, all kinds", []byte("version: 1\nname: t\nroots: [{id: root}]\nrequests: [{id: l1}]\nsignings: [{id: l1}]\nbundles: [{id: b}]\n"), Plan, "t, 1 root, 1 request, 1 signing, 1 bundle"},
+		{"plan, CRLs only", []byte("version: 1\nname: t\ncrls: [{id: c1}, {id: c2}]\n"), Plan, "t, 2 CRLs"},
 
 		{"certificate pem", pemOf("CERTIFICATE", fx.root), Certificate, "CN=Test Root CA,O=example, CA, expires 2046-12-08"},
 		{"certificate der", fx.root, Certificate, "CN=Test Root CA,O=example, CA, expires 2046-12-08"},

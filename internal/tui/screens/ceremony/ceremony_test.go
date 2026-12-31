@@ -496,7 +496,7 @@ func TestWizardTemplates(t *testing.T) {
 			w, texts := f.press(w, "enter")
 			require.Equal(t, stagePlan, w.(Model).stage, texts)
 			assert.Len(t, w.(Model).rows, len(draft.Report.Plan.Roots)+len(draft.Report.Plan.Requests)+
-				len(draft.Report.Plan.Signings)+len(draft.Report.Plan.Bundles))
+				len(draft.Report.Plan.Signings)+len(draft.Report.Plan.Bundles)+len(draft.Report.Plan.CRLs))
 		})
 	}
 }

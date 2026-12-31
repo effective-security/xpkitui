@@ -560,7 +560,7 @@ func TestVerifyRecords(t *testing.T) {
 			},
 			check: VerifyResults,
 			want: []string{
-				"the step root has no request or certificate with the digest " + hexSum(p.root.Raw) + " of its step.finish record",
+				"the step root has no request, certificate or CRL with the digest " + hexSum(p.root.Raw) + " of its step.finish record",
 				"out/t_root.pem: the certificate 1 is not the root of the step root",
 			},
 			also: []string{VerifyRecords},

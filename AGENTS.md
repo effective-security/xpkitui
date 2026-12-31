@@ -31,8 +31,9 @@ change of the design first.
    --checksums <file>]` (DESIGN.md, sections 5.5 and 13).
 3. **A ceremony is two executions; a root is one step.** A request session
    creates a key and the request the key signs. A signing session, in
-   another run, takes a request and signs it with an issuing key. A request
-   session never loads a key and a signing session never creates one. A
+   another run, takes a request and signs it with an issuing key, or signs
+   the next CRL of an offline CA. A request session never loads a key and a
+   signing session never creates one. A
    root, which no other key signs, is the exception: a request session
    creates its key and its self-signed certificate in one approved step.
 4. **No signature without the typed approval.** Before an operation in

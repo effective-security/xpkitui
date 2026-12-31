@@ -353,6 +353,11 @@ func inSession(w kit.Workspace) kit.Workspace {
 		sign := *r.Sign
 		sign.Writes = in(sign.Writes)
 		r.Sign = &sign
+	case r.CRL != nil:
+		crl := *r.CRL
+		crl.Writes = in(crl.Writes)
+		crl.Key.File = in([]string{crl.Key.File})[0]
+		r.CRL = &crl
 	case r.Bundle != nil:
 		b := *r.Bundle
 		b.Certs = in(b.Certs)
