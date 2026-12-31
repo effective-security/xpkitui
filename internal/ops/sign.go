@@ -140,6 +140,43 @@ func (r *Runner) issuerKey(ctx context.Context, path string, content []byte) (cr
 	return signer, info, nil
 }
 
+// signingCA is a CA whose key signs: its certificate and its key.
+type signingCA struct {
+	// pem is the content of the file of the certificate, and cert the
+	// certificate.
+	pem    []byte
+	cert   *x509.Certificate
+	signer crypto.Signer
+	key    IssuerKey
+}
+
+// caOf reads the certificate and the key file of a CA and finds its key,
+// which has to be the key of the certificate. The key signs nothing here.
+func (r *Runner) caOf(ctx context.Context, in *inputs, certFile, keyFile string) (*signingCA, error) {
+	ca := &signingCA{}
+	var err error
+	if ca.pem, err = in.read(certFile); err != nil {
+		return nil, errors.WithMessage(err, "certificate of the CA")
+	}
+	if ca.cert, err = certutil.ParseFromPEM(ca.pem); err != nil {
+		return nil, errors.WithMessagef(err, "certificate of the CA %s", certFile)
+	}
+	keyData, err := in.read(keyFile)
+	defer clear(keyData)
+	if err != nil {
+		return nil, errors.WithMessage(err, "key of the CA")
+	}
+	if ca.signer, ca.key, err = r.issuerKey(ctx, keyFile, keyData); err != nil {
+		return nil, err
+	}
+	// a key that can not be compared is not taken for the key of the
+	// certificate
+	if pub, ok := ca.signer.Public().(interface{ Equal(crypto.PublicKey) bool }); !ok || !pub.Equal(ca.cert.PublicKey) {
+		return nil, errors.Wrapf(ErrKeyMismatch, "%s and %s", keyFile, certFile)
+	}
+	return ca, nil
+}
+
 // planSign reads what a SignCSRRequest names and checks everything that
 // can be checked before the key signs: the request and its signature, the
 // profile, the certificate of the CA, its key, and the output file.
@@ -169,13 +206,6 @@ func (r *Runner) planIssuer(ctx context.Context, in *inputs, req *SignCSRRequest
 		return err
 	}
 
-	certPEM, err := in.read(req.CACert)
-	if err != nil {
-		return errors.WithMessage(err, "certificate of the CA")
-	}
-	if plan.cert, err = certutil.ParseFromPEM(certPEM); err != nil {
-		return errors.WithMessagef(err, "certificate of the CA %s", req.CACert)
-	}
 	for _, path := range req.Chain {
 		data, err := in.read(path)
 		if err != nil {
@@ -188,21 +218,11 @@ func (r *Runner) planIssuer(ctx context.Context, in *inputs, req *SignCSRRequest
 		plan.chain = append(plan.chain, certs...)
 	}
 
-	keyData, err := in.read(req.CAKey)
-	defer clear(keyData)
-	if err != nil {
-		return errors.WithMessage(err, "key of the CA")
-	}
-	signer, key, err := r.issuerKey(ctx, req.CAKey, keyData)
+	ca, err := r.caOf(ctx, in, req.CACert, req.CAKey)
 	if err != nil {
 		return err
 	}
-	plan.key = key
-	// a key that can not be compared is not taken for the key of the
-	// certificate
-	if pub, ok := signer.Public().(interface{ Equal(crypto.PublicKey) bool }); !ok || !pub.Equal(plan.cert.PublicKey) {
-		return errors.Wrapf(ErrKeyMismatch, "%s and %s", req.CAKey, req.CACert)
-	}
+	plan.cert, plan.key = ca.cert, ca.key
 
 	plan.issuer, err = authority.CreateIssuer(&authority.IssuerConfig{
 		AIA: &authority.AIAConfig{
@@ -211,7 +231,7 @@ func (r *Runner) planIssuer(ctx context.Context, in *inputs, req *SignCSRRequest
 			CrlURL:  req.CrlURL,
 		},
 		Profiles: cfg.Profiles,
-	}, certPEM, nil, nil, signer)
+	}, ca.pem, nil, nil, ca.signer)
 	if err != nil {
 		return errors.WithMessage(err, "create the issuer")
 	}

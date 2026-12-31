@@ -7,8 +7,9 @@ their preflight, steps, failure, resume and close (section 6) in
 `internal/ceremony` and the Ceremony workspace; the evidence and its
 verification (section 7) in `internal/evidence` and `xpkitui ceremony
 verify`. The sections "What the implementation adds" and "The screen" say
-what the build added to the design. Not built: the signature of a
-manifest (D3) and a CRL ceremony for an offline root (D6). Part of
+what the build added to the design. The CRL of an offline CA (D6) was
+added on 2026-12-31 (PLAN.md, M9.9): "The CRL of an offline CA" in section
+4. Not built: the signature of a manifest (D3). Part of
 [DESIGN.md](DESIGN.md), which has the architecture this document builds
 on; the [operator guide](../operator-guide.md) is the same ceremony from
 the keyboard.
@@ -62,10 +63,10 @@ has the mapping.
 | ------------------------------ | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
 | Input                          | A CSR profile and a provider; for a root also a certificate profile                              | A request, an issuing certificate and key, a profile      |
 | Does                           | Creates a key; the key signs its own request. For a root, the key also signs its own certificate | Checks the request; the issuing key signs the certificate |
-| Output                         | `.csr`, and `.key` with the key URI; for a root also `.pem`                                      | `.pem`, bundles                                           |
+| Output                         | `.csr`, and `.key` with the key URI; for a root also `.pem`                                      | `.pem`, bundles, `.crl`                                   |
 | Creates a key                  | Yes                                                                                              | Never                                                     |
 | Uses a key that existed before | Never                                                                                            | Yes, one the operator selected and approved               |
-| Approval                       | Before each key is created and signs                                                             | Before each certificate is signed                         |
+| Approval                       | Before each key is created and signs                                                             | Before each certificate and each CRL is signed            |
 
 Why two:
 
@@ -195,6 +196,9 @@ signings:
   - id: l1_ca
     issuer: root
     profile: L1_CA
+    addresses:
+      crl: http://pki.example.com/v1/crl/:ISSUER_ID
+      issuer: http://pki.example.com/v1/cert/:ISSUER_ID
 
   - id: l2_ca
     issuer: l1_ca
@@ -203,6 +207,12 @@ signings:
 bundles:
   - id: cabundle
     certs: [l2_ca, l1_ca]
+
+# Signing sessions: the next CRL of a CA.
+crls:
+  - id: root_crl
+    issuer: root
+    valid: 4380h
 ```
 
 ### Fields
@@ -228,7 +238,13 @@ bundles:
 | `signings[].profile`     | A profile name of `ca_config`                                                                                                                    |
 | `signings[].san`         | Replaces the SAN list of the request                                                                                                             |
 | `signings[].chain`       | Append the issuing certificates, without the root, to the `.pem`                                                                                 |
+| `signings[].addresses`   | `crl`, `issuer` and `ocsp`: where the certificate says that the CRL and the certificate of its issuer are, and who answers for it. `:ISSUER_ID` in one is the key identifier of the issuer |
 | `bundles[].certs`        | Certificates of signings, concatenated in this order into `<prefix><id>.pem` by a signing session                                                |
+| `crls[].id`              | Names the file, `<prefix><id>.crl`; no signing, root or bundle has it too                                                                        |
+| `crls[].issuer`          | The CA, as for a signing                                                                                                                         |
+| `crls[].last`            | The CRL before this one: the `id` of an earlier CRL of the plan, or a file for a CA that is not in the plan. The first CRL of a CA has none      |
+| `crls[].valid`           | The time to the next update, `4380h`                                                                                                             |
+| `crls[].revoke[]`        | `cert` (the `id` of a signing, or a file for a CA that is not in the plan) or `serial`; `reason`; `date`                                         |
 
 The decoder is strict: an unknown field is an error.
 
@@ -240,6 +256,7 @@ The decoder is strict: an unknown field is an error.
 | request | Request | Creates the key, then the request, which the key signs             | `csr.KeyRequest.Generate`, `csr.Provider.SignRequest`                              |
 | signing | Signing | Verifies the request, loads the issuing key, signs the certificate | `cryptoprov.Crypto.LoadPrivateKey`, `authority.NewIssuer`, `authority.Issuer.Sign` |
 | bundle  | Signing | Concatenates certificates                                          | `certutil`                                                                         |
+| crl     | Signing | Reads the last CRL, loads the key of the CA, signs the next CRL    | `cryptoprov.Crypto.LoadPrivateKey`, `x509.CreateRevocationList`                    |
 
 The engine calls these functions in the process of `xpkitui`; no CLI runs.
 
@@ -250,6 +267,71 @@ creating it. The engine knows it all the same: the guard of the request
 session sees each key the provider returns, and the session records it
 (`key.created`) before the call goes on. The label is decided before the
 call too, so a key the provider could not identify is found by it.
+
+### The CRL of an offline CA
+
+Decided and built 2026-12-31 (PLAN.md, M9.9; D6). A CA that is online
+publishes its CRL itself. Nobody does for a root or a Level 1 CA whose key
+is offline, and the certificates under it name a CRL that is not there.
+`trustyca` takes such a CRL as a file (`CA.ImportCrl`) and serves it at the
+address of the certificates.
+
+**What is signed.** The next CRL of the CA, whole: the entries of the last
+CRL as they are, with their dates and reasons, and after them the
+certificates to revoke. It has the authority key identifier and the number,
+no other extension of its own, and is no delta CRL. The first CRL has the
+number 1 and each other one the number after the last. Its date is later
+than the date of the last one, by a second at least, for which the step
+waits. Its next update is `valid` later, and no later than the end of the
+certificate of the CA. It is written as one PEM block, `X509 CRL`.
+
+A CRL without `revoke` only renews the last one. It is what an offline CA
+signs most: before each next update.
+
+**Three ways were looked at:**
+
+| Way | Why it is, or is not, taken |
+| --- | --- |
+| An entry of a plan that the signing session runs | Taken. It is what the session is: a key that exists signs what was agreed before. The approval, the transcript, the resume, the seal and the rehearsal are the ones that are there |
+| A third type of session | Everything of a signing session again, under another name; and a day on which a root signs a certificate and its CRL would need two sessions |
+| An action of the Sign workspace, without a plan | A signature of the key of an offline root with no rehearsal, no witnesses and no evidence. The operation is `ops.SignCRL`, so that such an action can be added for a CA that needs none of it |
+
+**The last CRL is named, not looked for.** The number and the entries come
+from the file `last` names. A CA that is in the plan has its CRLs in the
+plan as well, and `last` is the `id` of the one before: a session made it,
+and a later signing session takes it from the sealed one. For a CA that is
+not in the plan, which is the case in production, where each machine has
+plans of its own, `last` is a file in the folder of the plan. The program
+cannot know that a CRL is the last one: that a file with a higher number is
+nowhere else is for the people of the ceremony to check, and the review
+shows the number, the date and the SHA-256 of the last CRL for that. Two
+CRLs of a plan after the same last one would have one number: an error.
+
+**What is revoked** is a certificate the CA signed. With `cert` this is
+checked, by its issuer and its signature. A `serial` is for a certificate
+nobody has a file of, and cannot be checked: the review warns. The reasons
+are the ones of RFC 5280 that a certificate can be left with:
+`unspecified` (the one without `reason`), `keyCompromise`, `cACompromise`,
+`affiliationChanged`, `superseded`, `cessationOfOperation` and
+`privilegeWithdrawn`. `certificateHold` and `removeFromCRL` are not: an
+entry of an offline CA stays. `date` is when it was revoked, and not after
+the CRL; without it, it is the date of the CRL.
+
+**The addresses.** `addresses` of a signing puts the address of the CRL,
+of the certificate of the issuer and of an OCSP responder into the
+certificate. Before, only a raw extension of the certificate profile did
+it, which has to have the key identifier of the issuer in DER, before its
+key is made. `:ISSUER_ID` in an address, or `${ISSUER_ID}`, is replaced by
+the subject key identifier of the issuer, in hex, when the certificate is
+signed (`authority.CreateIssuer`). The addresses of `trustyca` are
+`http://<host>/v1/crl/:ISSUER_ID` and `http://<host>/v1/cert/:ISSUER_ID`.
+A certificate that an offline CA signs has no `ocsp`: nobody answers for
+it. They are fields of the signing and not of the CA configuration, which
+is of a CA: where its files are is decided by the deployment, and a review
+shows them in the certificate.
+
+A certificate keeps its addresses for its life. A CA that was signed
+without them has none until its certificate is signed again.
 
 ### Templates
 
@@ -394,6 +476,10 @@ On top of the lint of each file ([DESIGN.md](DESIGN.md), section 7.1):
   `*`;
 - `plain_key` is not set on the request of a CA, and a root has no such
   field;
+- an address of a signing is of `http` or `https`, and the certificate
+  profile has no extension in its place;
+- a CRL is of a CA that signs CRLs, follows an earlier CRL of it that no
+  other follows, and revokes certificates of it only;
 - the key of a request is supported by its provider as far as that is known
   without asking it (Cloud KMS has no ML-DSA for HSM keys as of 2026-11-12;
   `xpki` returns `ErrNotSupported`).
@@ -430,7 +516,8 @@ a rehearsal writes no key.
 Read from `internal/ceremony` on 2026-12-10. The rules have names
 (`plan-version`, `plan-name`, `plan-empty`, `plan-id`, `plan-output`,
 `plan-file`, `plan-provider`, `plan-request`, `plan-issuer`,
-`plan-key-label`, `plain-key`, `key-support`, `plan-bundle`); the rules of a
+`plan-key-label`, `plain-key`, `key-support`, `plan-bundle`, `plan-address`,
+`plan-crl`); the rules of a
 profile with its use are the ones of DESIGN.md, section 7.1, and their
 findings are on the line of the plan that names the profile.
 
@@ -438,7 +525,8 @@ findings are on the line of the plan that names the profile.
   with another name is an error. It is YAML. The lint takes the file or its
   directory. A plan needs `version: 1`, a `name` and, in `output.prefix`,
   nothing but letters, digits, `_`, `-` and `.`, because they are parts of
-  file names; a plan without a root, a request and a signing is an error.
+  file names; a plan without a root, a request, a signing and a CRL is an
+  error.
 - **Files.** A path that is absolute or that leaves the directory is an
   error, also for a token configuration that a crypto configuration names.
   So is a file that a symbolic link takes from another place: the files of
@@ -448,7 +536,7 @@ findings are on the line of the plan that names the profile.
   the copy has the content under the name the plan gives it.
   A PKCS#11 module and a PIN file are named by a token configuration and
   are no part of a plan. `ca_config` is required when the plan has a root
-  or a signing; a plan with requests only needs none.
+  or a signing; a plan with requests or CRLs only needs none.
 - **Providers.** `default` is the first provider of `crypto`.
   `<manufacturer>` names a provider when exactly one has it; with two, the
   model has to be written. A request needs a provider unless it has
@@ -502,6 +590,28 @@ findings are on the line of the plan that names the profile.
 - **Bundles.** A bundle has at least one certificate, and each is the
   certificate of a signing; the certificate of a root is a file of its own.
   One that is named twice is a warning.
+- **A private key in a file that is named for something else** (added
+  2026-12-31). A request, a certificate or a CRL of the plan whose file has
+  a private key as well is an error: a session copies the file into its
+  evidence.
+- **Addresses** (added 2026-12-31). A certificate profile with the raw
+  extension 2.5.29.31 or 1.3.6.1.5.5.7.1.1 is an error next to the address
+  it stands for: the library takes the extension and drops the address
+  without a word. An address has a host, no user and only
+  characters an address can have, and no variable but `${ISSUER_ID}`.
+- **CRLs** (added 2026-12-31). In `last` and `cert`, a text that an ID can
+  be is an ID, and any other, with a `.` or a `/`, is a file: the file of a
+  CRL has an extension. A file is taken only for a CA that is not in the
+  plan. The certificate of such a CA has `crl sign` and a subject key
+  identifier, the last CRL is signed by it, complete and with a number, and
+  each certificate to revoke is signed by it. Its CRL without `last` is a
+  warning: it starts at 1 again. The CRLs of a CA are one line: one of them
+  has a file or nothing in `last`, and each other one the CRL before it. A
+  certificate that is in the last CRL, or in one before it in the plan, is
+  not revoked again. A signing with a `csr` file is no issuer of a CRL: the
+  key was created elsewhere, and no session of the plan has it. The `id` of a CRL is of no signing, root
+  or bundle, since a step is found by its `id`. A `date` in the future is
+  an error.
 - **Names.** Every `san` of a request and of a signing is one the library
   parses (`csr.ParseSAN`).
 
@@ -531,7 +641,7 @@ configurations.
 
 ## 5. Rehearsal
 
-A rehearsal runs the whole plan in one go, roots, requests and signings,
+A rehearsal runs the whole plan in one go, roots, requests, signings and CRLs,
 with one `inmemcrypto` provider in place of every provider of `crypto`.
 Nothing else differs: the same profiles, the same library calls, the same
 checks. It is the only place where the key of an issuing CA and its
@@ -544,6 +654,7 @@ read-only medium or the copy that the witnesses have:
 ```text
 <output>/rehearsal/<plan name>/
   <prefix><id>.pem     the certificates, for review (no keys are written)
+  <prefix><id>.crl     the CRLs
   expect.json          what the sessions must reproduce
   plan.digest          the digest of the plan that was rehearsed
 ```
@@ -551,7 +662,9 @@ read-only medium or the copy that the witnesses have:
 `expect.json` has, per entry: subject and issuer distinguished names, key
 algorithm and size, CA flag and path length, key usages and extended key
 usages, the identifiers and criticality of the extensions, the SAN list and
-the lifetime. It has no key, serial number or date.
+the lifetime; for a CRL the CA, the number, the reasons of its entries, the
+extensions and the time to its next update. It has no key, serial number or
+date.
 
 A request session compares each real request with it (subject, key, names)
 and each root certificate, and a signing session each real certificate. A difference is a failed check:
@@ -588,7 +701,11 @@ Built in M5.5 (`internal/ceremony`, `rehearse.go`, `expect.go`):
   (and by a second new key when the CA is not self-signed, so that the
   chain has the same shape). One stand-in serves every signing of the
   certificate, whatever file has its key reference. What is rehearsed is
-  the certificate the plan makes, which is signed by it.
+  the certificate the plan makes, which is signed by it. Its last CRL and
+  the certificates a CRL revokes are signed again by the CA that stands in,
+  with the same content: the step checks their signatures, and the lint
+  checked the ones of the files. A file that is the certificate of an issuer
+  and of a certificate to revoke at once stops the rehearsal.
 - **`expect.json`** has the name and the digest of the plan and, for each
   root, request and signing, `request` (subject, key algorithm and size,
   names, extensions with their criticality) and `certificate` (subject,
@@ -598,7 +715,8 @@ Built in M5.5 (`internal/ceremony`, `rehearse.go`, `expect.go`):
   validity at the end of the issuer, and the time to it depends on the
   day of the signature, so a duration would differ from one day to the
   next. A certificate that the rehearsal did not cut and a session does
-  is not as rehearsed: it is shorter. A bundle has no entry; its
+  is not as rehearsed: it is shorter. The same holds for a CRL that ends
+  with the certificate of its CA. A bundle has no entry; its
   certificate is written for review.
 - **Replaced whole, and only a rehearsal** (M9.1, `place.go`). A new
   rehearsal writes a new folder (`rehearsal/.<plan name>-new`), moves the
@@ -610,10 +728,10 @@ Built in M5.5 (`internal/ceremony`, `rehearse.go`, `expect.go`):
   runs one operation at a time. A folder is replaced only when the caller
   says so (`RehearseOptions.Replace`) and when it has nothing but what a
   rehearsal writes: regular files, `expect.json` and `plan.digest` among
-  them, and certificates. Any other folder, a file and a link in its place
+  them, certificates and CRLs. Any other folder, a file and a link in its place
   are refused (`ErrNotRehearsal`) and never removed. The same holds for the
   two folders of an interrupted replacement before they are put back or
-  removed: certificates without `expect.json` and `plan.digest` are not of a
+  removed: certificates or CRLs without `expect.json` and `plan.digest` are not of a
   rehearsal, which writes these two first and removes them last. A file of
   the plan in any of the three folders stops the rehearsal.
 - **The plan stays as it is.** Everything is written through the output
@@ -914,6 +1032,14 @@ A signing step:
    - the certificate parses and equals `expect.json`;
    - its public key equals the public key of the request;
    - its signature verifies with the issuing certificate.
+
+   For a CRL:
+   - it parses, is complete, and its signature verifies with the certificate
+     of its CA;
+   - its number is the one after the last CRL, and its date is later;
+   - it has the entries of the last CRL as they were, and one for each
+     certificate to revoke;
+   - it equals `expect.json`.
 4. **Result.** The request or certificate as `x/print` shows it, its SHA-256,
    the key URI and the check list. The operator confirms it, which is a
    recorded decision, and the next step is reviewed.
@@ -1039,7 +1165,8 @@ When every chosen step is done:
 1. A signing session verifies the chain of every certificate up to the root
    of the plan, or the external root, with the `certutil` bundler. A request
    session reads every new key back from its provider and verifies each root
-   certificate with it.
+   certificate with it. A CRL was checked in its step, with the certificate
+   of its CA.
 2. The manifest and the report are written and the session is sealed: the
    directory becomes read-only for the program.
 3. The closing screen shows the two values the witnesses take with them:
@@ -1092,9 +1219,10 @@ Built in M5.4 (`internal/ceremony`, `engine.go`, `request.go`,
 - A signing session takes the sealed sessions of the same plan name. It
   copies to `in/` what its steps need from their `out/`: the request and
   the key reference of each signing and of each issuer, from a request
-  session only, and the certificates of the issuers up to the root and of
-  a bundle that it does not sign itself, from a request session or an
-  earlier signing session. Each file is checked against the manifest of
+  session only; the certificates of the issuers up to the root, and of a
+  bundle or a CRL, that it does not sign itself, from a request session or an
+  earlier signing session; and the last CRL, from an earlier signing session
+  only. Each file is checked against the manifest of
   its session. A key in plain of an issuer, of a plan in memory, is not
   copied: it is read where its session wrote it, once its digest is the
   one of that manifest, so that a signing session has no private key.
@@ -1254,6 +1382,12 @@ Read from `internal/evidence` on 2026-12-11.
 - **The standard streams.** They are searched for the PINs of the run at
   the seal and written to new files. What a library writes to a descriptor
   after that is not in the evidence.
+- **CRLs** (added 2026-12-31). The step of a CRL has the kind `crl`, and its
+  `step.finish` the CA as `subject`, the digest of the CRL and, in `crl`,
+  its number, its number of entries and its two dates. The report has them,
+  and the handover lists the CRLs with their files. Nothing is written
+  differently for a session without one, so the version of the evidence is
+  the same; a program from before does not verify a session with one.
 - **Private keys.** A file with a private key is refused, but for one that
   a request asks for in plain. Its `file.written` says so, and the report
   names these files before anything else.
@@ -1286,8 +1420,9 @@ Ceremony workspace check, without a provider:
    manifest;
 3. every `log.anchor` against `xpki.log`;
 4. every file against the manifest, and that no other file is present;
-5. the results: each request and certificate against its recorded digest,
-   the signature of each request, and each certificate chain up to the root;
+5. the results: each request, certificate and CRL against its recorded
+   digest, the signature of each request, each certificate chain up to the
+   root, and each CRL against its CA and the CRL before it;
 6. that the transcript is consistent with the results: every result has a
    `step.finish`, every signature an `approval` before its `step.start`,
    every key of a request session a `key.created`, and a signing session no
@@ -1341,11 +1476,21 @@ Built in M5.8 (`internal/evidence/verify.go`, `internal/ceremony/verify.go`,
   one of its `step.finish`, and a request of the same key; a request step
   its request; a signing its certificate and after it the chain of its
   issuers, each a certificate of the session or of the plan that signs
-  the one before; a bundle certificates of the session or of the plan.
+  the one before; a bundle certificates of the session or of the plan; a CRL
+  the one its `step.finish` describes.
   Such a file has PEM blocks without headers and blank lines, and before
   a certificate nothing but the comment xpki writes for it
   (`certutil.EncodeToPEM`); text after the last block, or a block that
   cannot be read, is a finding.
+- **CRLs** (added 2026-12-31). A CRL in `out/` is signed by a certificate of
+  the session or of `plan/`, whose chain is followed as the one of a
+  certificate, is complete, and has the CA its `step.finish` names. Every
+  CRL of the CA that the session took, in `in/` or `plan/`, has a lower
+  number. The last one is the one with the highest of them: the CRL has the
+  next number, or 1 without any, a later date, and every entry of the last
+  one as it was. A certificate and a CRL in `plan/` may be
+  in DER, as a CRL is published. A key is not read back for a CRL: it is
+  the one of the certificate that signs it.
 - **A request session**: each result has a `key.created` of its step with
   the same public key (or, without a digest of it, the same key); each
   request and root is of a key its step created; no file in `in/`.
@@ -1385,6 +1530,20 @@ provider each key lives in, which is what an administrator needs to fill
 `authority.issuers`. It does not write the CA configuration of the service:
 labels, AIA URLs and allowed profiles are decisions of the deployment.
 
+A CRL is handed over as its file. An admin of an org under the CA imports it
+(`trustyca ca crl import <file>`, or the console), and `trustyca` serves it
+at `/v1/crl/<key identifier of the CA>`, the address that `addresses.crl` of
+a signing gives. `trustyca` takes a CRL (its `internal/ca/upstream.go`, read
+on 2026-12-31) that is one PEM block `X509 CRL`, complete, signed by a CA
+above an issuer of the org, not past its next update, with a higher number
+than the one it has and no older date. A CRL of a ceremony is all that, when
+the CRLs of a CA are imported in their order. One CRL is not, and its review
+says so: an entry with an extension that is not its reason, an invalidity
+date for one, is kept as the last CRL has it, and `trustyca` does not import
+that. `TestRehearseCRLs` repeats
+these rules, and the CRLs of a rehearsal were given to `ImportCrl` itself on
+2026-12-31 (PLAN.md, M9.9).
+
 ## 9. Security notes
 
 - A session directory is created with mode 0700 and its files with 0600. It
@@ -1395,8 +1554,8 @@ labels, AIA URLs and allowed profiles are decisions of the deployment.
   redaction rules of [DESIGN.md](DESIGN.md) apply; in a session each of them
   is also a record.
 - The key of a root signs its own request and certificate in the step that
-  creates it, and nothing else in that session. Every other certificate is
-  signed in a signing session, where the key is selected and approved.
+  creates it, and nothing else in that session. Every other certificate, and
+  every CRL, is signed in a signing session, where the key is selected and approved.
 - A request is a file between two sessions. The signing session trusts it
   only as far as it can check: the signature of the request, its digest
   against the sealed request session, and its content against the rehearsal.

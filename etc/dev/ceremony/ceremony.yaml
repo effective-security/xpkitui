@@ -7,8 +7,8 @@
 # sessions, on two days or two machines if need be:
 #   - the request session makes the root (its key and its self-signed
 #     certificate, in one step) and the key and the request of each CA;
-#   - the signing session signs each request with the key of its issuer
-#     and writes the bundles. It creates no key.
+#   - the signing session signs each request with the key of its issuer,
+#     writes the bundles and signs the CRLs. It creates no key.
 # Each session is a folder of evidence: what was approved, what was made,
 # and a log, sealed at its end. `xpkitui ceremony verify <folder>...` checks
 # them later.
@@ -27,8 +27,8 @@ description: The root and the two issuing CAs of the development PKI
 # key is then written in plain to its file.
 crypto: crypto.yaml
 # The certificate profiles that the roots and the signings name. A plan
-# with requests and no root or signing, for a CA outside it to sign, has
-# none.
+# without a root and a signing has none: one with requests that a CA
+# outside it signs, or with CRLs only.
 ca_config: ca-config.bootstrap.yaml
 
 # How the files a session writes are named.
@@ -100,6 +100,16 @@ signings:
     # csr: the file of a request from outside the plan, whose key was made
     # elsewhere, signed in the place of a request of the plan.
     # san: replaces the subject alternative names of the request.
+    # addresses: where the certificate says that the files of its issuer
+    # are, by http or https. :ISSUER_ID in an address is replaced by the
+    # key identifier of the issuer, which is not known before its key is
+    # made.
+    # addresses.crl: the address of the CRL of the issuer, as
+    # http://<host>/v1/crl/:ISSUER_ID of trustyca.
+    # addresses.issuer: the address of the certificate of the issuer, as
+    # http://<host>/v1/cert/:ISSUER_ID.
+    # addresses.ocsp: the address that answers for the certificate. A
+    # certificate of an offline CA has none.
   - id: l2
     issuer: l1
     profile: L2_CA
@@ -114,3 +124,32 @@ bundles:
   - id: cabundle
     # The IDs of the signings whose certificates it has, in their order.
     certs: [l2, l1]
+
+# Each CRL is one step of the signing session, approved as one: the next
+# CRL of a CA, with every entry of the last one and the certificates that
+# are revoked since. A CA that is offline has no other way to publish one.
+crls:
+  # The ID of the CRL, which names its file. No signing and no bundle has it
+  # too.
+  - id: root_crl
+    # The CA: a root or a signing of the plan, or a CA that is not in the
+    # plan, as for a signing.
+    issuer: root
+    # The time to the next update: the next CRL is signed before it is over.
+    # It ends with the certificate of the CA at the latest.
+    valid: 4380h
+    # last: the last CRL of the CA, whose entries are kept and whose number
+    # is counted on: the ID of an earlier CRL of the plan, or the file of
+    # the CRL of a CA that is not in the plan. The first CRL of a CA has
+    # none.
+    # revoke: the certificates that are revoked since the last CRL, a list.
+    # Without it, the CRL only renews the last one.
+    # revoke[].cert: the ID of the signing of a certificate, or its file for
+    # a CA that is not in the plan.
+    # revoke[].serial: the serial number in the place of cert, in decimal,
+    # or in hex after 0x and between quotes.
+    # revoke[].reason: why: unspecified, keyCompromise, cACompromise,
+    # affiliationChanged, superseded, cessationOfOperation or
+    # privilegeWithdrawn.
+    # revoke[].date: when, as 2026-12-31 or 2026-12-31T10:00:00Z; the date
+    # of the CRL without it.

@@ -32,9 +32,9 @@ var ErrInput = errors.New("the sessions taken do not have what the signing sessi
 const operationBundle = "write a bundle"
 
 // SigningSession is a signing session (ceremony.md, section 2): its steps
-// sign requests with keys that exist, and write bundles. It creates no key:
-// its operation is the signature of a request, and its providers are
-// behind a guard that creates none.
+// sign requests and CRLs with keys that exist, and write bundles. It
+// creates no key: its operations are the signature of a request and of a
+// CRL, and its providers are behind a guard that creates none.
 type SigningSession struct {
 	*core
 }
@@ -197,16 +197,14 @@ type taken struct {
 // takeFiles returns the files the steps of a signing session take from the
 // input sessions: the request of a signing, the key reference of an issuer,
 // the certificates of its issuers up to the root that this session does not
-// sign itself, and the certificate of a signing in a bundle that was signed
-// before. A file the session makes itself is not taken. A request and a key
-// reference are taken from a request session only: the certificates may be
-// of a signing session too.
+// sign itself, the certificate of a signing in a bundle or in a CRL that was
+// signed before, and the last CRL. A file the session makes itself is not
+// taken. A request and a key reference are taken from a request session
+// only, and a CRL from a signing session: the certificates may be of
+// either.
 func takeFiles(p *Plan, steps []*stepState, inputs []*input) ([]taken, error) {
 	runs := func(id, kind string) bool {
 		return slices.ContainsFunc(steps, func(st *stepState) bool { return st.ID == id && st.Kind == kind })
-	}
-	isRoot := func(id string) bool {
-		return slices.ContainsFunc(p.Roots, func(r Root) bool { return r.ID == id })
 	}
 	need := make(map[string]bool)
 	want := func(name string, required bool) {
@@ -214,6 +212,26 @@ func takeFiles(p *Plan, steps []*stepState, inputs []*input) ([]taken, error) {
 	}
 	pem := func(id string) string { return p.Output.Prefix + id + ops.ExtCertificate }
 	key := func(id string) string { return p.Output.Prefix + id + ops.ExtKey }
+	// the key reference of an issuer, and the certificates of the issuers,
+	// up to the root, that this session does not sign: the chain and the
+	// check at the close need them
+	wantIssuer := func(issuer Issuer) {
+		if issuer.External() {
+			return
+		}
+		want(key(issuer.ID), true)
+		for range len(p.Signings) + 1 {
+			if issuer.External() || runs(issuer.ID, kindSigning) {
+				break
+			}
+			want(pem(issuer.ID), true)
+			at := slices.IndexFunc(p.Signings, func(s Signing) bool { return s.ID == issuer.ID })
+			if p.isRoot(issuer.ID) || at < 0 {
+				break
+			}
+			issuer = p.Signings[at].Issuer
+		}
+	}
 	for _, st := range steps {
 		switch st.Kind {
 		case kindSigning:
@@ -224,29 +242,22 @@ func takeFiles(p *Plan, steps []*stepState, inputs []*input) ([]taken, error) {
 				// handover
 				want(key(sg.ID), false)
 			}
-			if sg.Issuer.External() {
-				continue
-			}
-			want(key(sg.Issuer.ID), true)
-			// the certificates of the issuers, up to the root, that this
-			// session does not sign: the chain and the check at the close
-			// need them
-			issuer := sg.Issuer
-			for range len(p.Signings) + 1 {
-				if issuer.External() || runs(issuer.ID, kindSigning) {
-					break
-				}
-				want(pem(issuer.ID), true)
-				at := slices.IndexFunc(p.Signings, func(s Signing) bool { return s.ID == issuer.ID })
-				if isRoot(issuer.ID) || at < 0 {
-					break
-				}
-				issuer = p.Signings[at].Issuer
-			}
+			wantIssuer(sg.Issuer)
 		case kindBundle:
 			for _, id := range p.Bundles[st.entry.index].Certs {
 				if !runs(id, kindSigning) {
 					want(pem(id), true)
+				}
+			}
+		case kindCRL:
+			c := p.CRLs[st.entry.index]
+			wantIssuer(c.Issuer)
+			if isEntryID(c.Last) && !runs(c.Last, kindCRL) {
+				want(p.Output.Prefix+c.Last+ops.ExtCRL, true)
+			}
+			for _, rev := range c.Revoke {
+				if isEntryID(rev.Cert) && !runs(rev.Cert, kindSigning) {
+					want(pem(rev.Cert), true)
 				}
 			}
 		}
@@ -254,10 +265,16 @@ func takeFiles(p *Plan, steps []*stepState, inputs []*input) ([]taken, error) {
 
 	var list []taken
 	for _, name := range slices.Sorted(maps.Keys(need)) {
+		// the type of session a file is taken from; a certificate from
+		// either
+		from := evidence.SessionRequest
+		if strings.HasSuffix(name, ops.ExtCRL) {
+			from = evidence.SessionSigning
+		}
 		certificate := strings.HasSuffix(name, ops.ExtCertificate)
 		var found []*input
 		for _, in := range inputs {
-			if !certificate && in.manifest.Type != evidence.SessionRequest {
+			if !certificate && in.manifest.Type != from {
 				continue
 			}
 			if _, ok := in.files[path.Join(evidence.OutFolder, name)]; ok {
@@ -345,8 +362,8 @@ func hexDigest(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Review returns what the next step does: the signature of a request,
-// for the operator to approve, or a bundle.
+// Review returns what the next step does: the signature of a request or of
+// a CRL, for the operator to approve, or a bundle.
 func (s *SigningSession) Review(ctx context.Context) (*Review, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -358,9 +375,12 @@ func (s *SigningSession) Review(ctx context.Context) (*Review, error) {
 		Step: st.Step,
 		seq:  seq,
 	}
-	if st.Kind == kindBundle {
+	switch st.Kind {
+	case kindBundle:
 		review.Bundle, err = s.reviewBundle(st)
-	} else {
+	case kindCRL:
+		review.CRL, err = s.reviewCRL(ctx, st)
+	default:
 		review.Sign, err = s.reviewSigning(ctx, st)
 	}
 	if err != nil {
@@ -374,6 +394,9 @@ func (s *SigningSession) reviewSigning(ctx context.Context, st *stepState) (*ops
 	req := &ops.SignCSRRequest{
 		Profile: sg.Profile,
 		SAN:     sg.SAN,
+		AiaURL:  sg.Addresses.Issuer,
+		OcspURL: sg.Addresses.OCSP,
+		CrlURL:  sg.Addresses.CRL,
 		Output:  s.output(evidence.OutFolder, st.ID),
 		Force:   st.Attempts > 0,
 	}
@@ -404,13 +427,22 @@ func (s *SigningSession) reviewSigning(ctx context.Context, st *stepState) (*ops
 	if err != nil {
 		return nil, err
 	}
-	// the run signs with the file as the review read it
-	for _, plain := range s.plainKeys {
-		if digest, ok := review.Request.Inputs[plain.path]; ok && digest != plain.digest {
-			return nil, errors.Wrapf(ErrInput, "%s is not the file the manifest of its session has", plain.path)
-		}
+	if err := s.samePlainKeys(review.Request.Inputs); err != nil {
+		return nil, err
 	}
 	return review, nil
+}
+
+// samePlainKeys checks that a key in plain a review read, by the digests of
+// its files, is the file the manifest of its session has: the run signs
+// with the file as the review read it.
+func (s *SigningSession) samePlainKeys(inputs map[string]string) error {
+	for _, plain := range s.plainKeys {
+		if digest, ok := inputs[plain.path]; ok && digest != plain.digest {
+			return errors.Wrapf(ErrInput, "%s is not the file the manifest of its session has", plain.path)
+		}
+	}
+	return nil
 }
 
 // checkPlainKey checks that a key in plain of an issuer, which the session
@@ -535,6 +567,8 @@ func (s *SigningSession) Run(ctx context.Context, review *Review, a ops.Approval
 	switch {
 	case st.Kind == kindSigning && review.Sign != nil:
 		return s.runSigning(ctx, st, review, a)
+	case st.Kind == kindCRL && review.CRL != nil:
+		return s.runCRL(ctx, st, review, a)
 	case st.Kind == kindBundle && review.Bundle != nil:
 		return s.runBundle(st, review.Bundle)
 	}
@@ -543,14 +577,7 @@ func (s *SigningSession) Run(ctx context.Context, review *Review, a ops.Approval
 
 func (s *SigningSession) runSigning(ctx context.Context, st *stepState, review *Review, a ops.Approval) (*Result, error) {
 	rev := review.Sign
-	key := evidence.Key{
-		KeyID: rev.Key.ID,
-		Label: rev.Key.Label,
-	}
-	if !rev.Key.Plain {
-		key.Provider = providerName(rev.Key.Provider)
-	}
-	if err := s.approve(st, review, key, a); err != nil {
+	if err := s.approve(st, review, signingKey(rev.Key), a); err != nil {
 		return nil, err
 	}
 	res := &Result{}
@@ -578,6 +605,18 @@ func (s *SigningSession) runSigning(ctx context.Context, st *stepState, review *
 		return res, s.fail(st, res, err)
 	}
 	return res, nil
+}
+
+// signingKey is the key of an issuer as an approval records it.
+func signingKey(issuer ops.IssuerKey) evidence.Key {
+	key := evidence.Key{
+		KeyID: issuer.ID,
+		Label: issuer.Label,
+	}
+	if !issuer.Plain {
+		key.Provider = providerName(issuer.Provider)
+	}
+	return key
 }
 
 // signingChecks are the checks of a certificate a signing made.

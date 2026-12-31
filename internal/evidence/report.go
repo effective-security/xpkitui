@@ -211,6 +211,11 @@ func (s *Session) reportStep(t *text, st StepResult) {
 		if !f.NotAfter.IsZero() {
 			t.line("- Valid: %s to %s", quote(when(f.NotBefore)), quote(when(f.NotAfter)))
 		}
+		if f.CRL != nil {
+			t.item("CRL number", f.CRL.Number)
+			t.line("- Certificates revoked: %d", f.CRL.Entries)
+			t.line("- Date: %s, next update by %s", quote(when(f.CRL.ThisUpdate)), quote(when(f.CRL.NextUpdate)))
+		}
 		t.item("SHA-256", f.SHA256)
 		t.item("Key", f.Key.URI)
 		t.item("Key label", f.Key.Label)
@@ -321,6 +326,7 @@ func (s *Session) handOver() error {
 		t.item("Key", f.Key.URI)
 		t.item("Provider of the key", f.Key.Provider)
 	}
+	s.handOverCRLs(t)
 	for _, list := range []struct{ heading, folder string }{
 		{"Results", OutFolder},
 		{"From other sessions", InFolder},
@@ -336,4 +342,38 @@ func (s *Session) handOver() error {
 		}
 	}
 	return s.writeFile("", HandoverFile, t.Bytes())
+}
+
+// handOverCRLs lists the CRLs of the session, for the service that publishes
+// them; nothing without one.
+func (s *Session) handOverCRLs(t *text) {
+	first := true
+	for _, step := range s.opts.Steps {
+		f, ok := s.finished(step)
+		if !ok || f.CRL == nil {
+			continue
+		}
+		if first {
+			t.line("")
+			t.line("## CRLs")
+			t.line("")
+			t.line("Each is the whole list of its CA. Import the CRLs of a CA in the order of")
+			t.line("their numbers (trustyca ca crl import), and sign the next one before the")
+			t.line("next update.")
+			first = false
+		}
+		t.line("")
+		t.line("### %s", quote(step))
+		t.line("")
+		t.item("CA", f.Subject)
+		for _, r := range s.records {
+			if w, ok := r.data.(fileWritten); ok && r.step == step {
+				t.item("File", w.Path)
+			}
+		}
+		t.item("Number", f.CRL.Number)
+		t.line("- Certificates revoked: %d", f.CRL.Entries)
+		t.item("Date", when(f.CRL.ThisUpdate))
+		t.item("Next update by", when(f.CRL.NextUpdate))
+	}
 }

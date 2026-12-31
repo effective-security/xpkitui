@@ -29,6 +29,8 @@ const (
 	roleCAKey      = "the key of the CA"
 	roleRequest    = "the certificate request"
 	roleChain      = "a certificate of the chain"
+	roleLastCRL    = "the last CRL of the CA"
+	roleRevoked    = "a certificate that is revoked"
 )
 
 // source is a file an operation reads, and what the file is.

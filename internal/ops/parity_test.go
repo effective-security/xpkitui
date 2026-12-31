@@ -31,6 +31,8 @@ type hsmTool struct {
 	cli.Cli
 	Hsm cli.HsmCmd `cmd:"" help:"HSM commands"`
 	Csr cli.CsrCmd `cmd:"" help:"Csr commands"`
+
+	Softhsm cli.SoftHSMCmd `cmd:"" help:"SoftHSM commands"`
 }
 
 // xpkiTool is the command line of xpki-tool: the struct of its main
@@ -204,17 +206,18 @@ func compare(app *kong.Application, table []Mapping, commands map[string][]strin
 }
 
 // Every command, flag and argument of hsm-tool has a place in the
-// operations, and no command is pending.
+// operations, but for the one that installs a token for development.
 func TestHSMToolParity(t *testing.T) {
 	t.Parallel()
 	app := model(t, &hsmTool{})
 	assert.Empty(t, compare(app, HSMTool, HSMToolCommands, Pending))
-	assert.Empty(t, Pending, "every command of hsm-tool has its operation")
+	assert.Equal(t, []string{"softhsm install"}, Pending, "every other command of hsm-tool has its operation")
 
 	flags, leaves := surface(app)
 	assert.ElementsMatch(t, []string{
 		"hsm key list", "hsm key info", "hsm key generate", "hsm key remove",
 		"csr create", "csr gen-cert", "csr sign",
+		"softhsm install",
 	}, leaves)
 	assert.Contains(t, flags[""], "--cfg")
 	assert.Contains(t, flags["hsm key info"], "<id>")
@@ -308,11 +311,11 @@ func TestParityFindsADifference(t *testing.T) {
 		`entry "hsm key remove" --token: the tool has no such flag`,
 		`entry "hsm key remove" <id>: the tool has no such flag`,
 		`operation of "hsm key remove": not a command of the tool`,
-	}, compare(model(t, &updatedTool{}), HSMTool, HSMToolCommands, Pending))
+	}, compare(model(t, &updatedTool{}), HSMTool, HSMToolCommands, nil))
 
 	// a command that is pending has no operation and no entry
 	app := model(t, &hsmTool{})
-	pending := []string{"csr gen-cert", "csr revoke"}
+	pending := []string{"csr gen-cert", "csr revoke", "softhsm install"}
 	table := slices.DeleteFunc(slices.Clone(HSMTool), func(m Mapping) bool {
 		return m.Command == "csr gen-cert"
 	})

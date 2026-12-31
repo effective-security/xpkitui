@@ -5,7 +5,8 @@
  runs the plan in two sessions, on two days or two machines if need be:
  - the request session makes the root (its key and its self-signed certificate, in one step) and the key and the
    request of each CA;
- - the signing session signs each request with the key of its issuer and writes the bundles. It creates no key.
+ - the signing session signs each request with the key of its issuer, writes the bundles and signs the CRLs. It creates
+   no key.
  Each session is a folder of evidence: what was approved, what was made, and a log, sealed at its end. `xpkitui
  ceremony verify <folder>...` checks them later.
 
@@ -20,8 +21,8 @@
      configuration of one token. "inmem" is the provider that keeps its keys in memory, for a test: each key is then
      written in plain to its file.
  ca_config  ca-config.bootstrap.yaml
-     The certificate profiles that the roots and the signings name. A plan with requests and no root or signing, for a
-     CA outside it to sign, has none.
+     The certificate profiles that the roots and the signings name. A plan without a root and a signing has none: one
+     with requests that a CA outside it signs, or with CRLs only.
  output
      How the files a session writes are named.
  output.prefix  dev_
@@ -37,4 +38,3 @@
  roots[].id  root
      The ID of the entry, which names its files and is the issuer of the signings it signs: letters, digits, _ and -.
  roots[].provider  default
-     Where the key is created: "default", the manufacturer of a provider of the crypto configuration (AWSKMS), or the

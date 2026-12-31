@@ -23,8 +23,8 @@ const ApprovalWord = "approve"
 var ErrNotApproved = errors.New("the signature is not approved")
 
 // Signing is the request of an operation in which a key of a provider
-// signs: CreateCSRRequest, CreateRootRequest and SignCSRRequest. Only a
-// request of this package is one.
+// signs: CreateCSRRequest, CreateRootRequest, SignCSRRequest and
+// SignCRLRequest. Only a request of this package is one.
 type Signing interface {
 	// Operation names the operation, for the operator and for the record
 	// of an approval: "create a certificate request".

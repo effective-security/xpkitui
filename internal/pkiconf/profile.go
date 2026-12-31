@@ -686,10 +686,10 @@ func ParseCAConfig(name string, data []byte) (cfg *authority.Config, err error) 
 	return cfg, err
 }
 
-// keyUsageOf returns the key usages of the certificates of a profile: its
+// KeyUsageOf returns the key usages of the certificates of a profile: its
 // usages, or the key usage extension it sets, which the library takes in
 // their place.
-func keyUsageOf(profile *authority.CertProfile) x509.KeyUsage {
+func KeyUsageOf(profile *authority.CertProfile) x509.KeyUsage {
 	ku, _, _ := profile.Usages()
 	ext := profile.FindExtension(oid.ExtensionKeyUsage)
 	if ext == nil {
@@ -763,7 +763,7 @@ func profileRules(doc *document, cfg *authority.Config, name string, profile *au
 	}
 
 	// an ML-DSA key, when the profile takes no other or takes it too
-	if forbidden := keyUsageOf(profile) & mldsaForbidden; forbidden != 0 && len(profile.AllowedKeyAlgorithms) > 0 && allowsKey(profile, csr.AlgoMLDSA) {
+	if forbidden := KeyUsageOf(profile) & mldsaForbidden; forbidden != 0 && len(profile.AllowedKeyAlgorithms) > 0 && allowsKey(profile, csr.AlgoMLDSA) {
 		usages := strings.Join(oid.KeyUsages(forbidden), ", ")
 		only := !slices.ContainsFunc(profile.AllowedKeyAlgorithms, func(n string) bool { return allowedName(n) != allowedMLDSA })
 		if only {
@@ -778,7 +778,7 @@ func profileRules(doc *document, cfg *authority.Config, name string, profile *au
 	}
 
 	// the certificate of a CA that cannot sign one
-	if profile.CAConstraint.IsCA && keyUsageOf(profile)&x509.KeyUsageCertSign == 0 {
+	if profile.CAConstraint.IsCA && KeyUsageOf(profile)&x509.KeyUsageCertSign == 0 {
 		findings = append(findings, doc.finding(Warning, RuleCAProfile, usagesAt,
 			fmt.Sprintf("profile %q makes the certificate of a CA without the usage %q: it signs no certificate", name, usageCertSign),
 			fmt.Sprintf("add %q to usages", usageCertSign)))
@@ -937,7 +937,7 @@ func (r *CAConfigReport) Pair(p Pairing, now time.Time) Findings {
 			findings = append(findings, finding(Error, RuleCAProfile,
 				fmt.Sprintf("profile %q is used for %s and has no ca_constraint.is_ca: its certificate is not of a CA", p.Profile, p.Use),
 				"set ca_constraint.is_ca to true, or use the profile of a CA"))
-		case keyUsageOf(profile)&x509.KeyUsageCertSign == 0:
+		case KeyUsageOf(profile)&x509.KeyUsageCertSign == 0:
 			findings = append(findings, finding(Error, RuleCAProfile,
 				fmt.Sprintf("profile %q is used for %s and lacks the usage %q: its certificate signs no certificate", p.Profile, p.Use, usageCertSign),
 				fmt.Sprintf("add %q to usages", usageCertSign)))
@@ -951,7 +951,7 @@ func (r *CAConfigReport) Pair(p Pairing, now time.Time) Findings {
 					p.Profile, normalizeAlgo(p.KeyAlgo), quoteList(profile.AllowedKeyAlgorithms)),
 				"use a key the profile allows, or another profile"))
 		}
-		if forbidden := keyUsageOf(profile) & mldsaForbidden; forbidden != 0 && normalizeAlgo(p.KeyAlgo) == csr.AlgoMLDSA {
+		if forbidden := KeyUsageOf(profile) & mldsaForbidden; forbidden != 0 && normalizeAlgo(p.KeyAlgo) == csr.AlgoMLDSA {
 			findings = append(findings, finding(Error, RuleMLDSAUsage,
 				fmt.Sprintf("profile %q gives an ML-DSA key a key usage it cannot have: %s", p.Profile,
 					strings.Join(oid.KeyUsages(forbidden), ", ")),

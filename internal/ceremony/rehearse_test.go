@@ -394,7 +394,7 @@ func TestRehearseRefused(t *testing.T) {
 	_, err = p.Provider(e.report.Providers[0].Ref)
 	require.ErrorContains(t, err, "no provider")
 	p = newRehearsalProviders(e.report.Providers)
-	_, _, err = p.standIn(e.ctx, []byte("not a certificate"), nil)
+	_, err = p.standIn(e.ctx, []byte("not a certificate"), nil)
 	require.Error(t, err)
 }
 
@@ -448,18 +448,18 @@ func TestStandInMLDSA(t *testing.T) {
 	ref := "pkcs11:manufacturer=" + e.report.Providers[0].Ref.Manufacturer + ";model=" + e.report.Providers[0].Ref.Model +
 		";serial=0001;id=outside;type=private"
 
-	standIn, key, err := p.standIn(e.ctx, certPEM, []byte(ref))
+	standIn, err := p.standIn(e.ctx, certPEM, []byte(ref))
 	require.NoError(t, err)
-	crt := cert(t, writeTemp(t, standIn))[0]
+	crt := cert(t, writeTemp(t, standIn.cert))[0]
 	require.NoError(t, crt.CheckSignatureFrom(crt))
 	assert.Equal(t, KeyShape{Algorithm: certutil.KeyTypeMLDSA, Size: cryptoprov.MLDSA65}, keyShape(crt.PublicKey))
 	assert.Equal(t, "CN=Outside Root", certutil.NameToString(&crt.Subject))
-	assert.Contains(t, string(key), "serial="+rehearsalSerial)
+	assert.Contains(t, string(standIn.key), "serial="+rehearsalSerial)
 	assert.NotEqual(t, der, crt.Raw)
 
-	_, _, err = p.standIn(e.ctx, certPEM, []byte("pkcs11:manufacturer=Other;serial=1;id=1;type=private"))
+	_, err = p.standIn(e.ctx, certPEM, []byte("pkcs11:manufacturer=Other;serial=1;id=1;type=private"))
 	require.ErrorContains(t, err, "no provider")
-	_, _, err = p.standIn(e.ctx, certPEM, []byte("not a reference"))
+	_, err = p.standIn(e.ctx, certPEM, []byte("not a reference"))
 	require.ErrorContains(t, err, "cannot be used")
 }
 
@@ -628,9 +628,9 @@ func TestStandInKeepsExtensions(t *testing.T) {
 	require.NoError(t, err)
 	ref := "pkcs11:manufacturer=" + e.report.Providers[0].Ref.Manufacturer + ";model=" + e.report.Providers[0].Ref.Model +
 		";serial=0001;id=outside;type=private"
-	standIn, _, err := p.standIn(e.ctx, pem.EncodeToMemory(&pem.Block{Type: pemCertificate, Bytes: der}), []byte(ref))
+	standIn, err := p.standIn(e.ctx, pem.EncodeToMemory(&pem.Block{Type: pemCertificate, Bytes: der}), []byte(ref))
 	require.NoError(t, err)
-	crt := cert(t, writeTemp(t, standIn))[0]
+	crt := cert(t, writeTemp(t, standIn.cert))[0]
 	assert.Equal(t, []string{".allowed.test"}, crt.PermittedDNSDomains)
 	assert.True(t, crt.MaxPathLenZero)
 	assert.Equal(t, x509.KeyUsageCertSign, crt.KeyUsage)

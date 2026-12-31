@@ -2,6 +2,7 @@ package ceremony
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/cockroachdb/errors"
 	"go.yaml.in/yaml/v3"
@@ -55,6 +56,8 @@ type Plan struct {
 	// Bundles are files with several certificates, written by a signing
 	// session.
 	Bundles []Bundle `yaml:"bundles"`
+	// CRLs are made in a signing session: the next CRL of a CA each.
+	CRLs []CRL `yaml:"crls"`
 }
 
 // Output says how the files of the results are named.
@@ -130,6 +133,79 @@ type Signing struct {
 	// Chain adds the certificates of the issuers, without the root, to
 	// the file of the certificate.
 	Chain bool `yaml:"chain"`
+	// Addresses are the addresses the certificate gets.
+	Addresses Addresses `yaml:"addresses"`
+}
+
+// Addresses are where a certificate says that the files of its issuer are.
+// IssuerIDMark in one is the key identifier of the issuer, which is not
+// known before its key is made.
+type Addresses struct {
+	// CRL is the address of the CRL of the issuer.
+	CRL string `yaml:"crl"`
+	// Issuer is the address of the certificate of the issuer.
+	Issuer string `yaml:"issuer"`
+	// OCSP is the address that answers for the certificate. A CA that is
+	// offline has none.
+	OCSP string `yaml:"ocsp"`
+}
+
+// IssuerIDMark stands for the subject key identifier of the issuer, in hex,
+// in an address: the library replaces it (authority.CreateIssuer).
+const IssuerIDMark = ":ISSUER_ID"
+
+// CRL is the next CRL of a CA, made in a signing session: every entry of
+// the last one, and the certificates that are revoked since.
+type CRL struct {
+	// ID names the entry and its file.
+	ID string `yaml:"id"`
+	// Issuer is the CA whose CRL it is, as in Signing.
+	Issuer Issuer `yaml:"issuer"`
+	// Last is the last CRL of the CA: the ID of an earlier CRL of the
+	// plan, or a file when the CA is not in the plan. It is empty for the
+	// first CRL of a CA.
+	Last string `yaml:"last"`
+	// Valid is the time to the next update, as "4380h".
+	Valid string `yaml:"valid"`
+	// Revoke are the certificates that are revoked since the last CRL.
+	Revoke []Revoked `yaml:"revoke"`
+}
+
+// Revoked is a certificate a CRL revokes, named by Cert or by Serial.
+type Revoked struct {
+	// Cert is the ID of a signing of the plan, or the file of a
+	// certificate when the CA is not in the plan.
+	Cert string `yaml:"cert"`
+	// Serial is the serial number: decimal, or hex after 0x.
+	Serial string `yaml:"serial"`
+	// Reason is why (ops.RevocationReasons); empty is unspecified.
+	Reason string `yaml:"reason"`
+	// Date is when, "2026-12-31" or "2026-12-31T10:00:00Z"; empty is the
+	// date of the CRL.
+	Date string `yaml:"date"`
+}
+
+// isEntryID reports what names an entry of the plan, in a field that takes
+// an ID or a file: a text an ID can be. The name of a file has an extension
+// or a folder, which no ID has.
+func isEntryID(name string) bool {
+	return idPattern.MatchString(name)
+}
+
+// isRoot reports the ID of a root of the plan.
+func (p *Plan) isRoot(id string) bool {
+	return slices.ContainsFunc(p.Roots, func(r Root) bool { return r.ID == id })
+}
+
+// issuerOf returns who signs what an entry makes: a signing or a CRL.
+func (p *Plan) issuerOf(e entry) (Issuer, bool) {
+	switch e.kind {
+	case kindSigning:
+		return p.Signings[e.index].Issuer, true
+	case kindCRL:
+		return p.CRLs[e.index].Issuer, true
+	}
+	return Issuer{}, false
 }
 
 // Bundle is a file with the certificates of several signings, one after
@@ -222,11 +298,13 @@ const (
 	kindRequest = evidence.KindRequest
 	kindSigning = evidence.KindSigning
 	kindBundle  = evidence.KindBundle
+	kindCRL     = evidence.KindCRL
 
 	listRoots    = "roots"
 	listRequests = "requests"
 	listSignings = "signings"
 	listBundles  = "bundles"
+	listCRLs     = "crls"
 )
 
 // entry is one entry of a plan: where it is and what it is called.
@@ -240,16 +318,20 @@ type entry struct {
 // String names the entry in a message: by its ID, or by its place when it
 // has none.
 func (e entry) String() string {
-	if e.id == "" {
-		return fmt.Sprintf("%s %d", e.kind, e.index+1)
+	kind := e.kind
+	if kind == kindCRL {
+		kind = "CRL"
 	}
-	return fmt.Sprintf("%s %q", e.kind, e.id)
+	if e.id == "" {
+		return fmt.Sprintf("%s %d", kind, e.index+1)
+	}
+	return fmt.Sprintf("%s %q", kind, e.id)
 }
 
 // entries returns the entries of the plan in the order of the file: the
-// roots, the requests, the signings, the bundles.
+// roots, the requests, the signings, the bundles, the CRLs.
 func (p *Plan) entries() []entry {
-	list := make([]entry, 0, len(p.Roots)+len(p.Requests)+len(p.Signings)+len(p.Bundles))
+	list := make([]entry, 0, len(p.Roots)+len(p.Requests)+len(p.Signings)+len(p.Bundles)+len(p.CRLs))
 	for i, r := range p.Roots {
 		list = append(list, entry{
 			kind:  kindRoot,
@@ -280,6 +362,14 @@ func (p *Plan) entries() []entry {
 			list:  listBundles,
 			index: i,
 			id:    b.ID,
+		})
+	}
+	for i, c := range p.CRLs {
+		list = append(list, entry{
+			kind:  kindCRL,
+			list:  listCRLs,
+			index: i,
+			id:    c.ID,
 		})
 	}
 	return list

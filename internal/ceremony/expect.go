@@ -18,6 +18,7 @@ import (
 	"github.com/effective-security/xpki/v2/oid"
 
 	"github.com/effective-security/xpkitui/internal/evidence"
+	"github.com/effective-security/xpkitui/internal/ops"
 	"github.com/effective-security/xpkitui/internal/pkiconf"
 )
 
@@ -44,9 +45,9 @@ const (
 )
 
 // Expect is what a rehearsal made, which the sessions of the plan must
-// make again (ExpectFile): for each root, request and signing of the plan,
-// its request and its certificate without a key, a serial number or a
-// date.
+// make again (ExpectFile): for each root, request, signing and CRL of the
+// plan, its request, its certificate or its CRL without a key, a serial
+// number or a date.
 type Expect struct {
 	// Version is ExpectVersion.
 	Version int `json:"version"`
@@ -54,13 +55,14 @@ type Expect struct {
 	// what was rehearsed.
 	Plan       string `json:"plan"`
 	PlanDigest string `json:"plan_digest"`
-	// Entries are the roots, the requests and the signings, in the order
-	// of the plan.
+	// Entries are the roots, the requests, the signings and the CRLs, in
+	// the order of the plan.
 	Entries []Expectation `json:"entries"`
 }
 
 // Expectation is what the rehearsal made of an entry of the plan: the
-// request of a root or a request, the certificate of a root or a signing.
+// request of a root or a request, the certificate of a root or a signing,
+// the CRL of a CRL.
 type Expectation struct {
 	// ID and Kind are the ID and the kind of the entry.
 	ID   string `json:"id"`
@@ -68,6 +70,7 @@ type Expectation struct {
 	// Request and Certificate are what the entry made.
 	Request     *RequestShape `json:"request,omitempty"`
 	Certificate *CertShape    `json:"certificate,omitempty"`
+	CRL         *CRLShape     `json:"crl,omitempty"`
 }
 
 // KeyShape is the kind of a key: its algorithm and size.
@@ -109,6 +112,36 @@ type CertShape struct {
 	Names       []string         `json:"names,omitempty"`
 	Extensions  []ExtensionShape `json:"extensions,omitempty"`
 	Lifetime    string           `json:"lifetime"`
+}
+
+// CRLShape is a CRL without its serial numbers and its dates. Lifetime is
+// the time to its next update, or LifetimeOfIssuer for a CRL that ends with
+// the certificate of its CA.
+type CRLShape struct {
+	Issuer string `json:"issuer"`
+	Number string `json:"number"`
+	// Revoked has the reason of each entry, in the order of the CRL.
+	Revoked    []string         `json:"revoked,omitempty"`
+	Extensions []ExtensionShape `json:"extensions,omitempty"`
+	Lifetime   string           `json:"lifetime"`
+}
+
+// crlShape describes a CRL, and ca the certificate of its CA.
+func crlShape(list *x509.RevocationList, ca *x509.Certificate) *CRLShape {
+	info := ops.SummarizeCRL(list)
+	shape := &CRLShape{
+		Issuer:     info.Issuer,
+		Number:     info.Number,
+		Extensions: extensionShapes(list.Extensions),
+		Lifetime:   list.NextUpdate.Sub(list.ThisUpdate).String(),
+	}
+	if !list.NextUpdate.Before(ca.NotAfter) {
+		shape.Lifetime = LifetimeOfIssuer
+	}
+	for _, entry := range info.Entries {
+		shape.Revoked = append(shape.Revoked, entry.Reason)
+	}
+	return shape
 }
 
 // keyShape describes a public key.
@@ -232,7 +265,7 @@ func changes(want, got any, before, after string) []string {
 }
 
 // parseExpect reads ExpectFile and checks that it is the rehearsal of the
-// plan of a report, with an entry for each root, request and signing.
+// plan of a report, with an entry for each root, request, signing and CRL.
 func parseExpect(data []byte, r *Report) (*Expect, error) {
 	if r == nil || r.Plan == nil || r.Digest == "" {
 		return nil, errors.Wrap(ErrPlanBlocked, "the plan was not read")
@@ -256,8 +289,9 @@ func parseExpect(data []byte, r *Report) (*Expect, error) {
 		switch {
 		case want == nil:
 			return nil, errors.Wrapf(ErrNotRehearsed, "the rehearsal has no %s %q", en.kind, en.id)
-		case en.kind != KindSigning && want.Request == nil,
-			en.kind != KindRequest && want.Certificate == nil:
+		case (en.kind == KindRoot || en.kind == KindRequest) && want.Request == nil,
+			(en.kind == KindRoot || en.kind == KindSigning) && want.Certificate == nil,
+			en.kind == KindCRL && want.CRL == nil:
 			return nil, errors.Wrapf(ErrNotRehearsed, "the rehearsal of %s %q is not whole", en.kind, en.id)
 		}
 	}
@@ -330,11 +364,38 @@ func (c *core) rehearsalCheck(st *stepState, requestFile, certFile, issuerFile s
 			diff = append(diff, "certificate "+d)
 		}
 	}
+	return []evidence.Check{asRehearsed(diff)}
+}
+
+// asRehearsed is the check of a result with what differs from the
+// rehearsal.
+func asRehearsed(diff []string) evidence.Check {
 	var err error
 	if len(diff) > 0 {
 		err = errors.Newf("not as rehearsed: %s", strings.Join(diff, "; "))
 	}
-	return []evidence.Check{passed(checkRehearsal, err, "as rehearsed")}
+	return passed(checkRehearsal, err, "as rehearsed")
+}
+
+// crlRehearsalCheck is rehearsalCheck of a CRL, with the certificate of its
+// CA.
+func (c *core) crlRehearsalCheck(st *stepState, list *x509.RevocationList, caFile string) []evidence.Check {
+	if c.expect == nil {
+		return nil
+	}
+	want := expected(c.expect, st.ID, st.Kind)
+	if want == nil {
+		return []evidence.Check{passed(checkRehearsal, errors.Errorf("the rehearsal has no %s %q", st.Kind, st.ID), "")}
+	}
+	ca, _, err := readCert(caFile)
+	if err != nil {
+		return []evidence.Check{passed(checkRehearsal, err, "")}
+	}
+	var diff []string
+	for _, d := range differences(want.CRL, crlShape(list, ca)) {
+		diff = append(diff, "CRL "+d)
+	}
+	return []evidence.Check{asRehearsed(diff)}
 }
 
 // ReadRehearsal returns ExpectFile of the rehearsal of the plan of a

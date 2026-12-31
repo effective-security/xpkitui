@@ -347,7 +347,7 @@ func (m Model) checkLines(width int) []string {
 		if m.passed() && more && i == next {
 			mark = " > "
 		}
-		lines = append(lines, mark+kit.SanitizeLine(fmt.Sprintf("%-8s %-10s %s", st.Kind, st.ID, st.State)))
+		lines = append(lines, mark+kit.SanitizeLine(fmt.Sprintf("%-8s %-10s %s", kindName(st.Kind), st.ID, st.State)))
 	}
 	if s.resumed != nil {
 		lines = append(lines, m.resumedLines(s.resumed, width)...)

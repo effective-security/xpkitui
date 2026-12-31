@@ -817,7 +817,7 @@ func notifyUnlessShown(err error, shown bool) tea.Cmd {
 // sessionText says what each type of session does.
 var sessionText = map[evidence.SessionType]string{
 	evidence.SessionRequest: "request: makes the keys, their requests, and the roots",
-	evidence.SessionSigning: "signing: signs the requests, and makes the bundles",
+	evidence.SessionSigning: "signing: signs the requests and the CRLs, and makes the bundles",
 }
 
 // setupLines are the lines of the start of a session, and the line of the
@@ -854,7 +854,7 @@ func (m Model) setupLines(width int) (lines []string, at int) {
 		if s.skipped[r.id] {
 			mark = "no"
 		}
-		table.Rows = append(table.Rows, []string{mark, r.kind, r.id, r.where})
+		table.Rows = append(table.Rows, []string{mark, kindName(r.kind), r.id, r.where})
 	}
 	if s.cursor < len(entries) {
 		table.Cursor = s.cursor

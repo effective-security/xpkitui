@@ -147,7 +147,7 @@ func filesOf(root *os.Root, dir string) ([]string, error) {
 	names := make([]string, 0, len(list))
 	for _, f := range list {
 		name := f.Name()
-		if !f.Type().IsRegular() || (name != ExpectFile && name != DigestFile && !isCertificate(name)) {
+		if !f.Type().IsRegular() || (name != ExpectFile && name != DigestFile && !isResult(name)) {
 			return nil, errors.Wrapf(ErrNotRehearsal, "%s has %q, which no rehearsal writes", shown, name)
 		}
 		names = append(names, name)
@@ -163,7 +163,7 @@ func marked(names []string) bool {
 
 // leftIn returns the names of the files in a folder that an interrupted
 // replacement left. It may have less than a rehearsal has, but no
-// certificate without the files that mark it: they are written first
+// certificate or CRL without the files that mark it: they are written first
 // (write) and removed last (removeFiles). Any other folder is
 // ErrNotRehearsal.
 func leftIn(root *os.Root, dir string) ([]string, error) {
@@ -171,15 +171,17 @@ func leftIn(root *os.Root, dir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !marked(names) && slices.ContainsFunc(names, isCertificate) {
-		return nil, errors.Wrapf(ErrNotRehearsal, "%s has certificates, and no %s and %s",
+	if !marked(names) && slices.ContainsFunc(names, isResult) {
+		return nil, errors.Wrapf(ErrNotRehearsal, "%s has certificates or CRLs, and no %s and %s",
 			filepath.Join(root.Name(), filepath.FromSlash(dir)), ExpectFile, DigestFile)
 	}
 	return names, nil
 }
 
-// isCertificate reports the name of a certificate of a rehearsal.
-func isCertificate(name string) bool { return strings.HasSuffix(name, ops.ExtCertificate) }
+// isResult reports the name of a certificate or a CRL of a rehearsal.
+func isResult(name string) bool {
+	return strings.HasSuffix(name, ops.ExtCertificate) || strings.HasSuffix(name, ops.ExtCRL)
+}
 
 // readExpect reads ExpectFile in a folder, of any plan.
 func readExpect(root *os.Root, dir string) (*Expect, error) {
@@ -191,8 +193,8 @@ func readExpect(root *os.Root, dir string) (*Expect, error) {
 }
 
 // removeFiles removes a folder of a rehearsal, and nothing that a rehearsal
-// does not write. The certificates go first: when it is interrupted, what is
-// left is still known as one of a rehearsal (leftIn).
+// does not write. The certificates and the CRLs go first: when it is
+// interrupted, what is left is still known as one of a rehearsal (leftIn).
 func removeFiles(root *os.Root, dir string) error {
 	names, err := leftIn(root, dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -202,7 +204,7 @@ func removeFiles(root *os.Root, dir string) error {
 		return err
 	}
 	slices.SortStableFunc(names, func(a, b string) int {
-		switch ca, cb := isCertificate(a), isCertificate(b); {
+		switch ca, cb := isResult(a), isResult(b); {
 		case ca == cb:
 			return 0
 		case ca:

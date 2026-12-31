@@ -6,7 +6,7 @@
    Earlier    there was none
 
  Steps
-   Kind      ID          Certificate
+   Kind      ID          Result
  > root      root        test-ca_root.pem
    request   l1_ca       request only
    request   l2_ca       request only
@@ -25,4 +25,4 @@
    Lifetime   20y
    Extensions Key Usage (critical), Basic Constraints (critical), Subject Key Identifier
 
- enter opens the certificate of the step in Inspect. h rehearses the plan again; esc goes back to the plan.
+ enter opens what the step made in Inspect. h rehearses the plan again; esc goes back to the plan.

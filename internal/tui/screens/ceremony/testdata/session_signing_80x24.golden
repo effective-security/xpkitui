@@ -1,7 +1,7 @@
 
  A session of test-ca
 
-   Session    signing: signs the requests, and makes the bundles
+   Session    signing: signs the requests and the CRLs, and makes the bundles
    Folder     <dir>
    Providers  inmem
    Rehearsal  none

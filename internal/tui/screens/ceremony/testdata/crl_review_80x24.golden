@@ -1,0 +1,24 @@
+
+ Step 5 of 5: CRL root_crl_2
+ Signs the next CRL of a CA with its key: every entry of the last CRL, and the
+ certificates to revoke.
+
+ The key of the CA is in a file in plain: no token protects it.
+
+ What is signed: a CRL
+   Number       2
+   Date         <time>, when signed in this minute
+   Next update  by <time>
+   Last CRL     number 1 of <time>
+                SHA-256 <hex>
+                <hex>
+   Approval ID  <hex>
+                <hex>
+
+ Revoked with this CRL: 1
+   Serial       <serial>
+   Subject      C=US, O=Example, CN=Example Level 1 CA
+   Reason       superseded, from the date of the CRL
+
+ Type approve to sign with this key:
+ > _

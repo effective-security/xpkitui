@@ -30,6 +30,7 @@ const (
 	KindRequest = kindRequest
 	KindSigning = kindSigning
 	KindBundle  = kindBundle
+	KindCRL     = kindCRL
 )
 
 var (
@@ -71,6 +72,10 @@ const (
 	checkChain       = "chain"
 	checkKeyReadBack = "key read back"
 	checkBundle      = "bundle"
+	checkCRL         = "CRL"
+	checkCRLSigned   = "CRL signature"
+	checkCRLFollows  = "CRL number"
+	checkCRLEntries  = "CRL entries"
 )
 
 // Options say what session is opened.
@@ -89,8 +94,8 @@ type Options struct {
 	Steps []string
 	// Inputs are the folders of the sealed sessions a signing session
 	// takes from: requests, key references and certificates from request
-	// sessions, and the certificates of issuers an earlier signing session
-	// signed. A request session has none.
+	// sessions, and the certificates of issuers and the CRLs an earlier
+	// signing session signed. A request session has none.
 	Inputs []string
 	// Rehearsal is ExpectFile of the rehearsal of the plan (ReadRehearsal);
 	// nil when it was not rehearsed. Each request and certificate of a
@@ -117,7 +122,7 @@ type Options struct {
 // Step is a step of a session and how far it came.
 type Step struct {
 	// ID is the ID of the entry of the plan, and Kind its kind: KindRoot,
-	// KindRequest, KindSigning or KindBundle.
+	// KindRequest, KindSigning, KindBundle or KindCRL.
 	ID   string
 	Kind string
 	// State is how far the step came.
@@ -131,11 +136,12 @@ type Step struct {
 type Review struct {
 	// Step is the step that is reviewed.
 	Step Step
-	// Root, CSR or Sign is the review of the operation of the step;
+	// Root, CSR, Sign or CRL is the review of the operation of the step;
 	// Bundle the one of a bundle, which needs no approval.
 	Root   *ops.RootReview
 	CSR    *ops.CSRReview
 	Sign   *ops.SignReview
+	CRL    *ops.CRLReview
 	Bundle *BundleReview
 	// seq tells the last review of a step from an earlier one.
 	seq int
@@ -153,6 +159,8 @@ func (r *Review) Request() ops.Signing {
 		return r.CSR.Request
 	case r.Sign != nil:
 		return r.Sign.Request
+	case r.CRL != nil:
+		return r.CRL.Request
 	}
 	return nil
 }
@@ -243,8 +251,8 @@ const (
 )
 
 // KindsOf returns the kinds of the entries a session of a type runs: the
-// roots and the requests in a request session, the signings and the
-// bundles in a signing session. A screen offers these only.
+// roots and the requests in a request session, the signings, the bundles
+// and the CRLs in a signing session. A screen offers these only.
 func KindsOf(typ evidence.SessionType) []string {
 	return kindsOf(typ)
 }
@@ -254,7 +262,7 @@ func kindsOf(typ evidence.SessionType) []string {
 	if typ == evidence.SessionRequest {
 		return []string{kindRoot, kindRequest}
 	}
-	return []string{kindSigning, kindBundle}
+	return []string{kindSigning, kindBundle, kindCRL}
 }
 
 // checkOptions reports options a session of a type is not opened or
@@ -523,6 +531,8 @@ func inputsOf(req ops.Signing) map[string]string {
 	case *ops.CreateRootRequest:
 		return r.Inputs
 	case *ops.SignCSRRequest:
+		return r.Inputs
+	case *ops.SignCRLRequest:
 		return r.Inputs
 	}
 	return nil

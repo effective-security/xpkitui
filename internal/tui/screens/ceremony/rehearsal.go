@@ -1,6 +1,7 @@
 package ceremony
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"path/filepath"
@@ -235,7 +236,7 @@ type step struct {
 	// expect is what the rehearsal made of it; nil for a bundle, and for
 	// an entry the rehearsal does not have.
 	expect *plan.Expectation
-	// file is its certificate in the folder of the rehearsal.
+	// file is its certificate or its CRL in the folder of the rehearsal.
 	file string
 	// change is what differs from the earlier rehearsal; nil for none.
 	change *plan.Change
@@ -262,9 +263,7 @@ func (m Model) steps() []step {
 			id:     row.id,
 			change: changeOf(row.kind, row.id),
 		}
-		if row.kind != evidence.KindRequest {
-			s.file = r.found.Certificates[row.id]
-		}
+		s.file = fileOf(r.found, row.kind, row.id)
 		if e := r.found.Expect; e != nil {
 			i := slices.IndexFunc(e.Entries, func(x plan.Expectation) bool { return x.Kind == row.kind && x.ID == row.id })
 			if i >= 0 {
@@ -280,13 +279,23 @@ func (m Model) steps() []step {
 				id:     c.ID,
 				change: &r.changes[i],
 			}
-			if c.Kind != evidence.KindRequest {
-				s.file = r.found.Certificates[c.ID]
-			}
+			s.file = fileOf(r.found, c.Kind, c.ID)
 			out = append(out, s)
 		}
 	}
 	return out
+}
+
+// fileOf is the file a rehearsal has of an entry: its certificate or its
+// CRL; empty for a request.
+func fileOf(found *plan.Found, kind, id string) string {
+	switch kind {
+	case evidence.KindRequest:
+		return ""
+	case evidence.KindCRL:
+		return found.CRLs[id]
+	}
+	return found.Certificates[id]
 }
 
 // rehearsalState says what the rehearsal of a plan in the output folder is to
@@ -315,7 +324,7 @@ func (m Model) earlierText() string {
 	case r.earlier.Expect == nil:
 		return m.theme.Warn.Render("not compared: " + kit.SanitizeLine(r.earlier.Problem))
 	case len(r.changes) == 0:
-		return m.theme.OK.Render("the same certificates and requests")
+		return m.theme.OK.Render("the same certificates, requests and CRLs")
 	case len(r.changes) == 1:
 		return m.theme.Warn.Render("1 entry differs")
 	}
@@ -354,7 +363,7 @@ func (m Model) rehearsalLines(width int) (lines []string, at, end int) {
 	columns := []kit.Column{
 		{Title: "Kind", Width: 8},
 		{Title: "ID", Width: 10},
-		{Title: "Certificate", Max: 40},
+		{Title: "Result", Max: 40},
 	}
 	// what differs from the earlier rehearsal, when there is one to
 	// compare with
@@ -375,7 +384,7 @@ func (m Model) rehearsalLines(width int) (lines []string, at, end int) {
 		case s.kind != evidence.KindRequest:
 			file = "none"
 		}
-		cells := []string{s.kind, s.id, file}
+		cells := []string{kindName(s.kind), s.id, file}
 		if compared {
 			state := ""
 			if s.change != nil {
@@ -393,7 +402,7 @@ func (m Model) rehearsalLines(width int) (lines []string, at, end int) {
 		lines = append(lines, "")
 		lines = append(lines, m.stepLines(steps[r.cursor], width)...)
 		if steps[r.cursor].file != "" {
-			hint = m.theme.Key.Render("enter") + " opens the certificate of the step in Inspect. " + hint
+			hint = m.theme.Key.Render("enter") + " opens what the step made in Inspect. " + hint
 		}
 	}
 	end = len(lines)
@@ -425,10 +434,10 @@ func (m Model) wrapped(text string, width int) []string {
 	return lines
 }
 
-// stepLines are the preview of a step: the certificate and the request
-// its rehearsal made, and what differs from the earlier rehearsal.
+// stepLines are the preview of a step: the certificate, the request or the
+// CRL its rehearsal made, and what differs from the earlier rehearsal.
 func (m Model) stepLines(s step, width int) []string {
-	lines := []string{" " + m.theme.Title.Render(fmt.Sprintf("%s %q", s.kind, kit.SanitizeLine(s.id)))}
+	lines := []string{" " + m.theme.Title.Render(fmt.Sprintf("%s %q", kindName(s.kind), kit.SanitizeLine(s.id)))}
 	value := func(name, text string) {
 		lines = append(lines, m.theme.ValueLines(name, text, labelWidth, width)...)
 	}
@@ -461,6 +470,12 @@ func (m Model) stepLines(s step, width int) []string {
 			value("Names", strings.Join(q.Names, ", "))
 			value("Extensions", extensionsText(q.Extensions))
 			lines = append(lines, m.theme.HintLines("The request session makes the key and this request; the signing session signs it.", width)...)
+		} else if l := s.expect.CRL; l != nil {
+			value("CA", l.Issuer)
+			value("Number", l.Number)
+			value("Revoked", cmp.Or(strings.Join(l.Revoked, ", "), "none"))
+			value("Lifetime", lifetimeText(l.Lifetime))
+			value("Extensions", extensionsText(l.Extensions))
 		}
 	}
 	if s.change != nil && len(s.change.Differences) > 0 {

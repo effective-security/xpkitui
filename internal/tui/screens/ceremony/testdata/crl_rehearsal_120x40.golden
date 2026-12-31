@@ -1,0 +1,26 @@
+
+ Rehearsal of test-ca
+
+   Folder     <dir>/rehearsal/test-ca
+   State      of this plan
+   Earlier    there was none
+
+ Steps
+   Kind      ID          Result
+   root      root        test-ca_root.pem
+   request   l1_ca       request only
+   request   l2_ca       request only
+   signing   l1_ca       test-ca_l1_ca.pem
+   signing   l2_ca       test-ca_l2_ca.pem
+   bundle    cabundle    test-ca_cabundle.pem
+   CRL       root_crl_1  test-ca_root_crl_1.crl
+ > CRL       root_crl_2  test-ca_root_crl_2.crl
+
+ CRL "root_crl_2"
+   CA         C=US, O=Example, CN=Example Root CA
+   Number     2
+   Revoked    superseded
+   Lifetime   4380h
+   Extensions Authority Key Identifier, CRL Number
+
+ enter opens what the step made in Inspect. h rehearses the plan again; esc goes back to the plan.

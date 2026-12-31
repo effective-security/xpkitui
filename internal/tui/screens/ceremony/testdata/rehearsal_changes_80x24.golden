@@ -3,7 +3,7 @@
    Earlier    3 entries differ
 
  Steps
-   Kind      ID          Certificate                           Since the earlier
+   Kind      ID          Result                                Since the earlier
    root      root        test-ca_root.pem
  > request   l1_ca       request only                          changed
    request   l2_ca       request only

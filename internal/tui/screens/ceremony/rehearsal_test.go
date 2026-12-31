@@ -139,7 +139,7 @@ func TestRehearsalChanges(t *testing.T) {
 	// the same plan again makes the same
 	w, _ = f.rehearsed(w)
 	assert.Empty(t, w.(Model).rehearsal.changes)
-	assert.Contains(t, f.view(w), "the same certificates and requests")
+	assert.Contains(t, f.view(w), "the same certificates, requests and CRLs")
 
 	// a change while the page is open is seen when the workspace is shown
 	// again: the page stays, and says the plan changed
@@ -326,6 +326,21 @@ func TestRehearsalHostile(t *testing.T) {
 	assert.NotContains(t, raw, "\x1b[31m")
 	assert.NotContains(t, raw, "\U0000202e")
 	assert.Contains(t, raw, `\x1b[31m`)
+
+	// the kind of an entry the plan does not have any more is a text of the
+	// earlier expect.json
+	gone := plan.Expectation{ID: "gone", Kind: "evil\x1b[31m"}
+	m.rehearsal.earlier = &plan.Found{Expect: &plan.Expect{Entries: []plan.Expectation{gone}}}
+	m.rehearsal.changes = []plan.Change{{
+		ID:    gone.ID,
+		Kind:  gone.Kind,
+		State: plan.ChangeGone,
+	}}
+	for m.rehearsal.cursor = range 7 {
+		raw = m.View(f.size.Width, 200)
+		assert.NotContains(t, raw, "\x1b[31m")
+	}
+	assert.Contains(t, raw, `evil\x1b[31m "gone"`, "the preview of the step has its kind")
 
 	m.rehearsal = rehearsal{err: os.ErrInvalid, found: m.found}
 	m.rehearsal.err = &os.PathError{Op: "open", Path: "evil\x1b[31m", Err: os.ErrNotExist}

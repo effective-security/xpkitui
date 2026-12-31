@@ -427,6 +427,45 @@ func TestSigningFaults(t *testing.T) {
 	}
 }
 
+// TestCRLFaults fails the step of the second CRL of the root at each point,
+// then runs it again to the close, or aborts the session.
+func TestCRLFaults(t *testing.T) {
+	t.Parallel()
+	for _, fc := range signingFaults {
+		for _, abort := range []bool{false, true} {
+			name := fc.point
+			if abort {
+				name += "/abort"
+			}
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				e := newEngine(t, false)
+				e.withCRLs()
+				req := sealedRequest(t, e)
+
+				f := &faults{}
+				e.faulty(f)
+				s := e.signing(req)
+				for range 4 {
+					next(t, s)
+				}
+				failOnce(t, s, s.core, f, fc)
+				if abort {
+					aborted(t, s, s.core)
+					return
+				}
+				all(t, s)
+				_, err := s.Close(e.ctx)
+				require.NoError(t, err)
+				list, err := readCRL(filepath.Join(s.Dir(), "out", "t_root_crl_2.crl"))
+				require.NoError(t, err)
+				assert.Equal(t, "2", list.Number.String(), "the number of a CRL that was not finished is used again")
+				assert.Empty(t, ofType(records(t, s.Dir()), evidence.TypeKeyCreated, ""))
+			})
+		}
+	}
+}
+
 // aborted aborts a session and checks that it is sealed as aborted, with
 // every key it left over in the report.
 func aborted(t *testing.T, s stepper, c *core) {

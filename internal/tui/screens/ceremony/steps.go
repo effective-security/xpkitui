@@ -285,10 +285,11 @@ func (j stepJob) run(ctx context.Context, seq int) tea.Msg {
 }
 
 // printed is what Inspect prints of the certificate a step made, or of its
-// request when it made no certificate; empty when it made neither.
+// request or its CRL when it made no certificate; empty when it made none
+// of them.
 func printed(ctx context.Context, dir string, files []string) string {
 	var name string
-	for _, ext := range []string{ops.ExtCertificate, ops.ExtRequest} {
+	for _, ext := range []string{ops.ExtCertificate, ops.ExtRequest, ops.ExtCRL} {
 		if i := slices.IndexFunc(files, func(f string) bool { return filepath.Ext(f) == ext }); i >= 0 {
 			name = files[i]
 			break
@@ -490,7 +491,7 @@ func (m Model) logged(msg logMsg) (Model, tea.Cmd) {
 // and its ID.
 func (m Model) stepTitle(st plan.Step) string {
 	i := slices.IndexFunc(m.start.steps.list, func(s plan.Step) bool { return s.ID == st.ID })
-	return fmt.Sprintf("Step %d of %d: %s %s", i+1, len(m.start.steps.list), st.Kind, kit.SanitizeLine(st.ID))
+	return fmt.Sprintf("Step %d of %d: %s %s", i+1, len(m.start.steps.list), kindName(st.Kind), kit.SanitizeLine(st.ID))
 }
 
 // kindText says what a step of each kind does.
@@ -499,6 +500,7 @@ var kindText = map[string]string{
 	evidence.KindRequest: "Creates a key and the certificate request the key signs, for a signing session to sign.",
 	evidence.KindSigning: "Signs a request of a request session with the key of its issuer.",
 	evidence.KindBundle:  "Writes certificates of the plan into one file. No key signs.",
+	evidence.KindCRL:     "Signs the next CRL of a CA with its key: every entry of the last CRL, and the certificates to revoke.",
 }
 
 // stepHead is the head of the review of a step.
@@ -534,6 +536,8 @@ func (m Model) reviewBody(width int) []string {
 		return review.CSR(m.theme, r.CSR, width)
 	case r.Sign != nil:
 		return review.Sign(m.theme, r.Sign, width)
+	case r.CRL != nil:
+		return review.CRL(m.theme, r.CRL, width)
 	case r.Bundle != nil:
 		return m.bundleLines(r.Bundle, width)
 	}
@@ -695,6 +699,12 @@ func (m Model) finishLines(f evidence.StepFinish, width int) []string {
 			ca = caYes
 		}
 		lines = append(lines, value("CA", ca)...)
+	}
+	if c := f.CRL; c != nil {
+		lines = append(lines, value("CRL number", c.Number)...)
+		lines = append(lines, value("Revoked", strconv.Itoa(c.Entries))...)
+		lines = append(lines, value("Date", review.Stamp(c.ThisUpdate))...)
+		lines = append(lines, value("Next update", "by "+review.Stamp(c.NextUpdate))...)
 	}
 	if f.SHA256 != "" {
 		lines = append(lines, value("SHA-256", f.SHA256)...)

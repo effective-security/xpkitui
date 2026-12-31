@@ -168,7 +168,7 @@ func runDevCeremony(t *testing.T, e *engine) ([]*evidence.Verified, []*x509.Cert
 	run(sign)
 	_, err = sign.Close(e.ctx)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"root root", "request l1", "request l2", "signing l1", "signing l2"}, rehearsed)
+	assert.Equal(t, []string{"root root", "request l1", "request l2", "signing l1", "signing l2", "crl root_crl"}, rehearsed)
 
 	list := evidence.Verify(e.ctx, evidence.VerifyOptions{
 		Dirs:           []string{req.Dir(), sign.Dir()},
@@ -194,6 +194,10 @@ func runDevCeremony(t *testing.T, e *engine) ([]*evidence.Verified, []*x509.Cert
 	require.Len(t, bundle, 2)
 	assert.True(t, bundle[0].Equal(l2[0]))
 	assert.True(t, bundle[1].Equal(l1[0]))
+	crl, err := readCRL(filepath.Join(sign.Dir(), "out", "dev_root_crl.crl"))
+	require.NoError(t, err)
+	require.NoError(t, ops.CheckCRL(crl, root[0]))
+	assert.Equal(t, "1", crl.Number.String())
 	for i, name := range []string{"XPKI TUI Dev Root CA", "XPKI TUI Dev Level 1 CA", "XPKI TUI Dev Level 2 CA"} {
 		crt := []*x509.Certificate{root[0], l1[0], l2[0]}[i]
 		assert.Equal(t, name, crt.Subject.CommonName)

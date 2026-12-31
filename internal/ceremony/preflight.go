@@ -451,8 +451,9 @@ func (c *core) needed() ([]provider.Ref, []string) {
 				continue
 			}
 			name = r.Provider
-		case kindSigning:
-			_, key, err := c.issuerFilesOf(c.plan.Signings[st.entry.index].Issuer)
+		case kindSigning, kindCRL:
+			issuer, _ := c.plan.issuerOf(st.entry)
+			_, key, err := c.issuerFilesOf(issuer)
 			if err != nil {
 				problems = append(problems, fmt.Sprintf("%s: %s", st.ID, err.Error()))
 				continue
@@ -802,10 +803,10 @@ func (c *core) issuersCheck(ctx context.Context, _ Answers) (evidence.Check, err
 	var problems, details []string
 	done := map[string]bool{}
 	for _, st := range c.steps {
-		if st.Kind != kindSigning {
+		issuer, ok := c.plan.issuerOf(st.entry)
+		if !ok {
 			continue
 		}
-		issuer := c.plan.Signings[st.entry.index].Issuer
 		if !issuer.External() && c.signs(issuer.ID) {
 			continue
 		}

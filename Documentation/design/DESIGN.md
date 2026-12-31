@@ -5,8 +5,8 @@
 is. Release 2 (section 13, M8) is built. Not built:
 certificate profiles in a
 workspace of their own (section 7, F7 of PLAN.md), the search of Logs and
-the log pane under other workspaces (section 5), and the decisions D3 and
-D6 (section 15). The operator's view of a ceremony is the
+the log pane under other workspaces (section 5), the decision D3 and the key
+rollover of D6 (section 15). The operator's view of a ceremony is the
 [operator guide](../operator-guide.md).
 
 Facts about `xpki` refer to module `github.com/effective-security/xpki/v2` at
@@ -78,8 +78,9 @@ shows the certificate a profile produces before any key exists (section
   backup and cloning belong to the vendor tools.
 - Remote or multi-user operation.
 - Storing secrets. PINs are typed or referenced, never saved by `xpkitui`.
-- CRL signing for an offline root and key rollover ceremonies. They are
-  natural next steps and are listed in section 15.
+- Key rollover ceremonies: a next step, listed in section 15. The CRL of an
+  offline CA is signed since 2026-12-31 ([ceremony.md](ceremony.md),
+  section 4).
 
 ## 2. Position
 
@@ -330,7 +331,10 @@ The third is chosen: every operation is a call into `cryptoprov`, `csr`,
   command and flag with a table in `ops` that names the request field with
   the same function. A command or flag without an entry fails the test, so
   a dependency update that adds `--something` to `hsm-tool` cannot be merged
-  until the UI offers it or the table says why not. The import is in a
+  until the UI offers it or the table says why not. `Pending` lists the
+  commands that are not offered: `softhsm install`, which `xpki` v2.1.362
+  brought, since `make hsmconfig` installs the SoftHSM of the tests. The
+  import is in a
   `_test.go` file: the test reads Go types and runs no binary, and nothing
   of `cmd` is linked into `xpkitui`.
 - **What is shown and recorded is the request:** the operation and its
@@ -1480,7 +1484,7 @@ lowercase.
 | D3  | Sign the manifest of a ceremony, and with which key                                                                        | Not with a CA key created in the ceremony (a CA key signs certificates and CRLs only). Optional detached signature by an operator supplied key, after the first release |
 | D4  | Signature scheme for release checksums                                                                                     | Decided 2026-12-13: minisign with Ed25519; the public key is compiled in ([release.md](../release.md)). Changed 2026-12-14: the secret key is a secret of CI, and the workflow of a release signs the draft; a maintainer publishes it |
 | D5  | Where the plan templates of `trustyca` live                                                                                | Built into `xpkitui` as the first template (done 2026-12-10: `hierarchy`, [ceremony.md](ceremony.md), section 4), and the plan itself in the `trustyca` repository, `etc/dev/certs/ceremony.yaml`, next to the CSR profiles that `gen_certs.sh` reads: a plan names only files in its folder (M7.5) |
-| D6  | CRL signing ceremony for an offline root; key rollover                                                                     | After the first release; not offered by `hsm-tool` today                                                                                                                |
+| D6  | CRL signing ceremony for an offline root; key rollover                                                                     | The CRL: decided and built 2026-12-31, an entry of a plan that a signing session runs ([ceremony.md](ceremony.md), section 4; M9.9). Key rollover: not started |
 | D7  | Hardware and environment of the first real ceremony: HSM model, KMS, operating system and terminal of the ceremony machine | Name them before M2. Until then the references are softhsm2pqc, Kryoptic and local-kms, the fixtures of `xpki`, on a Linux console                                      |
 
 ## Appendix: flags to fields

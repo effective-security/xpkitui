@@ -40,8 +40,9 @@ const (
 )
 
 // optionalField starts a line of a comment after an entry that says what a
-// field the example does not use is: "san: replaces the ...".
-var optionalField = regexp.MustCompile(`^([a-z_]+): (.*)$`)
+// field the example does not use is: "san: replaces the ...". A field of a
+// field has the path from the entry: "addresses.crl", "revoke[].cert".
+var optionalField = regexp.MustCompile(`^([a-z_]+(?:(?:\[\])?\.[a-z_]+)*): (.*)$`)
 
 // PlanField is a field of a plan, as the comment above it in the example
 // says what it is.

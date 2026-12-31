@@ -177,5 +177,5 @@ func TestWizardExample(t *testing.T) {
 	for _, r := range w.(Model).rows {
 		ids = append(ids, r.id)
 	}
-	assert.Equal(t, []string{"root", "l1", "l2", "l1", "l2", "cabundle"}, ids)
+	assert.Equal(t, []string{"root", "l1", "l2", "l1", "l2", "cabundle", "root_crl"}, ids)
 }

@@ -55,6 +55,11 @@ func (l *linter) uses() {
 			issuing[s.Issuer.ID] = true
 		}
 	}
+	for _, c := range l.plan.CRLs {
+		if c.Issuer.ID != "" && !l.plan.isRoot(c.Issuer.ID) {
+			issuing[c.Issuer.ID] = true
+		}
+	}
 	l.used = make(map[string]pkiconf.Use)
 	for _, s := range l.plan.Signings {
 		if _, ok := l.used[s.ID]; ok || s.ID == "" {
@@ -283,6 +288,7 @@ func (l *linter) signings() {
 			})
 		}
 		l.names(e, s.SAN)
+		l.addresses(e, s)
 	}
 }
 
@@ -361,6 +367,9 @@ func (l *linter) externalRequest(e entry, name string) string {
 		l.add(pkiconf.Error, RuleFile, line, fmt.Sprintf("%s %q %s", keyCSR, name, reason), "")
 		return ""
 	}
+	if l.holdsKey(e, name, data, line) {
+		return ""
+	}
 	block, _ := pem.Decode(data)
 	if block == nil || (block.Type != pemRequest && block.Type != pemNewRequest) {
 		return refuse("is not a certificate request in PEM")
@@ -415,7 +424,7 @@ func (l *linter) issuerOf(i int) *pkiconf.IssuerInfo {
 			"the id of a root or of a signing of the plan, or the cert and the key of a CA that is not in it")
 		return nil
 	case s.Issuer.External():
-		return l.externalIssuer(e, s.Issuer)
+		return pairingIssuer(l.externalIssuer(e, s.Issuer, x509.KeyUsageCertSign))
 	case s.Issuer.ID == s.ID:
 		l.add(pkiconf.Error, RuleIssuer, line,
 			fmt.Sprintf("%s names itself as its issuer: a certificate that signs itself is a root", e),
@@ -476,16 +485,21 @@ func (l *linter) certificate(j int) *pkiconf.IssuerInfo {
 // externalIssuer checks the files of a CA that is not in the plan: its
 // certificate, which has to be the one of a CA that is valid, and the
 // file of its key, which holds the pkcs11: URI of a key of a provider of
-// the plan and never a key.
-func (l *linter) externalIssuer(e entry, issuer Issuer) *pkiconf.IssuerInfo {
-	var info *pkiconf.IssuerInfo
+// the plan and never a key. usage is what the key signs: certificates or
+// CRLs. It returns the certificate, or nil when it cannot sign.
+func (l *linter) externalIssuer(e entry, issuer Issuer, usage x509.KeyUsage) *x509.Certificate {
+	var found *x509.Certificate
 	line := l.at(e, keyIssuer, issuerCert)
 	if _, data, ok := l.file(issuer.Cert, "the certificate of the issuer", line); ok {
 		switch cert, err := certutil.ParseFromPEM(data); {
+		case l.holdsKey(e, issuer.Cert, data, line):
 		case err != nil:
 			l.add(pkiconf.Error, RuleFile, line,
 				fmt.Sprintf("%q is not a certificate in PEM", issuer.Cert), "")
-		case !cert.IsCA || cert.KeyUsage&x509.KeyUsageCertSign == 0:
+		case usage == x509.KeyUsageCRLSign && ops.CheckCRLIssuer(cert) != nil:
+			l.add(pkiconf.Error, RuleIssuer, line,
+				fmt.Sprintf("%s: %q: %s", e, issuer.Cert, ops.CheckCRLIssuer(cert)), "")
+		case !cert.IsCA || cert.KeyUsage&usage == 0:
 			l.add(pkiconf.Error, RuleIssuer, line,
 				fmt.Sprintf("%s: the certificate %q is not the one of a CA: what it signs is not trusted", e, issuer.Cert), "")
 		case l.now.After(cert.NotAfter):
@@ -493,7 +507,7 @@ func (l *linter) externalIssuer(e entry, issuer Issuer) *pkiconf.IssuerInfo {
 				fmt.Sprintf("%s: the certificate %q of the issuer expired on %s", e, issuer.Cert,
 					cert.NotAfter.UTC().Format(time.DateOnly)), "")
 		default:
-			info = pkiconf.IssuerOf(cert)
+			found = cert
 		}
 	}
 
@@ -511,7 +525,16 @@ func (l *linter) externalIssuer(e entry, issuer Issuer) *pkiconf.IssuerInfo {
 				fmt.Sprintf("%s: %q does not hold the pkcs11: URI of a key", e, issuer.Key), "")
 		}
 	}
-	return info
+	return found
+}
+
+// pairingIssuer returns what a pairing needs of a certificate; nil for
+// none.
+func pairingIssuer(cert *x509.Certificate) *pkiconf.IssuerInfo {
+	if cert == nil {
+		return nil
+	}
+	return pkiconf.IssuerOf(cert)
 }
 
 // keyURI checks that the URI of the key of an issuer names a provider of

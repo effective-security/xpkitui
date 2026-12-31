@@ -156,14 +156,14 @@ func (m Model) closeLines(width int) []string {
 		" " + m.theme.Title.Render("Steps"),
 	}
 	for _, st := range m.start.steps.list {
-		lines = append(lines, "   "+kit.SanitizeLine(fmt.Sprintf("%-8s %-10s %s", st.Kind, st.ID, st.State)))
+		lines = append(lines, "   "+kit.SanitizeLine(fmt.Sprintf("%-8s %-10s %s", kindName(st.Kind), st.ID, st.State)))
 	}
 	lines = append(lines, "")
 	check := "Each key a step made is read back from its provider and compared with its request, " +
 		"and with its certificate for a root."
 	if m.start.typ == evidence.SessionSigning {
 		check = "The chain of each certificate the session signed is verified up to a root of the plan, " +
-			"or to the certificate of the CA from outside it."
+			"or to the certificate of the CA from outside it. A CRL was checked with the certificate of its CA when it was signed."
 	}
 	lines = append(lines, m.theme.HintLines(check+" The checks are recorded; when one fails, the session stays open. "+
 		"Then the report and the manifest are written and the session is sealed: it runs no step after. "+

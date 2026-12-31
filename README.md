@@ -102,7 +102,8 @@ Ceremony, Logs and About.
   configuration and CSR profiles, and rehearsed with keys in memory, which
   shows every certificate it makes. A request session makes the keys on the HSM or KMS, and a root
   certificate in the same step; a signing session, in another run, signs
-  the requests with the keys of their issuers. Each session has a
+  the requests with the keys of their issuers, and the CRL of a CA that is
+  offline. Each session has a
   preflight (the program, the clock, the plan, the people present, the
   modules, the providers), an approval before each signature, checks
   after each step, and leaves a sealed folder of evidence: a transcript

@@ -34,7 +34,7 @@ const (
 	// RuleName: the name of the plan or the prefix of its files cannot be
 	// a part of a file name, or the file of the plan is not PlanFile.
 	RuleName pkiconf.Rule = "plan-name"
-	// RuleEmpty: the plan has no root, no request and no signing.
+	// RuleEmpty: the plan has no root, no request, no signing and no CRL.
 	RuleEmpty pkiconf.Rule = "plan-empty"
 	// RuleID: an entry without an ID, with an ID that cannot be a part of
 	// a file name, or with the ID of another entry that writes the same
@@ -66,6 +66,12 @@ const (
 	// RuleBundle: a bundle without certificates, or with one that is no
 	// signing of the plan.
 	RuleBundle pkiconf.Rule = "plan-bundle"
+	// RuleAddress: an address of a signing that no certificate can have,
+	// or that its certificate profile has already.
+	RuleAddress pkiconf.Rule = "plan-address"
+	// RuleCRL: a CRL that is not the next one of its CA, or that revokes
+	// what the CA did not sign.
+	RuleCRL pkiconf.Rule = "plan-crl"
 )
 
 // maxName is the longest ID, name and prefix.
@@ -331,6 +337,7 @@ func (l *linter) run() (*Report, error) {
 	l.requests()
 	l.signings()
 	l.bundles()
+	l.crls()
 	l.labels()
 	for _, p := range l.providers {
 		report.Providers = append(report.Providers, PlanProvider{
@@ -630,9 +637,9 @@ func (l *linter) header() {
 			fmt.Sprintf("%s, at most %d", prefixForm, maxName))
 	}
 
-	if len(p.Roots)+len(p.Requests)+len(p.Signings) == 0 {
-		l.add(pkiconf.Error, RuleEmpty, 0, "the plan has no root, no request and no signing: no session has a step",
-			fmt.Sprintf("add an entry to %s, %s or %s", listRoots, listRequests, listSignings))
+	if len(p.Roots)+len(p.Requests)+len(p.Signings)+len(p.CRLs) == 0 {
+		l.add(pkiconf.Error, RuleEmpty, 0, "the plan has no root, no request, no signing and no CRL: no session has a step",
+			fmt.Sprintf("add an entry to %s, %s, %s or %s", listRoots, listRequests, listSignings, listCRLs))
 	}
 }
 
@@ -656,6 +663,14 @@ const (
 	keyChain       = "chain"
 	keyIssuer      = "issuer"
 	keyCerts       = "certs"
+	keyAddresses   = "addresses"
+	keyLast        = "last"
+	keyValid       = "valid"
+	keyRevoke      = "revoke"
+	keyCert        = "cert"
+	keySerial      = "serial"
+	keyReason      = "reason"
+	keyDate        = "date"
 )
 
 // crypto reads the providers of the plan.
@@ -847,6 +862,22 @@ func (l *linter) ids() {
 	}
 	shared(ops.ExtRequest, kindRoot, kindRequest)
 	shared(ops.ExtCertificate, kindRoot, kindSigning, kindBundle)
+	shared(ops.ExtCRL, kindCRL)
+	// a step of a session is found by its ID, and so is the file a CRL
+	// names
+	named := make(map[string]entry)
+	for _, e := range p.entries() {
+		other, ok := named[e.id]
+		switch {
+		case e.id == "" || e.kind == kindRequest:
+		case !ok:
+			named[e.id] = e
+		case e.kind == kindCRL && other.kind != kindCRL:
+			l.add(pkiconf.Error, RuleID, l.at(e, keyID),
+				fmt.Sprintf("%s has the id of %s: a CRL has an id of its own", e, other),
+				fmt.Sprintf("%s_crl", e.id))
+		}
+	}
 }
 
 // files returns the files of the plan as a session copies them, or nil

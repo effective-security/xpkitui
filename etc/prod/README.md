@@ -44,4 +44,16 @@ compare.
 The fourth is run for each Level 2 CA. Its key is made where it is used, and
 only its request comes to the machine of the Level 1 CA.
 
+Before the third and the fourth, write the addresses of the CRL and of the
+certificate of the issuer into the new plan (`addresses` of the signing): a
+certificate cannot get them later.
+
+## The CRLs
+
+The root and the Level 1 CA are offline, so nobody publishes their CRL but
+the people of the ceremony. Each signs a first CRL after its first
+certificate, and the next one before each next update, or when a certificate
+is revoked. The [operator guide](../../Documentation/operator-guide.md),
+section 6.1, has the plan.
+
 `TestProduction` (`internal/ceremony`) runs the four with these files.

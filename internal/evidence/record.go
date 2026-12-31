@@ -175,18 +175,19 @@ type Approval struct {
 
 // The kinds of a step, as StepStart has them (ceremony.md, section 4). A
 // key signs in every kind but a bundle. A request session runs roots and
-// requests, a signing session signings and bundles.
+// requests, a signing session signings, bundles and CRLs.
 const (
 	KindRoot    = "root"
 	KindRequest = "request"
 	KindSigning = "signing"
 	KindBundle  = "bundle"
+	KindCRL     = "crl"
 )
 
 // StepStart says that a step begins.
 type StepStart struct {
-	// Kind is the kind of the entry: KindRoot, KindRequest, KindSigning
-	// or KindBundle.
+	// Kind is the kind of the entry: KindRoot, KindRequest, KindSigning,
+	// KindBundle or KindCRL.
 	Kind string `json:"kind"`
 	// Operation is what runs, and Request its parameters, which are
 	// written as JSON. Neither has a secret.
@@ -216,8 +217,8 @@ type KeyDestroyed struct {
 
 // StepFinish says that the checks of a step passed.
 type StepFinish struct {
-	// Subject is the one of the request or of the certificate; a bundle
-	// has none.
+	// Subject is the one of the request or of the certificate, or the CA
+	// of a CRL; a bundle has none.
 	Subject string `json:"subject,omitempty"`
 	// Key is the key the request or the certificate is for.
 	Key Key `json:"key"`
@@ -227,9 +228,23 @@ type StepFinish struct {
 	Serial    string    `json:"serial,omitempty"`
 	NotBefore time.Time `json:"not_before,omitzero"`
 	NotAfter  time.Time `json:"not_after,omitzero"`
-	// SHA256 is the digest of the certificate or of the request in DER:
-	// the fingerprint.
+	// SHA256 is the digest of the certificate, of the request or of the CRL
+	// in DER: the fingerprint.
 	SHA256 string `json:"sha256,omitempty"`
+	// CRL describes a CRL; nil for every other step.
+	CRL *CRLMade `json:"crl,omitempty"`
+}
+
+// CRLMade describes a CRL that was made.
+type CRLMade struct {
+	// Number is the number of the CRL, and Entries how many certificates
+	// it revokes.
+	Number  string `json:"number"`
+	Entries int    `json:"entries"`
+	// ThisUpdate is its date, and NextUpdate the date by which the next
+	// one is there.
+	ThisUpdate time.Time `json:"this_update"`
+	NextUpdate time.Time `json:"next_update"`
 }
 
 // StepFail says that a step, or one of its checks, failed.
